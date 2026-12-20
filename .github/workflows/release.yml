@@ -139,7 +139,10 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum * > SHA256SUMS.txt
+          # Artifacts keep their bundle folders (nsis/, msi/, deb/…): put every file side by side.
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -empty -delete
+          sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # A draft: the owner checks the files and the notes, then publishes it by hand.
