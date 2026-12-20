@@ -1,0 +1,21 @@
+[package]
+name = "lampix-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
+lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
+lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
+reqwest = { version = "0.13.5", features = ["json"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tauri = "2.13.1"
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tokio = { version = "1.54.2", features = ["macros", "sync"] }
+
+[build-dependencies]
+tauri-build = "2.8.1"

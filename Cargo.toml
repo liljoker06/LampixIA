@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# let-chains (`if let … && let …`) need 1.88.
+rust-version = "1.88"
+repository = "https://github.com/liljoker06/LampixIA"
+
+# Dependencies (tauri, reqwest…) are optimized even in dev builds, so the app stays responsive.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,28 @@
+# Rust
+/target/
+
+# Node / Vite
+node_modules/
+/apps/desktop/dist/
+
+# Tauri: regenerated on every build
+/apps/desktop/src-tauri/gen/
+
+# Secrets and local settings: never committed (public repository)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Model weights and datasets live outside git (Hugging Face, registry)
+*.gguf
+*.safetensors
+*.pt
+*.onnx
+*.parquet
+
+# OS, editors, logs
+.DS_Store
+Thumbs.db
+*.log

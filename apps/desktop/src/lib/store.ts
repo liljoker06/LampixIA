@@ -1,0 +1,326 @@
+import { open } from "@tauri-apps/plugin-dialog";
+import { create } from "zustand";
+import { api, onThreadEvent } from "./api";
+import { errorText } from "./format";
+import type {
+  EndpointStatus,
+  Message,
+  ModelRef,
+  Project,
+  SendResult,
+  Thread,
+  ThreadEvent,
+  ThreadSummary,
+} from "./types";
+
+export interface Toast {
+  id: number;
+  text: string;
+}
+
+interface AppState {
+  ready: boolean;
+  projects: Project[];
+  threads: ThreadSummary[];
+  /** Threads with their messages, loaded when opened. */
+  details: Record<string, Thread>;
+  endpoints: EndpointStatus[];
+  discovering: boolean;
+  model: ModelRef | null;
+  /** The open thread; `null` shows the new-thread view. */
+  selectedId: string | null;
+  draftProjectId: string | null;
+  showPanel: boolean;
+  search: string;
+  toasts: Toast[];
+
+  init(): Promise<void>;
+  discover(): Promise<void>;
+  setModel(model: ModelRef): void;
+  select(threadId: string): Promise<void>;
+  newDraft(projectId?: string | null): void;
+  pickProject(): Promise<void>;
+  removeProject(projectId: string): Promise<void>;
+  send(content: string): Promise<boolean>;
+  stop(): Promise<void>;
+  deleteThread(threadId: string): Promise<void>;
+  togglePanel(): void;
+  setSearch(search: string): void;
+  notify(error: unknown): void;
+  dismiss(id: number): void;
+}
+
+let started = false;
+let toastId = 0;
+
+export const sameModel = (a?: ModelRef | null, b?: ModelRef | null) =>
+  !!a && !!b && a.endpointId === b.endpointId && a.model === b.model;
+
+const isAvailable = (endpoints: EndpointStatus[], model: ModelRef) =>
+  endpoints.some(
+    (e) => e.online && e.endpoint.id === model.endpointId && e.models.includes(model.model),
+  );
+
+const byRecent = (a: ThreadSummary, b: ThreadSummary) => b.updatedAt - a.updatedAt;
+
+/** Inserts or replaces a summary, ignoring updates older than what we have. */
+function upsertSummary(list: ThreadSummary[], next: ThreadSummary): ThreadSummary[] {
+  const current = list.find((t) => t.id === next.id);
+  if (current && current.updatedAt > next.updatedAt) return list;
+  return [next, ...list.filter((t) => t.id !== next.id)].sort(byRecent);
+}
+
+function applySummary(thread: Thread, summary: ThreadSummary): Thread {
+  if (thread.updatedAt > summary.updatedAt) return thread;
+  const { title, status, model, projectId, updatedAt } = summary;
+  return { ...thread, title, status, model, projectId, updatedAt };
+}
+
+const summaryOf = ({ messages, ...rest }: Thread): ThreadSummary => ({
+  ...rest,
+  messageCount: messages.length,
+});
+
+function upsertMessage(thread: Thread, message: Message): Thread {
+  const index = thread.messages.findIndex((m) => m.id === message.id);
+  if (index === -1) return { ...thread, messages: [...thread.messages, message] };
+  const messages = thread.messages.slice();
+  messages[index] = message;
+  return { ...thread, messages };
+}
+
+/** Adds the two messages of a send. Events may have outrun the command's reply:
+ *  an answer already present is newer than the reply's empty one, so it is kept. */
+function mergeSent(thread: Thread, sent: SendResult): Thread {
+  const { userMessage, assistantMessage } = sent;
+  const known = thread.messages.find((m) => m.id === assistantMessage.id);
+  const others = thread.messages.filter(
+    (m) => m.id !== userMessage.id && m.id !== assistantMessage.id,
+  );
+  return applySummary(
+    { ...thread, messages: [...others, userMessage, known ?? assistantMessage] },
+    sent.thread,
+  );
+}
+
+function handleEvent(event: ThreadEvent) {
+  useApp.setState((s) => {
+    switch (event.type) {
+      case "updated": {
+        const detail = s.details[event.thread.id];
+        return {
+          threads: upsertSummary(s.threads, event.thread),
+          details: detail
+            ? { ...s.details, [detail.id]: applySummary(detail, event.thread) }
+            : s.details,
+        };
+      }
+      case "progress": {
+        const detail = s.details[event.threadId];
+        if (!detail) return {};
+        const existing = detail.messages.find((m) => m.id === event.messageId);
+        const message: Message = {
+          ...(existing ?? { id: event.messageId, role: "assistant", createdAt: Date.now() }),
+          content: event.content,
+          reasoning: event.reasoning,
+        };
+        return { details: { ...s.details, [detail.id]: upsertMessage(detail, message) } };
+      }
+      case "messageDone": {
+        const detail = s.details[event.threadId];
+        if (!detail) return {};
+        return { details: { ...s.details, [detail.id]: upsertMessage(detail, event.message) } };
+      }
+    }
+  });
+}
+
+export const useApp = create<AppState>((set, get) => ({
+  ready: false,
+  projects: [],
+  threads: [],
+  details: {},
+  endpoints: [],
+  discovering: false,
+  model: null,
+  selectedId: null,
+  draftProjectId: null,
+  showPanel: true,
+  search: "",
+  toasts: [],
+
+  async init() {
+    if (started) return; // StrictMode runs effects twice in dev
+    started = true;
+    try {
+      await onThreadEvent(handleEvent); // before the snapshot, so nothing is missed
+      const snapshot = await api.snapshot();
+      set({
+        projects: snapshot.projects,
+        threads: snapshot.threads,
+        model: snapshot.lastModel,
+        draftProjectId: snapshot.threads[0]?.projectId ?? snapshot.projects[0]?.id ?? null,
+      });
+    } catch (error) {
+      get().notify(error);
+    }
+    set({ ready: true });
+    void get().discover();
+  },
+
+  async discover() {
+    set({ discovering: true });
+    try {
+      const endpoints = await api.discoverModels();
+      const current = get().model;
+      const first = endpoints
+        .filter((e) => e.online)
+        .flatMap((e) => e.models.map((model) => ({ endpointId: e.endpoint.id, model })))[0];
+      const keep = current && isAvailable(endpoints, current);
+      set({ endpoints, model: keep ? current : (first ?? current) });
+    } catch (error) {
+      get().notify(error);
+    } finally {
+      set({ discovering: false });
+    }
+  },
+
+  setModel(model) {
+    set({ model });
+  },
+
+  async select(threadId) {
+    set({ selectedId: threadId });
+    try {
+      const thread = await api.getThread(threadId);
+      set((s) => ({
+        details: { ...s.details, [threadId]: thread },
+        model: thread.model && isAvailable(s.endpoints, thread.model) ? thread.model : s.model,
+      }));
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  newDraft(projectId) {
+    set((s) => {
+      const current = s.threads.find((t) => t.id === s.selectedId);
+      return {
+        selectedId: null,
+        draftProjectId:
+          projectId !== undefined ? projectId : (current?.projectId ?? s.draftProjectId),
+      };
+    });
+  },
+
+  async pickProject() {
+    try {
+      const path = await open({ directory: true, title: "Choisir le dossier du projet" });
+      if (typeof path !== "string") return;
+      const project = await api.addProject(path);
+      set((s) => ({
+        projects: s.projects.some((p) => p.id === project.id)
+          ? s.projects
+          : [...s.projects, project],
+        selectedId: null,
+        draftProjectId: project.id,
+      }));
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  async removeProject(projectId) {
+    try {
+      await api.removeProject(projectId);
+      set((s) => ({
+        projects: s.projects.filter((p) => p.id !== projectId),
+        threads: s.threads.map((t) => (t.projectId === projectId ? { ...t, projectId: null } : t)),
+        details: Object.fromEntries(
+          Object.entries(s.details).map(([id, t]) => [
+            id,
+            t.projectId === projectId ? { ...t, projectId: null } : t,
+          ]),
+        ),
+        draftProjectId: s.draftProjectId === projectId ? null : s.draftProjectId,
+      }));
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  async send(content) {
+    const { model, selectedId, draftProjectId } = get();
+    if (!model) {
+      get().notify("Choisis d'abord un modèle.");
+      return false;
+    }
+    try {
+      let threadId = selectedId;
+      if (!threadId) {
+        const thread = await api.createThread(draftProjectId, model);
+        threadId = thread.id;
+        set((s) => ({
+          details: { ...s.details, [thread.id]: thread },
+          threads: upsertSummary(s.threads, summaryOf(thread)),
+          selectedId: thread.id,
+        }));
+      }
+      const sent = await api.sendMessage(threadId, content, model);
+      const id = threadId;
+      set((s) => ({
+        details: s.details[id] ? { ...s.details, [id]: mergeSent(s.details[id], sent) } : s.details,
+        threads: upsertSummary(s.threads, sent.thread),
+      }));
+      return true;
+    } catch (error) {
+      get().notify(error);
+      return false;
+    }
+  },
+
+  async stop() {
+    const threadId = get().selectedId;
+    if (!threadId) return;
+    try {
+      await api.stopThread(threadId);
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  async deleteThread(threadId) {
+    try {
+      await api.deleteThread(threadId);
+      set((s) => {
+        const details = { ...s.details };
+        delete details[threadId];
+        return {
+          details,
+          threads: s.threads.filter((t) => t.id !== threadId),
+          selectedId: s.selectedId === threadId ? null : s.selectedId,
+        };
+      });
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  togglePanel() {
+    set((s) => ({ showPanel: !s.showPanel }));
+  },
+
+  setSearch(search) {
+    set({ search });
+  },
+
+  notify(error) {
+    const toast = { id: ++toastId, text: errorText(error) };
+    set((s) => ({ toasts: [...s.toasts, toast] }));
+    setTimeout(() => get().dismiss(toast.id), 7000);
+  },
+
+  dismiss(id) {
+    set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
+  },
+}));
