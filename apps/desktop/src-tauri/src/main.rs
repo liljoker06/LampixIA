@@ -4,6 +4,7 @@
 mod commands;
 mod error;
 mod events;
+mod language;
 mod models;
 mod runner;
 mod secrets;
@@ -19,6 +20,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            language::restore(&data_dir);
             let mut store = Store::open(data_dir.join("state.json"))?;
             store.recover_interrupted()?;
             app.manage(state::AppState::new(store, data_dir)?);
@@ -57,6 +59,7 @@ fn main() {
             models::hf_token_clear,
             models::tasks_list,
             models::task_cancel,
+            language::set_language,
         ])
         .build(tauri::generate_context!())
         .expect("LampixIA failed to start");

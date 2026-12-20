@@ -97,7 +97,12 @@ impl Message {
     }
 }
 
-pub const UNTITLED: &str = "Nouveau fil";
+/// The title of a thread nobody has named yet. It is empty so that the UI shows
+/// "New thread" in the user's language; the first message then names the thread.
+pub const UNTITLED: &str = "";
+
+/// What older versions stored as the title of an unnamed thread.
+const LEGACY_UNTITLED: &str = "Nouveau fil";
 
 /// A conversation, optionally attached to a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +159,14 @@ impl Thread {
         }
     }
 
+    /// Turns the placeholder title older versions saved into [`UNTITLED`], so a
+    /// thread loaded from disk is still named by its first message.
+    pub(crate) fn upgrade_title(&mut self) {
+        if self.title == LEGACY_UNTITLED {
+            self.title = UNTITLED.to_owned();
+        }
+    }
+
     /// Bumps `updated_at`, always forward, so the UI can drop stale updates.
     pub fn touch(&mut self) {
         self.updated_at = now_ms().max(self.updated_at + 1);
@@ -193,10 +206,28 @@ mod tests {
     #[test]
     fn title_uses_first_non_empty_line_and_is_set_once() {
         let mut t = Thread::new(None, None);
-        t.title_from("\n  Corrige le bug de login  \nsuite");
-        assert_eq!(t.title, "Corrige le bug de login");
-        t.title_from("autre chose");
-        assert_eq!(t.title, "Corrige le bug de login");
+        assert_eq!(t.title, "", "a new thread has no title: the UI shows its own label");
+        t.title_from("  \n ");
+        assert_eq!(t.title, UNTITLED, "a blank message does not name the thread");
+        t.title_from("\n  Fix the login bug  \nthen");
+        assert_eq!(t.title, "Fix the login bug");
+        t.title_from("something else");
+        assert_eq!(t.title, "Fix the login bug");
+    }
+
+    #[test]
+    fn the_old_placeholder_title_counts_as_untitled() {
+        let mut t = Thread::new(None, None);
+        t.title = LEGACY_UNTITLED.to_owned();
+        t.upgrade_title();
+        assert_eq!(t.title, UNTITLED);
+        t.title_from("First question");
+        assert_eq!(t.title, "First question");
+
+        let mut named = Thread::new(None, None);
+        named.title = "My thread".to_owned();
+        named.upgrade_title();
+        assert_eq!(named.title, "My thread");
     }
 
     #[test]

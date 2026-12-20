@@ -12,6 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../i18n";
 import { runningFor, runtimeSubject, useEngines } from "../lib/engines";
 import { bytes, shortDate } from "../lib/format";
 import { useHub } from "../lib/hub";
@@ -22,8 +23,9 @@ import { InstalledModels } from "./LocalModels";
 import { TaskProgress } from "./Tasks";
 import { IconButton, cx } from "./ui";
 
-/** Runtimes ("moteurs") that run the models, and the models installed for them. */
+/** Runtimes that run the models, and the models installed for them. */
 export function RuntimesView() {
+  const { t } = useT();
   const runtimes = useEngines((s) => s.runtimes);
   const loading = useEngines((s) => s.runtimesLoading);
   const error = useEngines((s) => s.runtimesError);
@@ -40,8 +42,8 @@ export function RuntimesView() {
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 px-5">
-        <span className="font-medium">Moteurs</span>
-        <IconButton title="Actualiser" onClick={() => void refreshRuntimes()}>
+        <span className="font-medium">{t("runtimes.title")}</span>
+        <IconButton title={t("common.refresh")} onClick={() => void refreshRuntimes()}>
           <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
         </IconButton>
         <div className="ml-auto">
@@ -51,19 +53,16 @@ export function RuntimesView() {
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
         <div className="mx-auto max-w-4xl space-y-6">
-          <p className="text-[12.5px] leading-relaxed text-muted">
-            Les moteurs font tourner les modèles. LampixIA embarque llama.cpp (rien à installer sur le système, CPU
-            ou GPU au choix) et sait aussi installer et piloter Ollama, LM Studio et vLLM.
-          </p>
+          <p className="text-[12.5px] leading-relaxed text-muted">{t("runtimes.intro")}</p>
 
           {runtimes.length === 0 ? (
             error ? (
               <EmptyState
                 icon={<TriangleAlert size={24} />}
-                title="Impossible de lire l'état des moteurs"
+                title={t("runtimes.loadError")}
                 action={
                   <Button icon={<RefreshCw size={13} />} onClick={() => void refreshRuntimes()} busy={loading}>
-                    Réessayer
+                    {t("common.retry")}
                   </Button>
                 }
               >
@@ -71,7 +70,7 @@ export function RuntimesView() {
               </EmptyState>
             ) : (
               <div className="flex items-center justify-center gap-2 py-10 text-muted">
-                <Spinner /> Détection des moteurs…
+                <Spinner /> {t("runtimes.detecting")}
               </div>
             )
           ) : (
@@ -93,26 +92,27 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
   const task = useEngines((s) => runningFor(s.tasks, runtimeSubject(runtime.id)));
   const pending = useEngines((s) => s.pending[runtime.id]);
   const { install, uninstall, update, start, stop } = useEngines.getState();
+  const { t } = useT();
   const llama = runtime.id === "llama-cpp";
   const busy = !!task || !!pending;
 
   async function confirmInstall() {
     const yes = await ask(
-      `LampixIA va installer ${runtime.name} sur ce système${runtime.managed ? "" : " avec le gestionnaire de paquets"}. Continuer ?`,
-      { title: "LampixIA", kind: "info", okLabel: "Installer", cancelLabel: "Annuler" },
+      t(runtime.managed ? "runtimes.confirmInstall" : "runtimes.confirmInstallPackage", { name: runtime.name }),
+      { title: "LampixIA", kind: "info", okLabel: t("common.install"), cancelLabel: t("common.cancel") },
     );
     if (yes) await install(runtime.id);
   }
 
   async function confirmUninstall() {
-    const what = llama
-      ? "llama.cpp sera retiré du dossier de LampixIA. Tes modèles téléchargés sont conservés."
-      : `${runtime.name} sera désinstallé de ce système. Les modèles qu'il a téléchargés peuvent rester sur le disque.`;
-    const yes = await ask(`Désinstaller ${runtime.name} ? ${what}`, {
+    const message = t(llama ? "runtimes.confirmUninstallLlama" : "runtimes.confirmUninstallSystem", {
+      name: runtime.name,
+    });
+    const yes = await ask(message, {
       title: "LampixIA",
       kind: "warning",
-      okLabel: "Désinstaller",
-      cancelLabel: "Annuler",
+      okLabel: t("common.uninstall"),
+      cancelLabel: t("common.cancel"),
     });
     if (yes) await uninstall(runtime.id);
   }
@@ -130,8 +130,8 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
             <h3 className="text-[13.5px] font-medium">{runtime.name}</h3>
             <StatePill runtime={runtime} />
             {runtime.managed && (
-              <Pill className="border-accent/40 text-accent" title="Installé dans le dossier de LampixIA, sans toucher au système">
-                Intégré
+              <Pill className="border-accent/40 text-accent" title={t("runtimes.builtInHint")}>
+                {t("runtimes.builtIn")}
               </Pill>
             )}
             {runtime.version && <span className="text-[11.5px] text-faint">{/^\d/.test(runtime.version) ? `v${runtime.version}` : runtime.version}</span>}
@@ -143,7 +143,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
           {runtime.detail && <p className="mt-1 text-[11.5px] text-faint">{runtime.detail}</p>}
           {runtime.updateAvailable && (
             <p className="mt-1 flex items-center gap-1 text-[11.5px] text-accent">
-              <CircleArrowUp size={12} /> Mise à jour disponible : {runtime.updateAvailable}
+              <CircleArrowUp size={12} /> {t("runtimes.updateAvailable", { version: runtime.updateAvailable })}
             </p>
           )}
 
@@ -154,7 +154,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
           )}
           {runtime.supported && !runtime.installed && !runtime.canInstall && runtime.installHint && (
             <div className="mt-2 rounded-lg border border-line bg-bg px-3 py-2 text-[12px] text-muted">
-              <p>Installation manuelle :</p>
+              <p>{t("runtimes.manualInstall")}</p>
               <pre className="selectable mt-1 font-mono text-[11.5px] whitespace-pre-wrap text-text">{runtime.installHint}</pre>
             </div>
           )}
@@ -166,27 +166,27 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
           <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
             {!llama && runtime.supported && !runtime.installed && runtime.canInstall && (
               <Button variant="primary" icon={<Download size={12} />} disabled={busy} onClick={() => void confirmInstall()}>
-                Installer
+                {t("common.install")}
               </Button>
             )}
             {runtime.installed && runtime.updateAvailable && (runtime.canInstall || runtime.managed) && (
               <Button icon={<CircleArrowUp size={12} />} disabled={busy} onClick={() => void update(runtime.id)}>
-                Mettre à jour
+                {t("common.update")}
               </Button>
             )}
             {runtime.installed && runtime.canStart && !runtime.running && (
               <Button icon={<Play size={12} />} disabled={!!task} busy={pending === "start"} onClick={() => void start(runtime.id)}>
-                Démarrer
+                {t("common.start")}
               </Button>
             )}
             {runtime.installed && runtime.canStart && runtime.running && (
               <Button icon={<Square size={11} />} disabled={!!task} busy={pending === "stop"} onClick={() => void stop(runtime.id)}>
-                Arrêter
+                {t("common.stop")}
               </Button>
             )}
             {canUninstall && (
               <Button variant="danger" icon={<Trash2 size={12} />} disabled={busy} onClick={() => void confirmUninstall()}>
-                Désinstaller
+                {t("common.uninstall")}
               </Button>
             )}
           </div>
@@ -197,16 +197,17 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
 }
 
 function StatePill({ runtime }: { runtime: RuntimeStatus }) {
-  if (!runtime.supported) return <Pill className="text-faint">Non pris en charge ici</Pill>;
-  if (!runtime.installed) return <Pill className="text-faint">Non installé</Pill>;
+  const { t } = useT();
+  if (!runtime.supported) return <Pill className="text-faint">{t("runtimes.unsupported")}</Pill>;
+  if (!runtime.installed) return <Pill className="text-faint">{t("runtimes.notInstalled")}</Pill>;
   if (runtime.running) {
     return (
       <Pill className="border-emerald-500/30 text-emerald-300">
-        <span className="size-1.5 rounded-full bg-emerald-400" /> En marche
+        <span className="size-1.5 rounded-full bg-emerald-400" /> {t("runtimes.running")}
       </Pill>
     );
   }
-  return <Pill>{runtime.canStart ? "Arrêté" : "Installé"}</Pill>;
+  return <Pill>{t(runtime.canStart ? "runtimes.stopped" : "runtimes.installed")}</Pill>;
 }
 
 /** llama.cpp builds: pick the backend (CUDA, Vulkan, Metal, CPU…) before installing. */
@@ -219,6 +220,7 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
   const update = useEngines((s) => s.update);
   const [choice, setChoice] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
+  const { t } = useT();
 
   useEffect(() => {
     if (!useEngines.getState().llama) void loadVariants();
@@ -235,19 +237,19 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px] text-muted">
         {installed && (
           <span>
-            Build <span className="font-mono text-text">{installed.tag}</span> · {installed.backend}
+            {t("runtimes.build")} <span className="font-mono text-text">{installed.tag}</span> · {installed.backend}
           </span>
         )}
         {newer && (
           <>
-            <span className="text-accent">· build {llama?.tag} disponible</span>
+            <span className="text-accent">{t("runtimes.newerBuild", { tag: llama?.tag ?? "" })}</span>
             <Button className="h-6 px-2" icon={<CircleArrowUp size={12} />} disabled={busy} onClick={() => void update("llama-cpp")}>
-              Mettre à jour
+              {t("common.update")}
             </Button>
           </>
         )}
         <Button variant="ghost" className="h-6 px-2" disabled={busy} onClick={() => setChanging(true)}>
-          Changer de variante
+          {t("runtimes.changeVariant")}
         </Button>
       </div>
     );
@@ -257,27 +259,30 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
     <div className="mt-3 rounded-lg border border-line bg-bg p-2">
       <div className="flex items-center px-1 pb-1.5 text-[11px] text-faint">
         <span>
-          Variante à installer{llama ? ` · build ${llama.tag}` : ""}
-          {llama?.publishedAt ? ` du ${shortDate(llama.publishedAt)}` : ""}
+          {!llama
+            ? t("runtimes.variantToInstall")
+            : llama.publishedAt
+              ? t("runtimes.variantToInstallBuildDate", { tag: llama.tag, date: shortDate(llama.publishedAt) })
+              : t("runtimes.variantToInstallBuild", { tag: llama.tag })}
         </span>
         {loading && <Spinner size={11} className="ml-2" />}
         {changing && (
           <button type="button" className="ml-auto hover:text-text" onClick={() => setChanging(false)}>
-            Annuler
+            {t("common.cancel")}
           </button>
         )}
       </div>
 
       {error && !llama && (
         <div className="flex items-center gap-2 px-1 py-2 text-[12px] text-red-300/90">
-          <span className="selectable min-w-0 flex-1 break-words">Impossible de lister les builds : {error}</span>
+          <span className="selectable min-w-0 flex-1 break-words">{t("runtimes.buildsError", { error })}</span>
           <Button className="shrink-0" icon={<RefreshCw size={12} />} onClick={() => void loadVariants()}>
-            Réessayer
+            {t("common.retry")}
           </Button>
         </div>
       )}
       {llama && llama.variants.length === 0 && (
-        <p className="px-1 py-2 text-[12px] text-faint">Aucune build disponible pour ce système.</p>
+        <p className="px-1 py-2 text-[12px] text-faint">{t("runtimes.noBuild")}</p>
       )}
 
       <div className="space-y-0.5">
@@ -299,8 +304,8 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
             <span className="min-w-0 flex-1">
               <span className="flex flex-wrap items-center gap-1.5 text-[12.5px] text-text">
                 {v.label}
-                {v.recommended && <Pill className="border-accent/40 text-accent">Conseillé</Pill>}
-                {installed?.variant === v.id && <Pill className="border-emerald-500/30 text-emerald-300">Installé</Pill>}
+                {v.recommended && <Pill className="border-accent/40 text-accent">{t("runtimes.recommended")}</Pill>}
+                {installed?.variant === v.id && <Pill className="border-emerald-500/30 text-emerald-300">{t("runtimes.variantInstalled")}</Pill>}
               </span>
               {v.note && <span className="mt-0.5 block text-[11.5px] leading-snug text-faint">{v.note}</span>}
             </span>
@@ -321,7 +326,7 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
               void install("llama-cpp", selected);
             }}
           >
-            {runtime.installed ? "Installer cette variante" : "Installer llama.cpp"}
+            {t(runtime.installed ? "runtimes.installVariant" : "runtimes.installLlama")}
           </Button>
         </div>
       )}

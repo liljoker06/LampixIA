@@ -1,16 +1,33 @@
 //! Git information for a project folder, read through the `git` command line
 //! (the same binary the user already has configured).
 
-use std::{path::Path, process::Command};
+use std::{fmt, path::Path, process::Command};
 
+use lampix_i18n::tr;
 use serde::Serialize;
 
+/// Errors from git. Messages are shown to the user, in the language of the
+/// moment they are displayed.
 #[derive(Debug, thiserror::Error)]
 pub enum GitError {
-    #[error("impossible de lancer git (est-il installé ?) : {0}")]
     Spawn(#[source] std::io::Error),
-    #[error("git {args} a échoué : {stderr}")]
     Failed { args: String, stderr: String },
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            Self::Spawn(error) => tr!(
+                "cannot run git (is it installed?): {error}",
+                "impossible de lancer git (est-il installé ?) : {error}",
+                "no se puede ejecutar git (¿está instalado?): {error}",
+            ),
+            Self::Failed { args, stderr } => {
+                tr!("git {args} failed: {stderr}", "git {args} a échoué : {stderr}", "git {args} falló: {stderr}")
+            }
+        };
+        f.write_str(&text)
+    }
 }
 
 type Result<T, E = GitError> = std::result::Result<T, E>;
@@ -50,7 +67,8 @@ pub fn current_branch(dir: &Path) -> Result<String> {
         return Ok(branch.trim().to_owned());
     }
     let sha = git(dir, &["rev-parse", "--short", "HEAD"])?;
-    Ok(format!("HEAD détachée ({})", sha.trim()))
+    let sha = sha.trim();
+    Ok(tr!("detached HEAD ({sha})", "HEAD détachée ({sha})", "HEAD desacoplado ({sha})"))
 }
 
 /// Creates a worktree on a new branch: the base for running agents in isolation.
@@ -162,6 +180,24 @@ mod tests {
         assert!(info.is_repo);
         assert_eq!(info.branch.as_deref(), Some("trunk"));
         assert_eq!((info.added, info.removed, info.files, info.untracked), (2, 1, 1, 1));
+    }
+
+    #[test]
+    fn names_a_detached_head_and_explains_failures() {
+        let repo = TempRepo::new("detached");
+        repo.run(&["init", "-q", "-b", "main"]);
+        fs::write(repo.0.join("a.txt"), "1\n").unwrap();
+        repo.run(&["add", "."]);
+        repo.run(&["commit", "-q", "-m", "init"]);
+        repo.run(&["checkout", "-q", "--detach"]);
+
+        let branch = current_branch(&repo.0).unwrap();
+        assert!(branch.starts_with("detached HEAD ("), "{branch}");
+        let fr = lampix_i18n::with_lang(lampix_i18n::Lang::Fr, || current_branch(&repo.0).unwrap());
+        assert!(fr.starts_with("HEAD détachée ("), "{fr}");
+
+        let error = git(&repo.0, &["no-such-command"]).unwrap_err();
+        assert!(error.to_string().starts_with("git no-such-command failed: "), "{error}");
     }
 
     #[test]

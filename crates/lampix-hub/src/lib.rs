@@ -8,6 +8,8 @@ mod gguf;
 mod naming;
 mod search;
 
+use lampix_i18n::tr;
+
 pub use auth::{HfUser, authorize, is_hugging_face, token_for, whoami};
 pub use detail::{ModelDetail, RemoteFile, Variant, file_url, model_detail};
 pub use fit::{Fit, FitInput, Verdict, estimate, estimated_q4_size};
@@ -17,27 +19,53 @@ pub use search::{ModelSummary, SearchQuery, SortBy, search};
 
 pub const HF_BASE: &str = "https://huggingface.co";
 
-/// Errors from the hub. Messages are shown to the user, hence in French.
+/// Errors from the hub. Messages are shown to the user, in the language of the
+/// moment they are displayed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Hugging Face injoignable : {0}")]
     Http(#[from] reqwest::Error),
-    #[error("Hugging Face a répondu {status} : {message}")]
     Status { status: u16, message: String },
-    #[error("fichier GGUF illisible : {0}")]
     Gguf(String),
     /// The repository needs the user's consent on huggingface.co and a token.
-    #[error("{}", gated_message(*.with_token))]
     Gated { repo: String, with_token: bool },
-    #[error("Jeton Hugging Face refusé : vérifie-le (droit « read » suffisant).")]
     InvalidToken,
 }
 
-fn gated_message(with_token: bool) -> &'static str {
-    if with_token {
-        "Ton jeton Hugging Face n'a pas accès à ce modèle : accepte ses conditions sur sa page huggingface.co, puis réessaie."
-    } else {
-        "Ce modèle est en accès restreint : accepte ses conditions sur huggingface.co puis ajoute ton jeton Hugging Face dans les Paramètres."
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::Http(error) => tr!(
+                "Cannot reach Hugging Face: {error}",
+                "Hugging Face injoignable : {error}",
+                "No se puede conectar con Hugging Face: {error}",
+            ),
+            Self::Status { status, message } => tr!(
+                "Hugging Face returned {status}: {message}",
+                "Hugging Face a répondu {status} : {message}",
+                "Hugging Face respondió {status}: {message}",
+            ),
+            Self::Gguf(reason) => tr!(
+                "unreadable GGUF file: {reason}",
+                "fichier GGUF illisible : {reason}",
+                "archivo GGUF ilegible: {reason}",
+            ),
+            Self::Gated { with_token: true, .. } => tr!(
+                "Your Hugging Face token has no access to this model: accept its terms on its huggingface.co page, then try again.",
+                "Votre jeton Hugging Face n'a pas accès à ce modèle : acceptez ses conditions sur sa page huggingface.co, puis réessayez.",
+                "Tu token de Hugging Face no tiene acceso a este modelo: acepta sus condiciones en su página de huggingface.co y vuelve a intentarlo.",
+            ),
+            Self::Gated { with_token: false, .. } => tr!(
+                "This model is gated: accept its terms on huggingface.co, then add your Hugging Face token in Settings.",
+                "Ce modèle est en accès restreint : acceptez ses conditions sur huggingface.co, puis ajoutez votre jeton Hugging Face dans les Paramètres.",
+                "Este modelo es de acceso restringido: acepta sus condiciones en huggingface.co y luego añade tu token de Hugging Face en Ajustes.",
+            ),
+            Self::InvalidToken => tr!(
+                "Hugging Face token refused: check it (the \"read\" permission is enough).",
+                "Jeton Hugging Face refusé : vérifiez-le (le droit « read » suffit).",
+                "Token de Hugging Face rechazado: revísalo (basta con el permiso «read»).",
+            ),
+        };
+        f.write_str(&text)
     }
 }
 
@@ -93,6 +121,8 @@ fn classify(status: u16, code: Option<&str>, message: String, repo: Option<&str>
 
 #[cfg(test)]
 mod tests {
+    use lampix_i18n::{Lang, with_lang};
+
     use super::*;
 
     const GATED: &str = "Access to model org/m is restricted. You must have access to it and be authenticated to access it. Please log in.";
@@ -101,11 +131,15 @@ mod tests {
     fn gated_repos_are_recognized() {
         let e = classify(401, Some("GatedRepo"), GATED.into(), Some("org/m"), false);
         assert!(matches!(&e, Error::Gated { repo, with_token: false } if repo == "org/m"), "{e:?}");
-        assert!(e.to_string().contains("ajoute ton jeton"), "{e}");
+        assert!(e.to_string().contains("add your Hugging Face token in Settings"), "{e}");
+        let fr = with_lang(Lang::Fr, || e.to_string());
+        assert!(fr.contains("ajoutez votre jeton Hugging Face dans les Paramètres"), "{fr}");
+        let es = with_lang(Lang::Es, || e.to_string());
+        assert!(es.contains("añade tu token de Hugging Face en Ajustes"), "{es}");
 
         let e = classify(403, Some("GatedRepo"), "not in the authorized list".into(), Some("org/m"), true);
         assert!(matches!(e, Error::Gated { with_token: true, .. }), "{e:?}");
-        assert!(e.to_string().contains("accepte ses conditions"), "{e}");
+        assert!(e.to_string().contains("accept its terms"), "{e}");
 
         // Without the header, the message is enough.
         let e = classify(403, None, "Access to model org/m is restricted and you are not in the authorized list.".into(), Some("org/m"), true);
@@ -116,7 +150,9 @@ mod tests {
     fn refused_tokens_and_other_errors() {
         let e = classify(401, None, "Invalid username or password.".into(), None, true);
         assert!(matches!(e, Error::InvalidToken), "{e:?}");
-        assert!(e.to_string().starts_with("Jeton Hugging Face refusé"), "{e}");
+        assert!(e.to_string().starts_with("Hugging Face token refused"), "{e}");
+        let fr = with_lang(Lang::Fr, || e.to_string());
+        assert!(fr.starts_with("Jeton Hugging Face refusé : vérifiez-le"), "{fr}");
 
         // Anonymous: a missing or private repository answers 401 too; keep the status.
         let e = classify(401, None, "Invalid username or password.".into(), Some("org/missing"), false);

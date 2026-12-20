@@ -1,9 +1,11 @@
-//! winget, the Windows package manager. Its output is localized (French here: "Disponible"),
-//! so rows are read by position around the package id, never by column titles.
+//! winget, the Windows package manager. Its output follows the system's language
+//! ("Available", "Disponible"…), so rows are read by position around the package id,
+//! never by column titles.
 
 use std::{path::Path, path::PathBuf, time::Duration};
 
 use lampix_core::{Cancel, Progress};
+use lampix_i18n::{pick, tr};
 
 use crate::{
     Error, ProgressFn, Result,
@@ -114,7 +116,8 @@ pub(crate) async fn apply(
     progress(Progress::step(verb.message(name, "winget")));
     let mut cmd = command::command(winget);
     cmd.args(args(verb, id));
-    let downloading = format!("Téléchargement {}…", of(name));
+    let of_name = of(name);
+    let downloading = tr!("Downloading {name}…", "Téléchargement {of_name}…", "Descargando {name}…");
     let output = command::run(cmd, "winget", Some(cancel), Some(OPERATION_TIMEOUT), &mut |line| {
         if let Some((done, total)) = parse_transfer(line) {
             progress(Progress::bytes(downloading.clone(), done, Some(total)));
@@ -130,7 +133,13 @@ pub(crate) async fn apply(
     if accepted {
         return Ok(());
     }
-    let code = output.code.map_or_else(|| "interrompu".to_owned(), |c| format!("code 0x{:08X}", c as u32));
+    let code = output.code.map_or_else(
+        || pick("interrupted", "interrompu", "interrumpido").to_owned(),
+        |c| {
+            let hex = format!("0x{:08X}", c as u32);
+            tr!("code {hex}", "code {hex}", "código {hex}")
+        },
+    );
     Err(Error::Command { program: "winget".into(), message: format!("{} ({code})", output.tail(3)) })
 }
 

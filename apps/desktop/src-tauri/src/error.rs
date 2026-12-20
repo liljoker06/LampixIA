@@ -1,6 +1,7 @@
 use serde::{Serialize, Serializer};
 
-/// Error returned by commands: the UI receives the message, causes included.
+/// Error returned by commands: the UI receives the message, causes included,
+/// written in the current language when the command returns.
 #[derive(Debug)]
 pub struct CmdError(anyhow::Error);
 

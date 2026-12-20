@@ -9,14 +9,16 @@ use std::{
 
 use lampix_core::{Cancel, Progress, RuntimeId, RuntimeStatus};
 use lampix_hardware::Hardware;
+use lampix_i18n::tr;
 use reqwest::header::{ACCEPT, USER_AGENT};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result, archive, blocking,
     builds::{self, Builds, Plan, Platform, Release},
+    creating,
     download::{self, FileSpec, Meter},
-    io_err,
+    io_err, writing,
 };
 
 const RELEASES_URL: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
@@ -135,7 +137,11 @@ impl LlamaCpp {
         progress: &(dyn Fn(Progress) + Send + Sync),
         cancel: &Cancel,
     ) -> Result<InstalledBuild> {
-        progress(Progress::step("Recherche de la dernière version de llama.cpp…"));
+        progress(Progress::step(tr!(
+            "Looking for the latest llama.cpp version…",
+            "Recherche de la dernière version de llama.cpp…",
+            "Buscando la última versión de llama.cpp…",
+        )));
         let platform = platform()?;
         let releases = self.releases(false).await?;
         let plan = choose(&releases, platform, hw, variant_id)?;
@@ -150,12 +156,21 @@ impl LlamaCpp {
         cancel: &Cancel,
     ) -> Result<InstalledBuild> {
         let current = self.installed().ok_or(Error::NotInstalled)?;
-        progress(Progress::step("Recherche d'une nouvelle version de llama.cpp…"));
+        progress(Progress::step(tr!(
+            "Checking for a new llama.cpp version…",
+            "Recherche d'une nouvelle version de llama.cpp…",
+            "Buscando una nueva versión de llama.cpp…",
+        )));
         let platform = platform()?;
         let releases = self.releases(true).await?;
         let release = builds::pick_release(&releases, platform).ok_or_else(no_build)?;
         if release.tag_name == current.tag {
-            progress(Progress::step(format!("llama.cpp {} est déjà à jour", current.tag)));
+            let tag = &current.tag;
+            progress(Progress::step(tr!(
+                "llama.cpp {tag} is already up to date",
+                "llama.cpp {tag} est déjà à jour",
+                "llama.cpp {tag} ya está actualizado",
+            )));
             return Ok(current);
         }
         let plans = builds::plans(release, platform, hw);
@@ -180,18 +195,28 @@ impl LlamaCpp {
             && current.tag == plan.tag
             && current.variant == plan.variant.id
         {
-            progress(Progress::step(format!("llama.cpp {} est déjà installé", current.tag)));
+            let tag = &current.tag;
+            progress(Progress::step(tr!(
+                "llama.cpp {tag} is already installed",
+                "llama.cpp {tag} est déjà installé",
+                "llama.cpp {tag} ya está instalado",
+            )));
             return Ok(current);
         }
 
         let downloads = self.root.join(DOWNLOADS);
         tokio::fs::create_dir_all(&downloads)
             .await
-            .map_err(io_err(format!("création de {}", downloads.display())))?;
+            .map_err(io_err(creating(&downloads)))?;
         let total = plan.assets.iter().map(|a| a.size).sum();
+        let (tag, label) = (&plan.tag, &plan.variant.label);
         let mut meter = Meter::new(
             progress,
-            format!("Téléchargement de llama.cpp {} ({})…", plan.tag, plan.variant.label),
+            tr!(
+                "Downloading llama.cpp {tag} ({label})…",
+                "Téléchargement de llama.cpp {tag} ({label})…",
+                "Descargando llama.cpp {tag} ({label})…",
+            ),
             Some(total),
         );
         let mut archives = Vec::new();
@@ -209,7 +234,7 @@ impl LlamaCpp {
             archives.push(dest);
         }
 
-        progress(Progress::step("Extraction de llama.cpp…"));
+        progress(Progress::step(tr!("Extracting llama.cpp…", "Extraction de llama.cpp…", "Extrayendo llama.cpp…")));
         let folder = safe_name(&format!("{}-{}", plan.tag, plan.variant.id));
         let root = self.root.clone();
         let task_cancel = cancel.clone();
@@ -236,8 +261,19 @@ impl LlamaCpp {
         })
         .await;
 
-        let installed = self.installed().ok_or_else(|| Error::Invalid("installation de llama.cpp incomplète".into()))?;
-        progress(Progress::step(format!("llama.cpp {} installé ({})", installed.tag, plan.variant.label)));
+        let installed = self.installed().ok_or_else(|| {
+            Error::Invalid(tr!(
+                "incomplete llama.cpp installation",
+                "installation de llama.cpp incomplète",
+                "instalación de llama.cpp incompleta",
+            ))
+        })?;
+        let (tag, label) = (&installed.tag, &plan.variant.label);
+        progress(Progress::step(tr!(
+            "llama.cpp {tag} installed ({label})",
+            "llama.cpp {tag} installé ({label})",
+            "llama.cpp {tag} instalado ({label})",
+        )));
         Ok(installed)
     }
 
@@ -248,14 +284,18 @@ impl LlamaCpp {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(Error::Io {
-                context: "suppression de llama.cpp (le serveur est-il encore lancé ?)".into(),
+                context: tr!(
+                    "deleting llama.cpp (is the server still running?)",
+                    "suppression de llama.cpp (le serveur est-il encore lancé ?)",
+                    "al eliminar llama.cpp (¿sigue en ejecución el servidor?)",
+                ),
                 source: e,
             }),
         })
         .await
     }
 
-    /// What the "Moteurs" page shows. Uses the last release list fetched, if any,
+    /// What the Runtimes page shows. Uses the last release list fetched, if any,
     /// to tell whether an update exists (never waits on the network).
     pub fn status(&self, running: bool) -> RuntimeStatus {
         let platform = builds::this_platform();
@@ -274,15 +314,20 @@ impl LlamaCpp {
         };
         RuntimeStatus {
             id: RuntimeId::LlamaCpp,
-            name: "llama.cpp (intégré)".into(),
-            summary: "Moteur intégré : LampixIA le télécharge et le lance lui-même, sans installation système.".into(),
+            name: tr!("llama.cpp (built-in)", "llama.cpp (intégré)", "llama.cpp (integrado)"),
+            summary: tr!(
+                "Built-in runtime: LampixIA downloads and runs it itself, with no system install.",
+                "Moteur intégré : LampixIA le télécharge et le lance lui-même, sans installation système.",
+                "Motor integrado: LampixIA lo descarga y lo ejecuta por sí mismo, sin instalación en el sistema.",
+            ),
             website: "https://github.com/ggml-org/llama.cpp".into(),
             supported: platform.is_some(),
             unsupported_reason: platform.is_none().then(|| {
-                format!(
-                    "llama.cpp ne publie pas de version pour {} {}.",
-                    std::env::consts::OS,
-                    std::env::consts::ARCH
+                let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+                tr!(
+                    "llama.cpp publishes no build for {os} {arch}.",
+                    "llama.cpp ne publie pas de version pour {os} {arch}.",
+                    "llama.cpp no publica ninguna versión para {os} {arch}.",
                 )
             }),
             installed: installed.is_some(),
@@ -332,7 +377,11 @@ fn unpack(root: &Path, folder: &str, archives: &[PathBuf], cancel: &Cancel) -> R
     let staging = root.join(format!("{folder}.partial"));
     let result = (|| {
         if staging.exists() {
-            std::fs::remove_dir_all(&staging).map_err(io_err("nettoyage d'une extraction précédente"))?;
+            std::fs::remove_dir_all(&staging).map_err(io_err(tr!(
+                "cleaning up an earlier extraction",
+                "nettoyage d'une extraction précédente",
+                "al limpiar una extracción anterior",
+            )))?;
         }
         let build = staging.join("build");
         for (index, archive) in archives.iter().enumerate() {
@@ -340,8 +389,14 @@ fn unpack(root: &Path, folder: &str, archives: &[PathBuf], cancel: &Cancel) -> R
             archive::extract(archive, &out, cancel)?;
             archive::merge_into(&archive::content_root(&out)?, &build)?;
         }
-        let server = archive::find_file(&build, server_exe())
-            .ok_or_else(|| Error::Archive(format!("{} introuvable dans l'archive", server_exe())))?;
+        let server = archive::find_file(&build, server_exe()).ok_or_else(|| {
+            let exe = server_exe();
+            Error::Archive(tr!(
+                "{exe} not found in the archive",
+                "{exe} introuvable dans l'archive",
+                "no se encontró {exe} en el archivo comprimido",
+            ))
+        })?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -349,11 +404,19 @@ fn unpack(root: &Path, folder: &str, archives: &[PathBuf], cancel: &Cancel) -> R
         }
         let relative = server.strip_prefix(&build).expect("found under build").to_path_buf();
         let target = root.join(folder);
+        let path = target.display();
         if target.exists() {
-            std::fs::remove_dir_all(&target)
-                .map_err(io_err(format!("remplacement de {} (le serveur est-il encore lancé ?)", target.display())))?;
+            std::fs::remove_dir_all(&target).map_err(io_err(tr!(
+                "replacing {path} (is the server still running?)",
+                "remplacement de {path} (le serveur est-il encore lancé ?)",
+                "al reemplazar {path} (¿sigue en ejecución el servidor?)",
+            )))?;
         }
-        std::fs::rename(&build, &target).map_err(io_err(format!("installation dans {}", target.display())))?;
+        std::fs::rename(&build, &target).map_err(io_err(tr!(
+            "installing into {path}",
+            "installation dans {path}",
+            "al instalar en {path}",
+        )))?;
         Ok(relative)
     })();
     let _ = std::fs::remove_dir_all(&staging);
@@ -379,8 +442,8 @@ fn safe_name(name: &str) -> String {
 pub(crate) async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let tmp = path.with_file_name(format!("{name}.tmp"));
-    tokio::fs::write(&tmp, bytes).await.map_err(io_err(format!("écriture de {name}")))?;
-    tokio::fs::rename(&tmp, path).await.map_err(io_err(format!("écriture de {name}")))
+    tokio::fs::write(&tmp, bytes).await.map_err(io_err(writing(&name)))?;
+    tokio::fs::rename(&tmp, path).await.map_err(io_err(writing(&name)))
 }
 
 #[cfg(test)]
@@ -458,12 +521,16 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&installed.server).unwrap(), "b100 cpu");
             assert_eq!(llama.installed(), Some(installed.clone()));
             assert!(!llama.root().join(DOWNLOADS).read_dir().unwrap().any(|_| true), "archives removed");
-            assert!(messages.lock().unwrap().iter().any(|m| m.starts_with("Téléchargement")));
+            assert!(messages.lock().unwrap().iter().any(|m| m.starts_with("Downloading llama.cpp b100")));
 
             let status = llama.status(false);
             assert!(status.installed && status.managed && !status.can_start);
             assert_eq!(status.version.as_deref(), Some("b100"));
-            assert_eq!(status.detail.as_deref(), Some("Processeur (CPU) · b100"));
+            assert_eq!(status.detail.as_deref(), Some("CPU · b100"));
+            assert_eq!(status.name, "llama.cpp (built-in)");
+            let es = lampix_i18n::with_lang(lampix_i18n::Lang::Es, || llama.status(false));
+            assert_eq!(es.detail.as_deref(), Some("Procesador (CPU) · b100"));
+            assert_eq!(es.name, "llama.cpp (integrado)");
             assert_eq!(status.update_available, None);
 
             // Same build again: nothing downloaded.

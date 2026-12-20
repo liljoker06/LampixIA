@@ -1,18 +1,27 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, Download, ExternalLink, KeyRound, Lock, RefreshCw, TriangleAlert, WifiOff, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { type Translator, useT } from "../i18n";
 import { modelSubject, ollamaName, runningFor, useEngines } from "../lib/engines";
-import { activeParams, bytes, contextLabel, params, shortDate, since } from "../lib/format";
+import { activeParams, bytes, contextLabel, integer, params, shortDate, since } from "../lib/format";
 import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
 import { useApp } from "../lib/store";
 import type { Fit, GgufMeta, HubModel, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
-import { Button, EmptyState, FitBadge, Pill, Segmented, Spinner, fitExplanation } from "./controls";
+import { Button, EmptyState, FitBadge, Pill, Segmented, Slotted, Spinner, fitExplanation } from "./controls";
 import { TaskProgress } from "./Tasks";
 import { IconButton, cx } from "./ui";
 
+/**
+ * Whether a detail error is about access (a gated repository or a refused token),
+ * so a way to Settings helps. Matches the backend's wording in every language.
+ */
+const ACCESS_ERROR =
+  /hugging face token|token de hugging face|jeton hugging face|gated|accès restreint|acceso restringido/i;
+
 /** Detail of one repository: what it is, its variants and which ones run here. */
 export function ModelDrawer() {
+  const { t } = useT();
   const openId = useHub((s) => s.openId);
   const detail = useHub((s) => s.detail);
   const loading = useHub((s) => s.detailLoading);
@@ -38,10 +47,10 @@ export function ModelDrawer() {
             <div className="truncate text-[11px] text-faint">{author}</div>
           </div>
           {loading && detail && <Spinner size={13} />}
-          <IconButton title="Ouvrir sur Hugging Face" onClick={() => void openUrl(`https://huggingface.co/${openId}`)}>
+          <IconButton title={t("model.openOnHf")} onClick={() => void openUrl(`https://huggingface.co/${openId}`)}>
             <ExternalLink size={14} />
           </IconButton>
-          <IconButton title="Fermer (Échap)" onClick={() => open(null)}>
+          <IconButton title={t("model.closeEsc")} onClick={() => open(null)}>
             <X size={15} />
           </IconButton>
         </header>
@@ -52,16 +61,16 @@ export function ModelDrawer() {
           ) : error ? (
             <EmptyState
               icon={<WifiOff size={24} />}
-              title="Impossible de lire ce modèle"
+              title={t("model.loadError")}
               action={
                 <div className="flex gap-2">
-                  {/jeton hugging face|accès restreint/i.test(error) && (
+                  {ACCESS_ERROR.test(error) && (
                     <Button icon={<KeyRound size={13} />} onClick={() => setView("settings")}>
-                      Paramètres
+                      {t("model.settings")}
                     </Button>
                   )}
                   <Button icon={<RefreshCw size={13} />} onClick={() => void loadDetail()} busy={loading}>
-                    Réessayer
+                    {t("common.retry")}
                   </Button>
                 </div>
               }
@@ -70,7 +79,7 @@ export function ModelDrawer() {
             </EmptyState>
           ) : (
             <div className="flex items-center justify-center gap-2 py-16 text-muted">
-              <Spinner /> Lecture des fichiers du dépôt…
+              <Spinner /> {t("model.readingFiles")}
             </div>
           )}
         </div>
@@ -80,6 +89,7 @@ export function ModelDrawer() {
 }
 
 function DetailBody({ model, context }: { model: HubModel; context: number }) {
+  const { t } = useT();
   const { summary, variants, meta } = model.detail;
   const runtimes = useEngines((s) => s.runtimes);
   const local = useEngines((s) => s.local);
@@ -88,7 +98,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
   const setView = useApp((s) => s.setView);
   const [target, setTarget] = useState<Target>("lampix");
 
-  const ollamaReason = ollamaUnavailable(runtimes, local);
+  const ollamaReason = ollamaUnavailable(t, runtimes, local);
   const llama = runtimes.find((r) => r.id === "llama-cpp");
   const installed = {
     lampix: installedQuants(model, "lampix", local),
@@ -104,20 +114,26 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
       <Facts
         items={[
           [
-            "Paramètres",
+            t("model.params"),
             summary.params !== null
-              ? `${params(summary.params)}${summary.activeParams !== null && summary.activeParams < summary.params ? ` · ${activeParams(summary.activeParams)} actifs (MoE)` : ""}`
+              ? `${params(summary.params)}${summary.activeParams !== null && summary.activeParams < summary.params ? ` · ${t("model.activeMoe", { active: activeParams(summary.activeParams) })}` : ""}`
               : null,
           ],
-          ["Contexte max", summary.contextLength !== null ? `${contextLabel(summary.contextLength)} tokens` : null],
-          ["Architecture", summary.architecture],
-          ["Licence", summary.license],
-          ["Téléchargements", summary.downloads.toLocaleString("fr-FR")],
-          ["J'aime", summary.likes.toLocaleString("fr-FR")],
-          ["Mis à jour", summary.lastModified ? `${shortDate(summary.lastModified)} (${since(summary.lastModified)})` : null],
-          ["Publié", summary.createdAt ? shortDate(summary.createdAt) : null],
-          ["Modèle de base", summary.baseModel],
-          ["Tâche", summary.task],
+          [
+            t("model.maxContext"),
+            summary.contextLength !== null ? t("model.tokens", { size: contextLabel(summary.contextLength) }) : null,
+          ],
+          [t("model.architecture"), summary.architecture],
+          [t("model.license"), summary.license],
+          [t("model.downloads"), integer(summary.downloads)],
+          [t("model.likes"), integer(summary.likes)],
+          [
+            t("model.updated"),
+            summary.lastModified ? `${shortDate(summary.lastModified)} (${since(summary.lastModified)})` : null,
+          ],
+          [t("model.published"), summary.createdAt ? shortDate(summary.createdAt) : null],
+          [t("model.baseModel"), summary.baseModel],
+          [t("model.task"), summary.task],
         ]}
       />
 
@@ -125,19 +141,19 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
 
       <section>
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[12px] font-medium text-text">Variantes</h3>
-          <span className="text-[11px] text-faint">pour un contexte de {contextLabel(context)}</span>
+          <h3 className="text-[12px] font-medium text-text">{t("model.variants")}</h3>
+          <span className="text-[11px] text-faint">{t("model.forContext", { size: contextLabel(context) })}</span>
           <div className="ml-auto">
             <Segmented
-              label="Installer dans"
+              label={t("model.installIn")}
               value={effectiveTarget}
               onChange={setTarget}
               options={[
-                { value: "lampix", label: "LampixIA intégré", title: "Bibliothèque de LampixIA, lancée par llama.cpp intégré" },
+                { value: "lampix", label: t("model.targetLampix"), title: t("model.targetLampixHint") },
                 {
                   value: "ollama",
                   label: "Ollama",
-                  title: ollamaReason ?? "Téléchargé par Ollama (ollama pull)",
+                  title: ollamaReason ?? t("model.targetOllamaHint"),
                   disabled: !!ollamaReason,
                 },
               ]}
@@ -147,28 +163,33 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
 
         {effectiveTarget === "lampix" && llama && !llama.installed && (
           <Notice tone="info" className="mt-2">
-            llama.cpp n'est pas encore installé : le modèle sera téléchargé, et tu pourras installer le moteur dans{" "}
-            <button type="button" className="text-accent underline underline-offset-2" onClick={() => setView("runtimes")}>
-              Moteurs
-            </button>{" "}
-            pour le lancer.
+            <Slotted
+              text={t("model.llamaMissing")}
+              slots={{
+                link: (
+                  <button type="button" className="text-accent underline underline-offset-2" onClick={() => setView("runtimes")}>
+                    {t("model.runtimesLink")}
+                  </button>
+                ),
+              }}
+            />
           </Notice>
         )}
-        {ollamaReason && <p className="mt-2 text-[11px] text-faint">Ollama : {ollamaReason}</p>}
+        {ollamaReason && <p className="mt-2 text-[11px] text-faint">{t("model.ollamaReason", { reason: ollamaReason })}</p>}
 
         {variants.length === 0 ? (
           <p className="mt-3 rounded-lg border border-line px-3 py-4 text-center text-[12px] text-faint">
-            Aucun fichier GGUF utilisable dans ce dépôt.
+            {t("model.noGguf")}
           </p>
         ) : (
           <div className="mt-3 overflow-hidden rounded-xl border border-line">
             <div className="grid grid-cols-[minmax(0,1fr)_64px_84px_auto_88px] items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-[10.5px] text-faint">
-              <span>Quantification</span>
-              <span className="text-right">Taille</span>
-              <span className="text-right" title="Poids + cache KV + marge">
-                Mémoire
+              <span>{t("model.quantization")}</span>
+              <span className="text-right">{t("model.size")}</span>
+              <span className="text-right" title={t("model.memoryHint")}>
+                {t("model.memory")}
               </span>
-              <span>Sur cette machine</span>
+              <span>{t("model.onThisMachine")}</span>
               <span />
             </div>
             {variants.map((variant, i) => (
@@ -191,10 +212,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
             ))}
           </div>
         )}
-        <p className="mt-2 text-[11px] leading-relaxed text-faint">
-          Plus la quantification est basse (Q2, Q3), plus le modèle est léger mais moins précis. Q4_K_M est en
-          général le bon compromis ; Q8 et F16 sont proches de l'original.
-        </p>
+        <p className="mt-2 text-[11px] leading-relaxed text-faint">{t("model.quantHelp")}</p>
       </section>
     </div>
   );
@@ -223,6 +241,8 @@ function VariantRow({
   running: ReturnType<typeof runningFor>;
   onInstall: () => void;
 }) {
+  const tr = useT();
+  const { t, tn } = tr;
   const installedHere = target === "lampix" ? installedLampix : installedOllama;
   const parts = variant.files.length;
 
@@ -233,20 +253,20 @@ function VariantRow({
           <span className="truncate font-mono text-[12px] text-text" title={variant.files.map((f) => f.path).join("\n")}>
             {variant.quant}
           </span>
-          {recommended && <Pill className="border-accent/40 text-accent">Conseillé</Pill>}
-          {parts > 1 && <span className="text-[10.5px] text-faint">{parts} parties</span>}
+          {recommended && <Pill className="border-accent/40 text-accent">{t("model.recommended")}</Pill>}
+          {parts > 1 && <span className="text-[10.5px] text-faint">{tn("model.parts", parts)}</span>}
           {installedLampix && <InstalledMark label="LampixIA" />}
           {installedOllama && <InstalledMark label="Ollama" />}
         </div>
         <span className="text-right text-[12px] text-muted">{bytes(variant.size)}</span>
-        <span className="text-right text-[12px] text-muted" title={fit ? fitExplanation(fit) : undefined}>
+        <span className="text-right text-[12px] text-muted" title={fit ? fitExplanation(tr, fit) : undefined}>
           {fit ? bytes(fit.needed) : "—"}
         </span>
         <FitBadge fit={fit} />
         <div className="flex justify-end">
           {running ? null : installedHere ? (
             <span className="flex items-center gap-1 text-[11.5px] text-emerald-300">
-              <Check size={13} /> Installé
+              <Check size={13} /> {t("model.installed")}
             </span>
           ) : (
             <Button
@@ -255,13 +275,13 @@ function VariantRow({
               onClick={onInstall}
               title={
                 gated
-                  ? "Accès restreint : il faut un jeton Hugging Face et avoir accepté les conditions du modèle"
+                  ? t("model.installGated")
                   : fit?.verdict === "tooBig"
-                    ? "Trop gros pour cette machine avec ces réglages : réduis le contexte ou choisis une variante plus légère"
-                    : `Télécharger ${repoId} ${variant.quant}`
+                    ? t("model.installTooBig")
+                    : t("model.installTitle", { repo: repoId, quant: variant.quant })
               }
             >
-              Installer
+              {t("common.install")}
             </Button>
           )}
         </div>
@@ -269,7 +289,7 @@ function VariantRow({
       {running && <TaskProgress task={running} className="mt-2" />}
       {!running && fit?.verdict === "tooBig" && !installedHere && (
         <p className="mt-1 flex items-center gap-1 text-[10.5px] text-red-300/80">
-          <TriangleAlert size={11} /> Ne tiendra pas en mémoire avec ce contexte.
+          <TriangleAlert size={11} /> {t("model.wontFit")}
         </p>
       )}
     </div>
@@ -278,6 +298,7 @@ function VariantRow({
 
 /** What a gated repository needs before its files can be downloaded. */
 function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
+  const { t } = useT();
   const hf = useSettings((s) => s.hf);
   const setView = useApp((s) => s.setView);
   const modelPage = `https://huggingface.co/${repoId}`;
@@ -295,30 +316,32 @@ function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
     <Notice icon={<Lock size={14} />} tone="warn">
       {hf?.set ? (
         <p>
-          Modèle à accès restreint. Ton jeton Hugging Face est enregistré
-          {hf.user ? ` (${hf.user})` : ""} : accepte une fois les conditions sur {link("la page du modèle", modelPage)},
-          puis installe.
+          <Slotted
+            text={t("model.gatedWithToken", { account: hf.user ? ` (${hf.user})` : "" })}
+            slots={{ link: link(t("model.modelPage"), modelPage) }}
+          />
         </p>
       ) : (
         <>
           <p>
-            Modèle à accès restreint : son auteur demande d'accepter des conditions sur Hugging Face, et le
-            téléchargement passe par ton compte. Ajoute un jeton Hugging Face, puis accepte les conditions sur{" "}
-            {link("la page du modèle", modelPage)}.
+            <Slotted text={t("model.gatedNoToken")} slots={{ link: link(t("model.modelPage"), modelPage) }} />
           </p>
           <div className="mt-2">
             <Button icon={<KeyRound size={12} />} onClick={() => setView("settings")}>
-              Ajouter un jeton
+              {t("model.addToken")}
             </Button>
           </div>
         </>
       )}
       {target === "ollama" && (
         <p className="mt-2 text-amber-100/70">
-          Ollama télécharge avec sa propre identité, pas avec ton jeton : ajoute sa clé publique
-          (<code className="font-mono text-[11px]">~/.ollama/id_ed25519.pub</code>) à ton compte sur{" "}
-          {link("huggingface.co/settings/keys", "https://huggingface.co/settings/keys")}, ou choisis « LampixIA
-          intégré ».
+          <Slotted
+            text={t("model.gatedOllama", { target: t("model.targetLampix") })}
+            slots={{
+              key: <code className="font-mono text-[11px]">~/.ollama/id_ed25519.pub</code>,
+              link: link("huggingface.co/settings/keys", "https://huggingface.co/settings/keys"),
+            }}
+          />
         </p>
       )}
     </Notice>
@@ -326,8 +349,12 @@ function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
 }
 
 function InstalledMark({ label }: { label: string }) {
+  const { t } = useT();
   return (
-    <span className="inline-flex items-center gap-0.5 rounded bg-emerald-500/10 px-1.5 text-[10px] text-emerald-300" title={`Installé dans ${label}`}>
+    <span
+      className="inline-flex items-center gap-0.5 rounded bg-emerald-500/10 px-1.5 text-[10px] text-emerald-300"
+      title={t("model.installedIn", { target: label })}
+    >
       <Check size={10} />
       {label}
     </span>
@@ -335,9 +362,10 @@ function InstalledMark({ label }: { label: string }) {
 }
 
 function MetaSection({ meta }: { meta: GgufMeta }) {
+  const { t } = useT();
   const layers =
     meta.blockCount !== null
-      ? `${meta.blockCount}${meta.attentionLayers !== null && meta.attentionLayers < meta.blockCount ? ` · dont ${meta.attentionLayers} avec attention (hybride)` : ""}`
+      ? `${meta.blockCount}${meta.attentionLayers !== null && meta.attentionLayers < meta.blockCount ? ` · ${t("model.attentionLayers", { layers: meta.attentionLayers })}` : ""}`
       : null;
   const heads =
     meta.headCount !== null
@@ -345,22 +373,25 @@ function MetaSection({ meta }: { meta: GgufMeta }) {
       : null;
   const experts =
     meta.expertCount !== null && meta.expertCount > 0
-      ? `${meta.expertUsedCount ?? "?"} actifs sur ${meta.expertCount}`
+      ? t("model.expertsActive", { used: meta.expertUsedCount ?? "?", total: meta.expertCount })
       : null;
 
   return (
     <section>
-      <h3 className="text-[12px] font-medium text-text">Fiche technique</h3>
-      <p className="mt-0.5 text-[11px] text-faint">Lue dans l'en-tête d'un fichier GGUF du dépôt.</p>
+      <h3 className="text-[12px] font-medium text-text">{t("model.specs")}</h3>
+      <p className="mt-0.5 text-[11px] text-faint">{t("model.specsHint")}</p>
       <Facts
         className="mt-2"
         items={[
-          ["Architecture", meta.architecture],
-          ["Couches", layers],
-          ["Contexte entraîné", meta.contextLength !== null ? `${contextLabel(meta.contextLength)} tokens` : null],
-          ["Têtes d'attention", heads],
-          ["Experts", experts],
-          ["Dimension", meta.embeddingLength !== null ? meta.embeddingLength.toLocaleString("fr-FR") : null],
+          [t("model.architecture"), meta.architecture],
+          [t("model.layers"), layers],
+          [
+            t("model.trainedContext"),
+            meta.contextLength !== null ? t("model.tokens", { size: contextLabel(meta.contextLength) }) : null,
+          ],
+          [t("model.heads"), heads],
+          [t("model.experts"), experts],
+          [t("model.dimension"), meta.embeddingLength !== null ? integer(meta.embeddingLength) : null],
         ]}
       />
     </section>
@@ -410,16 +441,16 @@ function Notice({
 }
 
 /** Why Ollama cannot receive a model right now, or `null` when it can. */
-function ollamaUnavailable(runtimes: RuntimeStatus[], local: LocalModels | null): string | null {
+function ollamaUnavailable(t: Translator["t"], runtimes: RuntimeStatus[], local: LocalModels | null): string | null {
   const ollama = runtimes.find((r) => r.id === "ollama");
   if (ollama) {
-    if (!ollama.supported) return ollama.unsupportedReason ?? "non pris en charge sur ce système.";
-    if (!ollama.installed) return "pas installé (voir Moteurs).";
-    if (!ollama.running) return "installé mais arrêté : démarre-le dans Moteurs.";
+    if (!ollama.supported) return ollama.unsupportedReason ?? t("model.ollamaUnsupported");
+    if (!ollama.installed) return t("model.ollamaNotInstalled");
+    if (!ollama.running) return t("model.ollamaStopped");
     return null;
   }
   if (local?.ollamaReachable) return null;
-  return "statut inconnu (voir Moteurs).";
+  return t("model.ollamaUnknown");
 }
 
 /** Installed quants of this repository for a target, lower-cased. The local list is fresher

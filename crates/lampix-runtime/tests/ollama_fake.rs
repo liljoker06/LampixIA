@@ -108,7 +108,7 @@ async fn pulls_with_progress() {
     let seen = seen.into_inner().unwrap();
     let last_bytes = seen.iter().rev().find(|p| p.total.is_some()).unwrap();
     assert_eq!((last_bytes.done, last_bytes.total), (2048, Some(2048)));
-    assert_eq!(seen.last().unwrap().message, "Enregistrement du modèle…");
+    assert_eq!(seen.last().unwrap().message, "Saving the model…");
 }
 
 #[tokio::test]
@@ -132,7 +132,7 @@ async fn a_pull_cut_short_fails() {
     let error = ollama::pull(&reqwest::Client::new(), &url, "qwen3:8b", &|_| {}, &Cancel::default())
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("avant la fin"), "{error}");
+    assert!(error.to_string().contains("stopped before it finished"), "{error}");
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 import { CircleAlert, CircleCheck, CircleStop, LoaderCircle } from "lucide-react";
 import { type ButtonHTMLAttributes, useEffect, useState } from "react";
+import { useT } from "../i18n";
 import type { ThreadStatus } from "../lib/types";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -51,15 +52,24 @@ export function ProjectBadge({ name, large = false }: { name: string; large?: bo
 }
 
 export function StatusIcon({ status, size = 13 }: { status: ThreadStatus; size?: number }) {
+  const { t } = useT();
   switch (status) {
     case "working":
-      return <LoaderCircle size={size} className="animate-spin text-accent" aria-label="En cours" />;
+      return (
+        <LoaderCircle
+          size={size}
+          className="animate-spin text-accent"
+          aria-label={t("chat.statusWorking")}
+        />
+      );
     case "done":
-      return <CircleCheck size={size} className="text-emerald-400/80" aria-label="Terminé" />;
+      return (
+        <CircleCheck size={size} className="text-emerald-400/80" aria-label={t("chat.statusDone")} />
+      );
     case "error":
-      return <CircleAlert size={size} className="text-red-400" aria-label="Erreur" />;
+      return <CircleAlert size={size} className="text-red-400" aria-label={t("chat.statusError")} />;
     case "stopped":
-      return <CircleStop size={size} className="text-faint" aria-label="Arrêté" />;
+      return <CircleStop size={size} className="text-faint" aria-label={t("chat.statusStopped")} />;
     default:
       return null;
   }

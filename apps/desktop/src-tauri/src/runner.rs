@@ -170,7 +170,7 @@ mod tests {
         let mut failed = Message::assistant(model.clone());
         failed.error = Some("boom".into());
         let mut answer = Message::assistant(model);
-        answer.content = "réponse".into();
+        answer.content = "answer".into();
         let messages =
             [Message::user("q1"), failed, Message::user("q2"), answer, Message::user("q3")];
 

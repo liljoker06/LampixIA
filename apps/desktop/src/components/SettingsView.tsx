@@ -1,17 +1,30 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CircleCheck, ExternalLink, Eye, EyeOff, KeyRound, LogOut, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
+import {
+  CircleCheck,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Languages,
+  LogOut,
+  RefreshCw,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { type Key, LANGS, type Lang, useI18n, useT } from "../i18n";
 import { errorText } from "../lib/format";
 import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
 import { useApp } from "../lib/store";
-import { Button, Spinner } from "./controls";
+import { Button, Segmented, Spinner } from "./controls";
 import { IconButton, cx } from "./ui";
 
 const TOKENS_URL = "https://huggingface.co/settings/tokens";
 
-/** Paramètres: for now, the optional Hugging Face token for gated models. */
+/** Settings: the UI language, and the optional Hugging Face token for gated models. */
 export function SettingsView() {
+  const { t } = useT();
   useEffect(() => {
     void useSettings.getState().loadHf();
     void useHub.getState().loadHardware();
@@ -20,10 +33,11 @@ export function SettingsView() {
   return (
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 px-5">
-        <span className="font-medium">Paramètres</span>
+        <span className="font-medium">{t("settings.title")}</span>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
         <div className="mx-auto max-w-2xl space-y-6">
+          <LanguageSection />
           <HuggingFaceSection />
         </div>
       </div>
@@ -31,7 +45,41 @@ export function SettingsView() {
   );
 }
 
+const LANG_OPTIONS = LANGS.map(({ code, name }) => ({
+  value: code,
+  label: <span lang={code}>{name}</span>,
+}));
+
+function LanguageSection() {
+  const { t } = useT();
+  const lang = useI18n((s) => s.lang);
+
+  return (
+    <section className="rounded-xl border border-line bg-panel">
+      <div className="flex items-start gap-3 border-b border-line px-4 py-3">
+        <span className="mt-0.5 text-accent">
+          <Languages size={16} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[13.5px] font-medium text-text">{t("settings.languageTitle")}</h2>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{t("settings.languageHint")}</p>
+        </div>
+      </div>
+
+      <div className="px-4 py-4">
+        <Segmented<Lang>
+          label={t("settings.languageTitle")}
+          value={lang}
+          options={LANG_OPTIONS}
+          onChange={(code) => useI18n.getState().setLang(code)}
+        />
+      </div>
+    </section>
+  );
+}
+
 function HuggingFaceSection() {
+  const { t } = useT();
   const hf = useSettings((s) => s.hf);
   const loading = useSettings((s) => s.hfLoading);
   const loadError = useSettings((s) => s.hfError);
@@ -46,13 +94,10 @@ function HuggingFaceSection() {
           <KeyRound size={16} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[13.5px] font-medium text-text">Jeton Hugging Face</h2>
-          <p className="mt-0.5 text-[12px] leading-relaxed text-muted">
-            Facultatif. Il ne sert qu'aux modèles à accès restreint, dont l'auteur demande d'accepter des conditions
-            sur Hugging Face. Tous les autres modèles se téléchargent sans compte.
-          </p>
+          <h2 className="text-[13.5px] font-medium text-text">{t("settings.hfTitle")}</h2>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{t("settings.hfIntro")}</p>
         </div>
-        <IconButton title="Actualiser" onClick={() => void loadHf()}>
+        <IconButton title={t("common.refresh")} onClick={() => void loadHf()}>
           <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
         </IconButton>
       </div>
@@ -62,7 +107,7 @@ function HuggingFaceSection() {
         {loadError && !hf && (
           <p className="selectable flex items-start gap-1.5 text-[12px] leading-relaxed text-red-300/90">
             <TriangleAlert size={13} className="mt-0.5 shrink-0" />
-            Impossible de lire l'état du jeton : {loadError}
+            {t("settings.loadError", { error: loadError })}
           </p>
         )}
         <TokenForm replacing={!!hf?.set} disabled={saving} />
@@ -70,15 +115,12 @@ function HuggingFaceSection() {
         <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-faint">
           <li className="flex gap-1.5">
             <ShieldCheck size={13} className="mt-0.5 shrink-0 text-emerald-400/70" />
-            <span>
-              Rangé dans {keychainName(os)}, jamais dans les fichiers de LampixIA, et envoyé uniquement à
-              huggingface.co.
-            </span>
+            <span>{t("settings.storedIn", { keychain: t(keychainName(os)) })}</span>
           </li>
           <li className="flex gap-1.5">
             <ShieldCheck size={13} className="mt-0.5 shrink-0 text-emerald-400/70" />
             <span>
-              Un jeton en lecture seule (« Read ») suffit. Crée-le sur{" "}
+              {t("settings.readOnly")}{" "}
               <button
                 type="button"
                 onClick={() => void openUrl(TOKENS_URL)}
@@ -91,9 +133,7 @@ function HuggingFaceSection() {
           </li>
           <li className="flex gap-1.5">
             <ShieldCheck size={13} className="mt-0.5 shrink-0 text-emerald-400/70" />
-            <span>
-              Avec le jeton, il faut encore accepter les conditions de chaque modèle restreint sur sa page Hugging Face.
-            </span>
+            <span>{t("settings.acceptTerms")}</span>
           </li>
         </ul>
       </div>
@@ -102,6 +142,7 @@ function HuggingFaceSection() {
 }
 
 function Status() {
+  const { t } = useT();
   const hf = useSettings((s) => s.hf);
   const loading = useSettings((s) => s.hfLoading);
   const saving = useSettings((s) => s.hfSaving);
@@ -112,7 +153,7 @@ function Status() {
   if (!hf) {
     return loading ? (
       <div className="flex items-center gap-2 text-[12px] text-muted">
-        <Spinner size={13} /> Lecture du trousseau…
+        <Spinner size={13} /> {t("settings.readingKeychain")}
       </div>
     ) : null;
   }
@@ -120,7 +161,7 @@ function Status() {
   async function remove() {
     try {
       await clearHf();
-      inform("Jeton Hugging Face retiré.");
+      inform(t("settings.removed"));
     } catch (error) {
       notify(error);
     }
@@ -136,11 +177,11 @@ function Status() {
           )}
         >
           {hf.set && <CircleCheck size={12} />}
-          {hf.set ? (hf.user ? `Connecté en tant que ${hf.user}` : "Jeton enregistré") : "Aucun jeton"}
+          {hf.set ? (hf.user ? t("settings.signedInAs", { user: hf.user }) : t("settings.saved")) : t("settings.none")}
         </span>
         {hf.set && (
           <Button variant="danger" icon={<LogOut size={12} />} busy={saving} onClick={() => void remove()}>
-            Retirer le jeton
+            {t("settings.remove")}
           </Button>
         )}
       </div>
@@ -155,6 +196,7 @@ function Status() {
 }
 
 function TokenForm({ replacing, disabled }: { replacing: boolean; disabled: boolean }) {
+  const { t } = useT();
   const saveHf = useSettings((s) => s.saveHf);
   const inform = useApp((s) => s.inform);
   // Local to this form only: cleared as soon as the backend has it.
@@ -172,7 +214,7 @@ function TokenForm({ replacing, disabled }: { replacing: boolean; disabled: bool
       const status = await saveHf(value);
       setToken("");
       setVisible(false);
-      inform(status.user ? `Jeton enregistré : connecté en tant que ${status.user}.` : "Jeton enregistré.");
+      inform(status.user ? t("settings.savedToastUser", { user: status.user }) : t("settings.savedToast"));
     } catch (err) {
       setError(errorText(err));
     }
@@ -181,7 +223,7 @@ function TokenForm({ replacing, disabled }: { replacing: boolean; disabled: bool
   return (
     <form onSubmit={(e) => void submit(e)} className="space-y-2">
       <label className="block text-[11.5px] text-muted" htmlFor="hf-token">
-        {replacing ? "Remplacer le jeton" : "Jeton d'accès"}
+        {replacing ? t("settings.replace") : t("settings.accessToken")}
       </label>
       <div className="flex gap-2">
         <div className="flex min-w-0 flex-1 items-center rounded-md border border-line bg-bg focus-within:border-faint">
@@ -201,14 +243,14 @@ function TokenForm({ replacing, disabled }: { replacing: boolean; disabled: bool
           />
           <IconButton
             className="mr-0.5 size-6"
-            title={visible ? "Masquer" : "Afficher"}
+            title={visible ? t("settings.hide") : t("settings.show")}
             onClick={() => setVisible((v) => !v)}
           >
             {visible ? <EyeOff size={13} /> : <Eye size={13} />}
           </IconButton>
         </div>
         <Button type="submit" variant="primary" busy={saving} disabled={!token.trim()}>
-          Vérifier et enregistrer
+          {t("settings.checkAndSave")}
         </Button>
       </div>
       {error && (
@@ -222,9 +264,9 @@ function TokenForm({ replacing, disabled }: { replacing: boolean; disabled: bool
 }
 
 /** Where the backend keeps the token, in the words of each OS. */
-function keychainName(os: string): string {
-  if (/win/i.test(os)) return "le Gestionnaire d'identification de Windows";
-  if (/mac|darwin|os x/i.test(os)) return "le Trousseau de macOS";
-  if (/linux|ubuntu|debian|fedora|arch/i.test(os)) return "le trousseau du système (Secret Service)";
-  return "le trousseau du système (Gestionnaire d'identification Windows, Trousseau macOS ou Secret Service sous Linux)";
+function keychainName(os: string): Key {
+  if (/win/i.test(os)) return "settings.keychainWindows";
+  if (/mac|darwin|os x/i.test(os)) return "settings.keychainMac";
+  if (/linux|ubuntu|debian|fedora|arch/i.test(os)) return "settings.keychainLinux";
+  return "settings.keychainAny";
 }

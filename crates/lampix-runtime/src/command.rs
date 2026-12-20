@@ -10,6 +10,7 @@ use std::{
 };
 
 use lampix_core::Cancel;
+use lampix_i18n::pick;
 use tokio::{
     io::{AsyncRead, AsyncReadExt},
     process::Command,
@@ -157,7 +158,7 @@ pub(crate) async fn run(
                     let _ = child.kill().await;
                     return Err(Error::Command {
                         program: program.to_owned(),
-                        message: "délai dépassé".into(),
+                        message: pick("timed out", "délai dépassé", "tiempo de espera agotado").into(),
                     });
                 }
             },
@@ -185,7 +186,7 @@ async fn read_some<R: AsyncRead + Unpin>(reader: &mut Option<R>, buf: &mut [u8])
 
 fn spawn_error(program: &str, error: &io::Error) -> Error {
     let message = if error.kind() == io::ErrorKind::NotFound {
-        "programme introuvable".to_owned()
+        pick("program not found", "programme introuvable", "programa no encontrado").to_owned()
     } else {
         error.to_string()
     };

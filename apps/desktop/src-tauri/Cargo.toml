@@ -12,6 +12,7 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "async-
 lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
 lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
 lampix-hardware = { version = "0.1.0", path = "../../../crates/lampix-hardware" }
+lampix-i18n = { version = "0.1.0", path = "../../../crates/lampix-i18n" }
 lampix-hub = { version = "0.1.0", path = "../../../crates/lampix-hub" }
 lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
 lampix-llama = { version = "0.1.0", path = "../../../crates/lampix-llama" }

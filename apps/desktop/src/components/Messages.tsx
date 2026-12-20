@@ -1,5 +1,6 @@
 import { Brain, Check, ChevronRight, Copy, LoaderCircle } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import type { Message, Thread } from "../lib/types";
 import { Markdown } from "./Markdown";
@@ -53,6 +54,7 @@ function UserMessage({ message }: { message: Message }) {
 
 function AssistantMessage({ message, running }: { message: Message; running: boolean }) {
   const [showReasoning, setShowReasoning] = useState(false);
+  const { t } = useT();
   const waiting = running && !message.content;
   const hasReasoning = !!message.reasoning;
 
@@ -67,7 +69,11 @@ function AssistantMessage({ message, running }: { message: Message; running: boo
         >
           {waiting ? <LoaderCircle size={13} className="animate-spin" /> : <Brain size={13} />}
           <span>
-            {waiting ? (hasReasoning ? "Réfléchit…" : "En attente du modèle…") : "Raisonnement"}
+            {waiting
+              ? hasReasoning
+                ? t("chat.thinking")
+                : t("chat.waiting")
+              : t("chat.reasoning")}
           </span>
           {hasReasoning && (
             <ChevronRight
@@ -98,6 +104,7 @@ function AssistantMessage({ message, running }: { message: Message; running: boo
 
 function MessageMeta({ message }: { message: Message }) {
   const [copied, setCopied] = useState(false);
+  const { t } = useT();
   const stopped = message.durationMs !== undefined && !message.error && !message.content;
 
   async function copy() {
@@ -110,11 +117,11 @@ function MessageMeta({ message }: { message: Message }) {
     <div className="flex items-center gap-2 text-[11px] text-faint">
       {message.model && <span>{message.model.model}</span>}
       {message.durationMs !== undefined && <span>· {duration(message.durationMs)}</span>}
-      {stopped && <span>· arrêté</span>}
+      {stopped && <span>· {t("chat.stopped")}</span>}
       {message.content && (
         <button
           type="button"
-          title="Copier la réponse"
+          title={t("chat.copyAnswer")}
           onClick={() => void copy()}
           className="rounded p-0.5 hover:text-text"
         >

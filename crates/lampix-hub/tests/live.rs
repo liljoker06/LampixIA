@@ -28,7 +28,7 @@ async fn trending_models_have_variants_and_a_readable_header() {
             &hw,
             &FitInput { weights: v.size, meta: Some(&meta), params: detail.summary.params, context: 8192, device: Device::Auto },
         );
-        println!("{:>14} {:>6.1} Go → {:?} (GPU {:.0} %)", v.quant, v.size as f64 / 1e9, fit.verdict, fit.gpu_share * 100.0);
+        println!("{:>14} {:>6.1} GB → {:?} (GPU {:.0}%)", v.quant, v.size as f64 / 1e9, fit.verdict, fit.gpu_share * 100.0);
     }
 }
 

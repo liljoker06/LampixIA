@@ -5,34 +5,74 @@ mod chat;
 mod endpoint;
 mod sse;
 
+use lampix_i18n::{pick, tr};
+
 pub use chat::{ChatEvent, ChatMessage, ChatRole, chat_stream};
 pub use endpoint::{
     Endpoint, EndpointStatus, RuntimeKind, default_endpoints, discover, list_models, probe,
 };
 
-/// Errors from the inference client. Messages are shown to the user, hence in French.
+/// Errors from the inference client. Messages are shown to the user, in the
+/// language of the moment they are displayed.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("serveur injoignable : {}", error_chain(.0))]
     Http(#[from] reqwest::Error),
-    #[error("le serveur a répondu {status} : {message}")]
     Status { status: u16, message: String },
-    #[error("réponse illisible du serveur : {0}")]
     Invalid(String),
-    #[error("erreur du serveur : {0}")]
     Server(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::Http(error) => {
+                let chain = error_chain(error);
+                tr!("server unreachable: {chain}", "serveur injoignable : {chain}", "servidor inaccesible: {chain}")
+            }
+            Self::Status { status, message } => tr!(
+                "the server returned {status}: {message}",
+                "le serveur a répondu {status} : {message}",
+                "el servidor respondió {status}: {message}",
+            ),
+            Self::Invalid(reason) => tr!(
+                "unreadable response from the server: {reason}",
+                "réponse illisible du serveur : {reason}",
+                "respuesta ilegible del servidor: {reason}",
+            ),
+            Self::Server(message) => {
+                tr!("server error: {message}", "erreur du serveur : {message}", "error del servidor: {message}")
+            }
+        };
+        f.write_str(&text)
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// `reqwest` hides the useful part ("connection refused"…) in the source chain.
 fn error_chain(error: &dyn std::error::Error) -> String {
+    let separator = pick(": ", " : ", ": ");
     let mut text = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
-        text.push_str(" : ");
+        text.push_str(separator);
         text.push_str(&cause.to_string());
         source = cause.source();
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use lampix_i18n::{Lang, with_lang};
+
+    use super::*;
+
+    #[test]
+    fn messages_follow_the_language() {
+        let error = Error::Status { status: 404, message: "model not found".into() };
+        assert_eq!(error.to_string(), "the server returned 404: model not found");
+        assert_eq!(with_lang(Lang::Fr, || error.to_string()), "le serveur a répondu 404 : model not found");
+        assert_eq!(with_lang(Lang::Es, || error.to_string()), "el servidor respondió 404: model not found");
+    }
 }

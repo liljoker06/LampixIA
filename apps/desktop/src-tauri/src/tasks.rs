@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::{anyhow, bail};
 use lampix_core::{Cancel, Progress, new_id, now_ms};
+use lampix_i18n::{pick, tr};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -44,7 +45,7 @@ pub enum TaskState {
 pub struct Task {
     pub id: String,
     pub kind: TaskKind,
-    /// In French: "Installation d'Ollama".
+    /// "Installing Ollama", in the language of the moment the task started.
     pub title: String,
     pub state: TaskState,
     pub progress: Option<Progress>,
@@ -118,7 +119,11 @@ impl Tasks {
         {
             let mut map = self.lock();
             if map.values().any(|e| e.task.state == TaskState::Running && e.task.subject == task.subject) {
-                bail!("Une tâche est déjà en cours pour cet élément.");
+                bail!(pick(
+                    "A task is already running for this item.",
+                    "Une tâche est déjà en cours pour cet élément.",
+                    "Ya hay una tarea en curso para este elemento.",
+                ));
             }
             prune(&mut map);
             map.insert(task.id.clone(), Entry { task: task.clone(), cancel: cancel.clone(), last_emit: None });
@@ -136,7 +141,11 @@ impl Tasks {
             let job = tauri::async_runtime::spawn(job(progress, cancel.clone()));
             let result = match job.await {
                 Ok(result) => result,
-                Err(error) => Err(anyhow!("La tâche s'est arrêtée de façon inattendue : {error}")),
+                Err(error) => Err(anyhow!(tr!(
+                    "The task stopped unexpectedly: {error}",
+                    "La tâche s'est arrêtée de façon inattendue : {error}",
+                    "La tarea se detuvo de forma inesperada: {error}",
+                ))),
             };
             tasks.finish(&app, &task_id, result, cancel.is_cancelled());
         });

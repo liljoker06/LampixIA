@@ -7,5 +7,6 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+lampix-i18n = { version = "0.1.0", path = "../lampix-i18n" }
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"

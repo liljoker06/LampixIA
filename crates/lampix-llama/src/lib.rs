@@ -15,55 +15,133 @@ mod server;
 #[cfg(test)]
 mod testutil;
 
+use std::{fmt, path::Path};
+
+use lampix_i18n::{pick, tr};
+
 pub use builds::{BuildVariant, Builds};
 pub use library::{Library, LocalModel};
 pub use llamacpp::{InstalledBuild, LlamaCpp};
 pub use server::{LlamaServer, ServerOptions};
 
-/// Errors shown to the user as-is, hence in French, with their cause.
-#[derive(Debug, thiserror::Error)]
+/// Errors shown to the user as-is, with their cause, in the language of the
+/// moment they are displayed.
+#[derive(Debug)]
 pub enum Error {
-    #[error("réseau injoignable : {}", error_chain(.0))]
-    Http(#[from] reqwest::Error),
-    #[error("{url} a répondu {status}")]
+    Http(reqwest::Error),
     Status { url: String, status: u16 },
-    #[error("{context} : {source}")]
+    /// `context` says what was being done, in the language of the moment it failed.
     Io { context: String, source: std::io::Error },
-    #[error("archive illisible : {0}")]
     Archive(String),
-    #[error("{file} est corrompu (empreinte SHA-256 différente de celle publiée)")]
     Checksum { file: String },
-    #[error("{file} a une taille inattendue : {actual} octets au lieu de {expected}")]
     Size { file: String, expected: u64, actual: u64 },
-    #[error("aucune version de llama.cpp publiée pour cette machine ({0})")]
     NoBuild(String),
-    #[error("variante de llama.cpp inconnue : {0}")]
     UnknownVariant(String),
-    #[error("llama.cpp n'est pas installé")]
     NotInstalled,
-    #[error("le serveur llama.cpp s'est arrêté au démarrage ({status}) :\n{log}")]
     ServerExited { status: String, log: String },
-    #[error("le serveur llama.cpp ne répond toujours pas après {seconds} s :\n{log}")]
     ServerTimeout { seconds: u64, log: String },
-    #[error("{0}")]
     Invalid(String),
-    #[error("opération annulée")]
     Cancelled,
-    /// Hugging Face refused a file: gated repository, refused token…
-    #[error(transparent)]
-    Hub(#[from] lampix_hub::Error),
+    /// Hugging Face refused a file: gated repository, refused token… Shown as is.
+    Hub(lampix_hub::Error),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            Self::Http(error) => {
+                let chain = error_chain(error);
+                tr!("network unreachable: {chain}", "réseau injoignable : {chain}", "red inaccesible: {chain}")
+            }
+            Self::Status { url, status } => {
+                tr!("{url} returned {status}", "{url} a répondu {status}", "{url} respondió {status}")
+            }
+            Self::Io { context, source } => format!("{context}{}{source}", separator()),
+            Self::Archive(reason) => tr!(
+                "unreadable archive: {reason}",
+                "archive illisible : {reason}",
+                "archivo comprimido ilegible: {reason}",
+            ),
+            Self::Checksum { file } => tr!(
+                "{file} is corrupted (its SHA-256 checksum differs from the published one)",
+                "{file} est corrompu (empreinte SHA-256 différente de celle publiée)",
+                "{file} está dañado (su suma SHA-256 no coincide con la publicada)",
+            ),
+            Self::Size { file, expected, actual } => tr!(
+                "{file} has an unexpected size: {actual} bytes instead of {expected}",
+                "{file} a une taille inattendue : {actual} octets au lieu de {expected}",
+                "{file} tiene un tamaño inesperado: {actual} bytes en lugar de {expected}",
+            ),
+            Self::NoBuild(platform) => tr!(
+                "no llama.cpp build is published for this machine ({platform})",
+                "aucune version de llama.cpp publiée pour cette machine ({platform})",
+                "no hay ninguna versión de llama.cpp publicada para este equipo ({platform})",
+            ),
+            Self::UnknownVariant(variant) => tr!(
+                "unknown llama.cpp variant: {variant}",
+                "variante de llama.cpp inconnue : {variant}",
+                "variante de llama.cpp desconocida: {variant}",
+            ),
+            Self::NotInstalled => {
+                tr!("llama.cpp is not installed", "llama.cpp n'est pas installé", "llama.cpp no está instalado")
+            }
+            Self::ServerExited { status, log } => tr!(
+                "the llama.cpp server stopped while starting ({status}):\n{log}",
+                "le serveur llama.cpp s'est arrêté au démarrage ({status}) :\n{log}",
+                "el servidor de llama.cpp se detuvo al iniciarse ({status}):\n{log}",
+            ),
+            Self::ServerTimeout { seconds, log } => tr!(
+                "the llama.cpp server still does not answer after {seconds} s:\n{log}",
+                "le serveur llama.cpp ne répond toujours pas après {seconds} s :\n{log}",
+                "el servidor de llama.cpp sigue sin responder después de {seconds} s:\n{log}",
+            ),
+            Self::Invalid(message) => message.clone(),
+            Self::Cancelled => tr!("operation cancelled", "opération annulée", "operación cancelada"),
+            Self::Hub(error) => error.to_string(),
+        };
+        f.write_str(&text)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Http(error) => Some(error),
+            Self::Io { source, .. } => Some(source),
+            // Transparent: the hub error is the message, its causes follow.
+            Self::Hub(error) => error.source(),
+            _ => None,
+        }
+    }
+}
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        Self::Http(error)
+    }
+}
+
+impl From<lampix_hub::Error> for Error {
+    fn from(error: lampix_hub::Error) -> Self {
+        Self::Hub(error)
+    }
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
-/// "connexion refusée: …: …": reqwest hides the useful part in the source chain.
+/// Between a message and its cause: ": ", or " : " in French.
+fn separator() -> &'static str {
+    pick(": ", " : ", ": ")
+}
+
+/// "connection refused: …: …": reqwest hides the useful part in the source chain.
 fn error_chain(error: &dyn std::error::Error) -> String {
     let mut text = error.to_string();
     let mut current = error.source();
     while let Some(cause) = current {
         let line = cause.to_string();
         if !text.contains(&line) {
-            text.push_str(": ");
+            text.push_str(separator());
             text.push_str(&line);
         }
         current = cause.source();
@@ -71,10 +149,27 @@ fn error_chain(error: &dyn std::error::Error) -> String {
     text
 }
 
-/// Wraps an I/O error with what was being done, e.g. "écriture de lampix.json".
+/// Wraps an I/O error with what was being done, e.g. "writing lampix.json".
 pub(crate) fn io_err(context: impl Into<String>) -> impl FnOnce(std::io::Error) -> Error {
     let context = context.into();
     move |source| Error::Io { context, source }
+}
+
+/// The context of an I/O error while creating the folder `path`.
+pub(crate) fn creating(path: &Path) -> String {
+    let path = path.display();
+    tr!("creating {path}", "création de {path}", "al crear {path}")
+}
+
+/// The context of an I/O error while reading the folder `path`.
+pub(crate) fn reading(path: &Path) -> String {
+    let path = path.display();
+    tr!("reading {path}", "lecture de {path}", "al leer {path}")
+}
+
+/// The context of an I/O error while writing the file `name`.
+pub(crate) fn writing(name: &str) -> String {
+    tr!("writing {name}", "écriture de {name}", "al escribir {name}")
 }
 
 /// Runs blocking work (archive extraction, folder removal) on its own thread so
@@ -86,7 +181,13 @@ pub(crate) async fn blocking<T: Send + 'static>(
     std::thread::spawn(move || {
         let _ = tx.send(work());
     });
-    rx.await.map_err(|_| Error::Invalid("une tâche de fond s'est interrompue".into()))?
+    rx.await.map_err(|_| {
+        Error::Invalid(tr!(
+            "a background task stopped unexpectedly",
+            "une tâche de fond s'est interrompue",
+            "una tarea en segundo plano se interrumpió",
+        ))
+    })?
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -155,6 +256,36 @@ mod tests {
         struct Outer(#[source] std::io::Error);
         let error = Outer(std::io::Error::other("inner cause"));
         assert_eq!(error_chain(&error), "outer: inner cause");
+        assert_eq!(lampix_i18n::with_lang(lampix_i18n::Lang::Fr, || error_chain(&error)), "outer : inner cause");
+    }
+
+    #[test]
+    fn messages_follow_the_language() {
+        use lampix_i18n::{Lang, with_lang};
+
+        let size = Error::Size { file: "m.gguf".into(), expected: 10, actual: 4 };
+        assert_eq!(size.to_string(), "m.gguf has an unexpected size: 4 bytes instead of 10");
+        assert_eq!(
+            with_lang(Lang::Fr, || size.to_string()),
+            "m.gguf a une taille inattendue : 4 octets au lieu de 10"
+        );
+        assert_eq!(
+            with_lang(Lang::Es, || size.to_string()),
+            "m.gguf tiene un tamaño inesperado: 4 bytes en lugar de 10"
+        );
+        assert_eq!(with_lang(Lang::Es, || Error::Cancelled.to_string()), "operación cancelada");
+
+        let io = io_err(writing("lampix.json"))(std::io::Error::other("disk full"));
+        assert_eq!(io.to_string(), "writing lampix.json: disk full");
+        let io = with_lang(Lang::Fr, || io_err(writing("lampix.json"))(std::io::Error::other("disk full")));
+        assert_eq!(with_lang(Lang::Fr, || io.to_string()), "écriture de lampix.json : disk full");
+    }
+
+    #[test]
+    fn hub_errors_are_transparent() {
+        let error = Error::from(lampix_hub::Error::InvalidToken);
+        assert_eq!(error.to_string(), lampix_hub::Error::InvalidToken.to_string());
+        assert!(std::error::Error::source(&error).is_none(), "the hub error is not repeated as a cause");
     }
 
     #[test]

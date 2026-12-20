@@ -1,5 +1,6 @@
 import { ArrowUp, LoaderCircle, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import { useApp } from "../lib/store";
 import { ModelPicker } from "./ModelPicker";
@@ -14,6 +15,7 @@ export function Composer() {
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const { t } = useT();
 
   const running = status === "working";
   const canSend = !!text.trim() && !!model && !running && !sending;
@@ -54,19 +56,17 @@ export function Composer() {
                 void submit();
               }
             }}
-            placeholder={model ? "Demande ce que tu veux…" : "Choisis d'abord un modèle"}
+            placeholder={model ? t("chat.placeholder") : t("chat.placeholderNoModel")}
             className="block w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint"
           />
           <div className="mt-2 flex items-center gap-2">
-            <span className="text-[11px] text-faint">
-              Entrée pour envoyer · Maj+Entrée pour aller à la ligne
-            </span>
+            <span className="text-[11px] text-faint">{t("chat.keyHint")}</span>
             <div className="ml-auto flex items-center gap-1.5">
               <ModelPicker />
               {running ? (
                 <button
                   type="button"
-                  title="Arrêter"
+                  title={t("common.stop")}
                   onClick={() => void stop()}
                   className="inline-flex size-8 items-center justify-center rounded-full bg-text text-bg hover:opacity-90"
                 >
@@ -75,7 +75,7 @@ export function Composer() {
               ) : (
                 <button
                   type="button"
-                  title="Envoyer"
+                  title={t("chat.send")}
                   disabled={!canSend}
                   onClick={() => void submit()}
                   className={cx(
@@ -102,12 +102,13 @@ function RunningBar({ onStop }: { onStop: () => void }) {
   const startedAt = useApp((s) => (s.selectedId ? s.details[s.selectedId]?.messages.at(-1)?.createdAt : undefined));
   const modelName = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.model?.model);
   const now = useNow(1000);
+  const { t } = useT();
 
   return (
     <div className="mb-2 flex items-center gap-2 px-1 text-[12px] text-muted">
       <LoaderCircle size={13} className="animate-spin text-accent" />
       <span>
-        {modelName ?? "Le modèle"} répond
+        {modelName ? t("chat.answering", { model: modelName }) : t("chat.modelAnswering")}
         {startedAt !== undefined && ` · ${duration(Math.max(0, now - startedAt))}`}
       </span>
       <button
@@ -115,7 +116,7 @@ function RunningBar({ onStop }: { onStop: () => void }) {
         onClick={onStop}
         className="ml-auto rounded-md px-2 py-0.5 text-text hover:bg-hover"
       >
-        Arrêter
+        {t("common.stop")}
       </button>
     </div>
   );

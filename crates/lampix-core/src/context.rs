@@ -12,7 +12,7 @@ use crate::Project;
 
 const IDENTITY: &str = "You are LampixIA, a coding assistant running on an open-weight model chosen by the user.
 Be precise and concise. Use Markdown, and put code in fenced blocks with a language tag.
-Reply in the user's language.";
+Answer in the language the user writes in. If they change language or ask you to, follow them.";
 
 /// Facts about the present moment, injected into the system prompt.
 #[derive(Debug, Clone)]

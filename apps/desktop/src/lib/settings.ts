@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { backendLanguage, useI18n } from "../i18n";
 import { api } from "./api";
 import { errorText } from "./format";
 import type { HfTokenStatus } from "./types";
@@ -10,12 +11,12 @@ import type { HfTokenStatus } from "./types";
 interface SettingsState {
   hf: HfTokenStatus | null;
   hfLoading: boolean;
-  /** Why reading the status failed (shown in Paramètres, never as a toast). */
+  /** Why reading the status failed (shown in Settings, never as a toast). */
   hfError: string | null;
   hfSaving: boolean;
 
   loadHf(): Promise<void>;
-  /** Checks the token with Hugging Face and stores it; throws the French reason when refused. */
+  /** Checks the token with Hugging Face and stores it; throws the reason when refused. */
   saveHf(token: string): Promise<HfTokenStatus>;
   clearHf(): Promise<void>;
 }
@@ -64,3 +65,12 @@ export const useSettings = create<SettingsState>()((set) => ({
     }
   },
 }));
+
+// The token status's error is written by the backend in the language of the moment: read it
+// again when the language changes.
+useI18n.subscribe(({ lang }, previous) => {
+  if (lang === previous.lang) return;
+  const { hf, hfError } = useSettings.getState();
+  if (!hf?.error && !hfError) return;
+  void backendLanguage().then(() => useSettings.getState().loadHf());
+});

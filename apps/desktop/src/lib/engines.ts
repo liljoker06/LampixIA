@@ -1,4 +1,5 @@
 import { type StoreApi, type UseBoundStore, create } from "zustand";
+import { backendLanguage, i18n, useI18n } from "../i18n";
 import { api, onTaskEvent } from "./api";
 import { errorText } from "./format";
 import { useApp } from "./store";
@@ -98,8 +99,9 @@ function handleTask(task: Task) {
 /** Tells the user and refreshes what the task changed. */
 function finished(task: Task) {
   const app = useApp.getState();
-  if (task.state === "done") app.inform(`${task.title} : terminé.`);
-  if (task.state === "error") app.notify(`${task.title} : ${task.error ?? "échec"}`);
+  const { t } = i18n();
+  if (task.state === "done") app.inform(t("tasks.done", { title: task.title }));
+  if (task.state === "error") app.notify(t("tasks.error", { title: task.title, error: task.error ?? t("tasks.failed") }));
 
   const engines = useEngines.getState();
   if (task.kind === "model-install") {
@@ -226,21 +228,18 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   },
 
   install(id, variant) {
-    return startTask("runtime-install", runtimeSubject(id), `Installation de ${runtimeName(id)}`, () =>
-      api.runtimeInstall(id, variant),
-    );
+    const title = i18n().t("tasks.installing", { name: runtimeName(id) });
+    return startTask("runtime-install", runtimeSubject(id), title, () => api.runtimeInstall(id, variant));
   },
 
   uninstall(id) {
-    return startTask("runtime-uninstall", runtimeSubject(id), `Désinstallation de ${runtimeName(id)}`, () =>
-      api.runtimeUninstall(id),
-    );
+    const title = i18n().t("tasks.uninstalling", { name: runtimeName(id) });
+    return startTask("runtime-uninstall", runtimeSubject(id), title, () => api.runtimeUninstall(id));
   },
 
   update(id) {
-    return startTask("runtime-update", runtimeSubject(id), `Mise à jour de ${runtimeName(id)}`, () =>
-      api.runtimeUpdate(id),
-    );
+    const title = i18n().t("tasks.updating", { name: runtimeName(id) });
+    return startTask("runtime-update", runtimeSubject(id), title, () => api.runtimeUpdate(id));
   },
 
   async start(id) {
@@ -295,7 +294,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     try {
       const server = await api.serverLoad(modelId, device, context);
       set({ server });
-      useApp.getState().inform(`${server.alias} est chargé et prêt dans le fil.`);
+      useApp.getState().inform(i18n().t("runtimes.modelLoaded", { name: server.alias }));
     } catch (error) {
       useApp.getState().notify(error);
       void get().refreshServer();
@@ -329,3 +328,14 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     set((s) => ({ tasks: s.tasks.filter((t) => !isFinal(t)) }));
   },
 }));
+
+// Runtime statuses and llama.cpp build notes are written by the backend in the language of the
+// moment: fetch them again when the language changes, so the page never mixes two languages.
+useI18n.subscribe(({ lang }, previous) => {
+  if (lang === previous.lang) return;
+  void backendLanguage().then(() => {
+    const engines = useEngines.getState();
+    if (engines.runtimes.length > 0 || engines.runtimesError) void engines.refreshRuntimes();
+    if (engines.llama || engines.llamaError) void engines.loadVariants();
+  });
+});

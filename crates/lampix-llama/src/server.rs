@@ -11,8 +11,9 @@ use std::{
 };
 
 use lampix_hardware::Device;
+use lampix_i18n::tr;
 
-use crate::{Error, InstalledBuild, Result, io_err};
+use crate::{Error, InstalledBuild, Result, creating, io_err};
 
 /// Time to get any HTTP answer: a server that never listens is broken.
 const STARTUP: Duration = Duration::from_secs(120);
@@ -121,17 +122,22 @@ impl LlamaServer {
     /// Starts the server and waits until the model is loaded and answers.
     pub async fn start(build: &InstalledBuild, options: ServerOptions, log_path: &Path) -> Result<LlamaServer> {
         if !options.model_path.is_file() {
-            return Err(Error::Invalid(format!("modèle introuvable : {}", options.model_path.display())));
+            let path = options.model_path.display();
+            return Err(Error::Invalid(tr!(
+                "model not found: {path}",
+                "modèle introuvable : {path}",
+                "modelo no encontrado: {path}",
+            )));
         }
         let caps = caps(&build.server).await;
         let port = free_port()?;
         let plan = launch(&options, &build.backend, port, caps);
 
         if let Some(parent) = log_path.parent() {
-            std::fs::create_dir_all(parent).map_err(io_err(format!("création de {}", parent.display())))?;
+            std::fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
         }
-        let log = std::fs::File::create(log_path).map_err(io_err(format!("création de {}", log_path.display())))?;
-        let log_err = log.try_clone().map_err(io_err("journal du serveur"))?;
+        let log = std::fs::File::create(log_path).map_err(io_err(creating(log_path)))?;
+        let log_err = log.try_clone().map_err(io_err(tr!("server log", "journal du serveur", "registro del servidor")))?;
 
         let mut command = tokio::process::Command::new(&build.server);
         command
@@ -155,7 +161,8 @@ impl LlamaServer {
         }
         #[cfg(windows)]
         command.creation_flags(CREATE_NO_WINDOW);
-        let child = command.spawn().map_err(io_err(format!("lancement de {}", build.server.display())))?;
+        let exe = build.server.display();
+        let child = command.spawn().map_err(io_err(tr!("starting {exe}", "lancement de {exe}", "al iniciar {exe}")))?;
 
         let mut server = LlamaServer { child, port, options, gpu_layers: plan.gpu_layers, log_path: log_path.to_owned() };
         server.wait_ready().await?;
@@ -219,8 +226,19 @@ impl LlamaServer {
         let _ = self.child.start_kill();
         match tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await {
             Ok(Ok(_)) => Ok(()),
-            Ok(Err(e)) => Err(Error::Io { context: "arrêt du serveur llama.cpp".into(), source: e }),
-            Err(_) => Err(Error::Invalid("le serveur llama.cpp ne s'arrête pas".into())),
+            Ok(Err(e)) => {
+                let context = tr!(
+                    "stopping the llama.cpp server",
+                    "arrêt du serveur llama.cpp",
+                    "al detener el servidor de llama.cpp",
+                );
+                Err(Error::Io { context, source: e })
+            }
+            Err(_) => Err(Error::Invalid(tr!(
+                "the llama.cpp server does not stop",
+                "le serveur llama.cpp ne s'arrête pas",
+                "el servidor de llama.cpp no se detiene",
+            ))),
         }
     }
 }
@@ -229,8 +247,9 @@ impl LlamaServer {
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn free_port() -> Result<u16> {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(io_err("recherche d'un port libre"))?;
-    listener.local_addr().map(|a| a.port()).map_err(io_err("recherche d'un port libre"))
+    let context = || tr!("looking for a free port", "recherche d'un port libre", "al buscar un puerto libre");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(io_err(context()))?;
+    listener.local_addr().map(|a| a.port()).map_err(io_err(context()))
 }
 
 /// Reads `--help` once per executable (a GPU build takes a moment to load its backend).

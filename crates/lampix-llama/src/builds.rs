@@ -6,6 +6,7 @@
 use std::cmp::Reverse;
 
 use lampix_hardware::{Hardware, Vendor};
+use lampix_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Deserialize)]
@@ -160,7 +161,7 @@ fn version_of(variant: &str) -> Vec<u32> {
 fn label(variant: &str) -> String {
     let version = variant.split_once('-').map(|(_, v)| v);
     match (backend_of(variant), version) {
-        ("cpu", _) => "Processeur (CPU)".into(),
+        ("cpu", _) => pick("CPU", "Processeur (CPU)", "Procesador (CPU)").into(),
         ("vulkan", _) => "Vulkan (NVIDIA, AMD, Intel)".into(),
         ("metal", _) => "Apple Metal".into(),
         ("cuda", Some(v)) => format!("NVIDIA CUDA {v}"),
@@ -177,12 +178,32 @@ fn label(variant: &str) -> String {
 fn requirement(variant: &str) -> Option<String> {
     Some(
         match backend_of(variant) {
-            "cpu" => "Sans carte graphique : le plus lent, mais fonctionne partout.",
-            "vulkan" => "Fonctionne avec la plupart des cartes graphiques récentes, téléchargement léger.",
-            "cuda" => "Cartes NVIDIA : le plus rapide, téléchargement lourd (bibliothèques CUDA incluses).",
-            "metal" => "Puces Apple (M1 et suivantes).",
-            "rocm" | "hip" => "Cartes AMD compatibles ROCm.",
-            "sycl" | "openvino" => "Processeurs graphiques Intel.",
+            "cpu" => pick(
+                "No graphics card needed: the slowest, but runs everywhere.",
+                "Sans carte graphique : le plus lent, mais fonctionne partout.",
+                "Sin tarjeta gráfica: la más lenta, pero funciona en todas partes.",
+            ),
+            "vulkan" => pick(
+                "Works with most recent graphics cards, small download.",
+                "Fonctionne avec la plupart des cartes graphiques récentes, téléchargement léger.",
+                "Funciona con la mayoría de las tarjetas gráficas recientes, descarga ligera.",
+            ),
+            "cuda" => pick(
+                "NVIDIA cards: the fastest, large download (CUDA libraries included).",
+                "Cartes NVIDIA : le plus rapide, téléchargement lourd (bibliothèques CUDA incluses).",
+                "Tarjetas NVIDIA: la más rápida, descarga pesada (bibliotecas CUDA incluidas).",
+            ),
+            "metal" => pick(
+                "Apple chips (M1 and later).",
+                "Puces Apple (M1 et suivantes).",
+                "Chips de Apple (M1 y posteriores).",
+            ),
+            "rocm" | "hip" => pick(
+                "AMD cards that support ROCm.",
+                "Cartes AMD compatibles ROCm.",
+                "Tarjetas AMD compatibles con ROCm.",
+            ),
+            "sycl" | "openvino" => pick("Intel GPUs.", "Processeurs graphiques Intel.", "GPU de Intel."),
             _ => return None,
         }
         .to_owned(),
@@ -250,21 +271,34 @@ pub(crate) fn plans(release: &Release, platform: Platform, hw: &Hardware) -> Vec
     plans
 }
 
-/// Which variant to install, and why (in French).
+/// Which variant to install, and why (in the current language).
 fn recommend(plans: &[Plan], hw: &Hardware) -> Option<(usize, String)> {
     let find = |backend: &str| plans.iter().position(|p| p.variant.backend == backend);
     let fallback = |reason: String| {
-        find("vulkan")
-            .map(|i| (i, reason.clone()))
-            .or_else(|| find("cpu").map(|i| (i, "Seule version disponible pour cette machine.".to_owned())))
+        find("vulkan").map(|i| (i, reason.clone())).or_else(|| {
+            find("cpu").map(|i| {
+                let only = tr!(
+                    "The only build available for this machine.",
+                    "Seule version disponible pour cette machine.",
+                    "La única versión disponible para este equipo.",
+                );
+                (i, only)
+            })
+        })
     };
 
     if let Some(i) = find("metal") {
-        return Some((i, "Utilise la puce graphique Apple.".into()));
+        return Some((i, tr!("Uses the Apple GPU.", "Utilise la puce graphique Apple.", "Usa la GPU de Apple.")));
     }
     let Some(gpu) = hw.main_gpu() else {
-        return find("cpu")
-            .map(|i| (i, "Aucune carte graphique dédiée détectée : les modèles tourneront sur le processeur.".into()));
+        return find("cpu").map(|i| {
+            let reason = tr!(
+                "No dedicated graphics card found: models will run on the CPU.",
+                "Aucune carte graphique dédiée détectée : les modèles tourneront sur le processeur.",
+                "No se detectó ninguna tarjeta gráfica dedicada: los modelos se ejecutarán en la CPU.",
+            );
+            (i, reason)
+        });
     };
     match gpu.vendor {
         Vendor::Nvidia => {
@@ -277,26 +311,43 @@ fn recommend(plans: &[Plan], hw: &Hardware) -> Option<(usize, String)> {
                 .collect();
             cuda.sort_by_key(|(_, v)| Reverse(v.clone()));
             if cuda.is_empty() {
-                return fallback("Pas de version CUDA pour cette machine : Vulkan fonctionne avec les cartes NVIDIA.".into());
+                return fallback(tr!(
+                    "No CUDA build for this machine: Vulkan works with NVIDIA cards.",
+                    "Pas de version CUDA pour cette machine : Vulkan fonctionne avec les cartes NVIDIA.",
+                    "No hay versión CUDA para este equipo: Vulkan funciona con las tarjetas NVIDIA.",
+                ));
             }
             let supported = driver.and_then(|d| cuda.iter().find(|(_, v)| cuda_min_driver(v) <= d));
+            let (name, driver_version) = (&gpu.name, gpu.driver.as_deref().unwrap_or_default());
             match (supported, driver) {
                 (Some((i, _)), Some(_)) => Some((
                     *i,
-                    format!(
-                        "Le plus rapide pour {} (pilote {}).",
-                        gpu.name,
-                        gpu.driver.as_deref().unwrap_or_default()
+                    tr!(
+                        "The fastest for {name} (driver {driver_version}).",
+                        "Le plus rapide pour {name} (pilote {driver_version}).",
+                        "La más rápida para {name} (controlador {driver_version}).",
                     ),
                 )),
-                (None, Some(_)) => fallback(format!(
-                    "Pilote NVIDIA {} trop ancien pour CUDA : Vulkan fonctionne avec lui.",
-                    gpu.driver.as_deref().unwrap_or_default()
+                (None, Some(_)) => fallback(tr!(
+                    "NVIDIA driver {driver_version} is too old for CUDA: Vulkan works with it.",
+                    "Pilote NVIDIA {driver_version} trop ancien pour CUDA : Vulkan fonctionne avec lui.",
+                    "El controlador NVIDIA {driver_version} es demasiado antiguo para CUDA: Vulkan funciona con él.",
                 )),
-                (_, None) => fallback("Version du pilote NVIDIA inconnue : Vulkan est le choix le plus sûr.".into()),
+                (_, None) => fallback(tr!(
+                    "Unknown NVIDIA driver version: Vulkan is the safest choice.",
+                    "Version du pilote NVIDIA inconnue : Vulkan est le choix le plus sûr.",
+                    "Versión del controlador NVIDIA desconocida: Vulkan es la opción más segura.",
+                )),
             }
         }
-        _ => fallback(format!("Recommandé pour {} : Vulkan fonctionne avec les pilotes AMD et Intel.", gpu.name)),
+        _ => {
+            let name = &gpu.name;
+            fallback(tr!(
+                "Recommended for {name}: Vulkan works with AMD and Intel drivers.",
+                "Recommandé pour {name} : Vulkan fonctionne avec les pilotes AMD et Intel.",
+                "Recomendada para {name}: Vulkan funciona con los controladores de AMD e Intel.",
+            ))
+        }
     }
 }
 
@@ -473,6 +524,24 @@ mod tests {
         assert_eq!(recommended(&apple, "macos", "aarch64"), "metal");
         // Windows on ARM has no CUDA x64 build: falls back to Vulkan.
         assert_eq!(recommended(&nvidia_new, "windows", "aarch64"), "vulkan");
+    }
+
+    #[test]
+    fn labels_and_notes_follow_the_language() {
+        use lampix_i18n::{Lang, with_lang};
+
+        assert_eq!(label("cpu"), "CPU");
+        assert_eq!(with_lang(Lang::Fr, || label("cpu")), "Processeur (CPU)");
+        assert_eq!(with_lang(Lang::Es, || label("cpu")), "Procesador (CPU)");
+
+        let rel = release("b13549", NAMES);
+        let windows = platform("windows", "x86_64").unwrap();
+        let note = |lang| with_lang(lang, || plans(&rel, windows, &machine(None))[0].variant.note.clone());
+        assert_eq!(note(Lang::En).as_deref(), Some("No dedicated graphics card found: models will run on the CPU."));
+        assert_eq!(
+            note(Lang::Es).as_deref(),
+            Some("No se detectó ninguna tarjeta gráfica dedicada: los modelos se ejecutarán en la CPU.")
+        );
     }
 
     #[test]

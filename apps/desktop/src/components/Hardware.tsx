@@ -1,13 +1,15 @@
 import { Cpu, MemoryStick, Microchip, RefreshCw } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { useT } from "../i18n";
 import { bytes, shortCpu, shortGpu } from "../lib/format";
 import { useHub } from "../lib/hub";
 import type { Gpu } from "../lib/types";
-import { Spinner } from "./controls";
+import { Slotted, Spinner } from "./controls";
 import { IconButton } from "./ui";
 
 /** This machine at a glance (CPU, RAM, main GPU); hover for every GPU and the usable memory. */
 export function HardwareChip() {
+  const { t } = useT();
   const info = useHub((s) => s.hardware);
   const loading = useHub((s) => s.hardwareLoading);
   const error = useHub((s) => s.hardwareError);
@@ -23,10 +25,10 @@ export function HardwareChip() {
       <div className="flex items-center gap-2 text-[12px] text-faint">
         {loading ? <Spinner size={13} /> : <Cpu size={13} />}
         <span className="max-w-72 truncate" title={error ?? undefined}>
-          {loading ? "Détection du matériel…" : error ? "Matériel non détecté" : ""}
+          {loading ? t("hardware.detecting") : error ? t("hardware.notDetected") : ""}
         </span>
         {error && (
-          <IconButton className="size-6" title="Réessayer" onClick={() => void loadHardware(true)}>
+          <IconButton className="size-6" title={t("common.retry")} onClick={() => void loadHardware(true)}>
             <RefreshCw size={12} />
           </IconButton>
         )}
@@ -63,35 +65,35 @@ export function HardwareChip() {
         <span className="text-faint">·</span>
         <span className="flex items-center gap-1.5">
           <Microchip size={12} />
-          {mainGpu ? `${shortGpu(mainGpu.name)} · ${bytes(mainGpu.memoryTotal)}` : "Pas de GPU"}
+          {mainGpu ? `${shortGpu(mainGpu.name)} · ${bytes(mainGpu.memoryTotal)}` : t("hardware.noGpu")}
         </span>
       </button>
 
       {open && (
         <div className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-line bg-elev p-3 text-[12px] shadow-2xl shadow-black/60">
           <div className="flex items-center text-[11px] text-faint">
-            Matériel détecté
+            {t("hardware.detected")}
             <IconButton
               className="ml-auto size-6"
-              title="Détecter à nouveau"
+              title={t("hardware.detectAgain")}
               onClick={() => void loadHardware(true)}
             >
               <RefreshCw size={12} className={loading ? "animate-spin" : undefined} />
             </IconButton>
           </div>
           <dl className="mt-1 space-y-1.5">
-            <Line label="Processeur">
+            <Line label={t("hardware.cpu")}>
               {hardware.cpu.name}
               <span className="block text-[11px] text-faint">
-                {hardware.cpu.cores} cœurs · {hardware.cpu.threads} threads
+                {t("hardware.coresThreads", { cores: hardware.cpu.cores, threads: hardware.cpu.threads })}
                 {hardware.cpu.avx512 ? " · AVX-512" : hardware.cpu.avx2 ? " · AVX2" : ""}
               </span>
             </Line>
-            <Line label="Mémoire vive">
+            <Line label={t("hardware.ram")}>
               {bytes(hardware.ramTotal)}
-              <span className="block text-[11px] text-faint">{bytes(hardware.ramAvailable)} libres</span>
+              <span className="block text-[11px] text-faint">{t("hardware.free", { size: bytes(hardware.ramAvailable) })}</span>
             </Line>
-            {hardware.gpus.length === 0 && <Line label="GPU">Aucun GPU détecté</Line>}
+            {hardware.gpus.length === 0 && <Line label="GPU">{t("hardware.noGpuDetected")}</Line>}
             {hardware.gpus.map((gpu, i) => (
               <Line key={`${gpu.name}-${i}`} label={hardware.gpus.length > 1 ? `GPU ${i + 1}` : "GPU"}>
                 <GpuLine gpu={gpu} main={i === mainIndex} />
@@ -99,8 +101,13 @@ export function HardwareChip() {
             ))}
           </dl>
           <div className="mt-3 rounded-lg bg-bg px-2.5 py-2 text-[11.5px] leading-relaxed text-muted">
-            Utilisable par un modèle : <span className="text-text">{bytes(usableGpu)}</span> de VRAM et{" "}
-            <span className="text-text">{bytes(usableRam)}</span> de RAM.
+            <Slotted
+              text={t("hardware.usable")}
+              slots={{
+                vram: <span className="text-text">{bytes(usableGpu)}</span>,
+                ram: <span className="text-text">{bytes(usableRam)}</span>,
+              }}
+            />
           </div>
           <p className="mt-2 text-[11px] text-faint">
             {hardware.os} · {hardware.arch}
@@ -112,16 +119,17 @@ export function HardwareChip() {
 }
 
 function GpuLine({ gpu, main }: { gpu: Gpu; main: boolean }) {
+  const { t } = useT();
   const details = [
-    gpu.unified ? `${bytes(gpu.memoryTotal)} partagés` : bytes(gpu.memoryTotal),
-    gpu.memoryFree !== null && !gpu.unified ? `${bytes(gpu.memoryFree)} libres` : null,
-    gpu.integrated ? "intégré" : null,
-    gpu.driver ? `pilote ${gpu.driver}` : null,
+    gpu.unified ? t("hardware.shared", { size: bytes(gpu.memoryTotal) }) : bytes(gpu.memoryTotal),
+    gpu.memoryFree !== null && !gpu.unified ? t("hardware.free", { size: bytes(gpu.memoryFree) }) : null,
+    gpu.integrated ? t("hardware.integrated") : null,
+    gpu.driver ? t("hardware.driver", { version: gpu.driver }) : null,
   ].filter(Boolean);
   return (
     <>
       {gpu.name}
-      {main && <span className="ml-1.5 text-[10.5px] text-accent">principal</span>}
+      {main && <span className="ml-1.5 text-[10.5px] text-accent">{t("hardware.main")}</span>}
       <span className="block text-[11px] text-faint">{details.join(" · ")}</span>
     </>
   );

@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use lampix_core::{Cancel, RuntimeId};
+use lampix_i18n::tr;
 
 use crate::{ProgressFn, Result, brew, winget};
 
@@ -23,18 +24,30 @@ pub(crate) enum Verb {
 }
 
 impl Verb {
-    /// "Installation d'Ollama via winget…"
+    /// The progress step: "Installing Ollama via winget…".
     pub fn message(self, name: &str, manager: &str) -> String {
-        let action = match self {
-            Self::Install => "Installation",
-            Self::Upgrade => "Mise à jour",
-            Self::Uninstall => "Désinstallation",
-        };
-        format!("{action} {} via {manager}…", of(name))
+        let of_name = of(name);
+        match self {
+            Self::Install => tr!(
+                "Installing {name} via {manager}…",
+                "Installation {of_name} via {manager}…",
+                "Instalando {name} con {manager}…",
+            ),
+            Self::Upgrade => tr!(
+                "Updating {name} via {manager}…",
+                "Mise à jour {of_name} via {manager}…",
+                "Actualizando {name} con {manager}…",
+            ),
+            Self::Uninstall => tr!(
+                "Uninstalling {name} via {manager}…",
+                "Désinstallation {of_name} via {manager}…",
+                "Desinstalando {name} con {manager}…",
+            ),
+        }
     }
 }
 
-/// French elision: "d'Ollama", "de LM Studio".
+/// French elision, for the `fr` messages: "d'Ollama", "de LM Studio".
 pub(crate) fn of(name: &str) -> String {
     if name.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) {
         format!("d'{name}")
@@ -112,11 +125,24 @@ impl Manager {
 
 #[cfg(test)]
 mod tests {
+    use lampix_i18n::{Lang, with_lang};
+
     use super::*;
 
     #[test]
-    fn elides_before_vowels() {
-        assert_eq!(Verb::Install.message("Ollama", "winget"), "Installation d'Ollama via winget…");
-        assert_eq!(Verb::Uninstall.message("LM Studio", "Homebrew"), "Désinstallation de LM Studio via Homebrew…");
+    fn steps_name_the_runtime_and_the_manager() {
+        assert_eq!(Verb::Install.message("Ollama", "winget"), "Installing Ollama via winget…");
+        assert_eq!(
+            with_lang(Lang::Es, || Verb::Upgrade.message("LM Studio", "Homebrew")),
+            "Actualizando LM Studio con Homebrew…"
+        );
+    }
+
+    #[test]
+    fn french_elides_before_vowels() {
+        with_lang(Lang::Fr, || {
+            assert_eq!(Verb::Install.message("Ollama", "winget"), "Installation d'Ollama via winget…");
+            assert_eq!(Verb::Uninstall.message("LM Studio", "Homebrew"), "Désinstallation de LM Studio via Homebrew…");
+        });
     }
 }

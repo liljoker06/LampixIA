@@ -1,5 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { type Translator, i18n } from "../i18n";
 import { api, onThreadEvent } from "./api";
 import { errorText } from "./format";
 import type {
@@ -60,6 +61,14 @@ interface AppState {
 
 let started = false;
 let toastId = 0;
+
+/** Title that older versions saved on new threads; new ones start with "". */
+const LEGACY_UNTITLED = "Nouveau fil";
+
+/** A thread's title as shown: an untitled thread reads "New thread" in the UI language. */
+export function threadTitle(title: string, t: Translator["t"]): string {
+  return title === "" || title === LEGACY_UNTITLED ? t("chat.untitled") : title;
+}
 
 export const sameModel = (a?: ModelRef | null, b?: ModelRef | null) =>
   !!a && !!b && a.endpointId === b.endpointId && a.model === b.model;
@@ -225,7 +234,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   async pickProject() {
     try {
-      const path = await open({ directory: true, title: "Choisir le dossier du projet" });
+      const path = await open({ directory: true, title: i18n().t("chat.pickProjectFolder") });
       if (typeof path !== "string") return;
       const project = await api.addProject(path);
       set((s) => ({
@@ -263,7 +272,7 @@ export const useApp = create<AppState>((set, get) => ({
   async send(content) {
     const { model, selectedId, draftProjectId } = get();
     if (!model) {
-      get().notify("Choisis d'abord un modèle.");
+      get().notify(i18n().t("chat.noModelChosen"));
       return false;
     }
     try {

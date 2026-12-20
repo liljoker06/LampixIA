@@ -8,7 +8,7 @@ mod task;
 
 pub use context::{PromptContext, local_now, system_prompt};
 pub use model::{Message, ModelRef, Project, Role, Thread, ThreadStatus, ThreadSummary, UNTITLED};
-pub use store::{Data, Store, StoreError};
+pub use store::{Data, Missing, Store, StoreError};
 pub use task::{Cancel, Progress, RuntimeId, RuntimeStatus};
 
 /// Milliseconds since the Unix epoch: the timestamp format shared with the UI.

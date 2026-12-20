@@ -2,6 +2,7 @@
 //! without downloading the model. The architecture keys sit in the first few
 //! kilobytes, before the (large) tokenizer arrays.
 
+use lampix_i18n::tr;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -40,17 +41,23 @@ impl GgufMeta {
 }
 
 /// Parses as much metadata as `bytes` holds; a truncated buffer is not an error.
+/// The error says why the data is not a usable GGUF header, in the current language.
 pub fn parse_metadata(bytes: &[u8]) -> Result<GgufMeta, String> {
+    let truncated = || tr!("truncated header", "en-tête tronqué", "encabezado truncado");
     let mut r = Reader { bytes, pos: 0 };
     if r.take(4) != Some(b"GGUF".as_slice()) {
-        return Err("ce n'est pas un fichier GGUF".into());
+        return Err(tr!("not a GGUF file", "ce n'est pas un fichier GGUF", "no es un archivo GGUF"));
     }
-    let version = r.u32().ok_or("en-tête tronqué")?;
+    let version = r.u32().ok_or_else(truncated)?;
     if version < 2 {
-        return Err(format!("version GGUF {version} non prise en charge"));
+        return Err(tr!(
+            "GGUF version {version} is not supported",
+            "version GGUF {version} non prise en charge",
+            "la versión {version} de GGUF no es compatible",
+        ));
     }
-    let _tensor_count = r.u64().ok_or("en-tête tronqué")?;
-    let kv_count = r.u64().ok_or("en-tête tronqué")?;
+    let _tensor_count = r.u64().ok_or_else(truncated)?;
+    let kv_count = r.u64().ok_or_else(truncated)?;
 
     let mut meta = GgufMeta::default();
     let mut recurrent_layers: Option<Vec<u64>> = None;
@@ -346,6 +353,8 @@ pub(crate) mod tests {
 
     #[test]
     fn rejects_non_gguf_data() {
-        assert!(parse_metadata(b"<html>").is_err());
+        assert_eq!(parse_metadata(b"<html>"), Err("not a GGUF file".to_owned()));
+        assert_eq!(parse_metadata(b"GGUF\x01\0\0\0"), Err("GGUF version 1 is not supported".to_owned()));
+        assert_eq!(parse_metadata(b"GGUF\x03"), Err("truncated header".to_owned()));
     }
 }

@@ -1,8 +1,11 @@
 import { LoaderCircle } from "lucide-react";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { bytes, bytesPair, percent } from "../lib/format";
+import { type ButtonHTMLAttributes, Fragment, type ReactNode } from "react";
+import { type Key, type Translator, useT } from "../i18n";
+import { bytes, bytesPair, contextLabel, percent } from "../lib/format";
 import type { Device, Fit, Progress, Verdict } from "../lib/types";
 import { cx } from "./ui";
+
+type T = Translator["t"];
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -119,19 +122,31 @@ export function Select<T extends string | number>({
   );
 }
 
-export const DEVICE_OPTIONS: Option<Device>[] = [
-  { value: "auto", label: "Auto", title: "Le GPU s'il aide, sinon le CPU" },
-  { value: "gpu", label: "GPU", title: "Un maximum de couches sur la carte graphique, le reste sur le CPU" },
-  { value: "cpu", label: "CPU", title: "Le processeur et la RAM seulement, même avec un GPU" },
-];
+/** Same words in every language. */
+export const DEVICE_LABEL: Record<Device, string> = { auto: "Auto", gpu: "GPU", cpu: "CPU" };
 
-export const DEVICE_HELP: Record<Device, string> = {
-  auto: "Auto : le GPU est utilisé quand il aide, sinon le CPU prend le relais.",
-  gpu: "GPU : un maximum de couches sur la carte graphique ; ce qui ne tient pas passe sur le CPU.",
-  cpu: "CPU : uniquement le processeur et la RAM, même si un GPU est présent.",
+const DEVICE_TEXT: Record<Device, { title: Key; help: Key }> = {
+  auto: { title: "controls.deviceAutoTitle", help: "controls.deviceAutoHelp" },
+  gpu: { title: "controls.deviceGpuTitle", help: "controls.deviceGpuHelp" },
+  cpu: { title: "controls.deviceCpuTitle", help: "controls.deviceCpuHelp" },
 };
 
-export const DEVICE_LABEL: Record<Device, string> = { auto: "Auto", gpu: "GPU", cpu: "CPU" };
+const DEVICES: Device[] = ["auto", "gpu", "cpu"];
+
+/** Choices of the hardware picker. */
+export function deviceOptions(t: T): Option<Device>[] {
+  return DEVICES.map((value) => ({ value, label: DEVICE_LABEL[value], title: t(DEVICE_TEXT[value].title) }));
+}
+
+/** One sentence on what a hardware choice does. */
+export function deviceHelp(t: T, device: Device): string {
+  return t(DEVICE_TEXT[device].help);
+}
+
+/** Choices of a context size picker: "Context 8k". */
+export function contextOptions(t: T, contexts: number[]): Option<number>[] {
+  return contexts.map((c) => ({ value: c, label: t("controls.contextOption", { size: contextLabel(c) }) }));
+}
 
 const FIT_STYLE: Record<Verdict, string> = {
   gpu: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
@@ -141,49 +156,50 @@ const FIT_STYLE: Record<Verdict, string> = {
   tooBig: "border-red-500/30 bg-red-500/10 text-red-300",
 };
 
-export function fitLabel(fit: Fit): string {
+export function fitLabel(t: T, fit: Fit): string {
   switch (fit.verdict) {
     case "gpu":
-      return "Tient sur le GPU";
+      return t("controls.fitGpu");
     case "hybrid":
-      return `GPU + CPU · ${percent(fit.gpuShare)} GPU`;
+      return t("controls.fitHybrid", { share: percent(fit.gpuShare) });
     case "cpu":
-      return "CPU uniquement";
+      return t("controls.fitCpu");
     case "noGpu":
-      return "Pas de GPU utilisable";
+      return t("controls.fitNoGpu");
     case "tooBig":
-      return "Trop gros pour cette machine";
+      return t("controls.fitTooBig");
   }
 }
 
 /** The memory arithmetic behind a verdict, for tooltips. */
-export function fitExplanation(fit: Fit): string {
+export function fitExplanation({ t, tn }: Translator, fit: Fit): string {
   const lines = [
-    `Mémoire nécessaire ≈ ${bytes(fit.needed)} : poids ${bytes(fit.weights)} + cache KV ${bytes(fit.kvCache)} + marge.`,
-    `Utilisable ici : GPU ${bytes(fit.usableGpu)} · RAM ${bytes(fit.usableRam)}.`,
+    t("controls.fitNeeded", { needed: bytes(fit.needed), weights: bytes(fit.weights), kv: bytes(fit.kvCache) }),
+    t("controls.fitUsable", { gpu: bytes(fit.usableGpu), ram: bytes(fit.usableRam) }),
   ];
-  if (fit.gpuLayers !== null && fit.verdict !== "cpu") lines.push(`${fit.gpuLayers} couches sur le GPU.`);
+  if (fit.gpuLayers !== null && fit.verdict !== "cpu") lines.push(tn("controls.fitLayers", fit.gpuLayers));
   return lines.join("\n");
 }
 
 export function FitBadge({ fit, className }: { fit: Fit | null; className?: string }) {
+  const tr = useT();
   if (!fit) {
     return (
       <span className={cx("inline-flex h-5 items-center rounded-full border border-line px-2 text-[11px] text-faint", className)}>
-        Compatibilité inconnue
+        {tr.t("controls.fitUnknown")}
       </span>
     );
   }
   return (
     <span
-      title={fitExplanation(fit)}
+      title={fitExplanation(tr, fit)}
       className={cx(
         "inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[11px] whitespace-nowrap",
         FIT_STYLE[fit.verdict],
         className,
       )}
     >
-      {fitLabel(fit)}
+      {fitLabel(tr.t, fit)}
     </span>
   );
 }
@@ -206,7 +222,7 @@ export function ProgressBar({ progress }: { progress: Progress | null }) {
   );
 }
 
-/** "1,2 / 4,5 Go · 27 %", or nothing measurable. */
+/** "1.2 / 4.5 GB · 27%" (in French: "1,2 / 4,5 Go · 27 %"), or nothing measurable. */
 export function progressText(progress: Progress | null): string | null {
   if (!progress?.total) return null;
   return `${bytesPair(progress.done, progress.total)} · ${percent(Math.min(1, progress.done / progress.total))}`;
@@ -249,4 +265,21 @@ export function EmptyState({
 
 export function Spinner({ size = 14, className }: { size?: number; className?: string }) {
   return <LoaderCircle size={size} className={cx("animate-spin text-muted", className)} />;
+}
+
+/**
+ * A translated sentence with elements in its `{name}` slots, such as a link or
+ * a highlighted value: `<Slotted text={t("ns.key")} slots={{ link: <a … /> }} />`.
+ * Each language places the slots where its grammar wants them.
+ */
+export function Slotted({ text, slots }: { text: string; slots: Record<string, ReactNode> }) {
+  // With a capturing group, `split` puts the slot names at the odd indices.
+  const parts = text.split(/\{(\w+)\}/);
+  return (
+    <>
+      {parts.map((part, i) =>
+        i % 2 === 0 ? part : <Fragment key={i}>{part in slots ? slots[part] : `{${part}}`}</Fragment>,
+      )}
+    </>
+  );
 }

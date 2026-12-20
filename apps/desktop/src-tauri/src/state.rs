@@ -120,7 +120,7 @@ impl AppState {
                 token
             }
             Ok(Err(error)) => {
-                eprintln!("lampix: {}", secrets::describe(&error));
+                eprintln!("lampix: keychain unavailable: {error}");
                 None
             }
             Err(error) => {

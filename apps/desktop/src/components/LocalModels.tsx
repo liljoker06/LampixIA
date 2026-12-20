@@ -1,16 +1,29 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Boxes, Play, Power, Trash2 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { backendLanguage, useI18n, useT } from "../i18n";
 import { useEngines } from "../lib/engines";
-import { bytes, contextLabel, params, since } from "../lib/format";
+import { bytes, contextLabel, params, percent, since } from "../lib/format";
 import { CONTEXTS, useHub } from "../lib/hub";
 import { useApp } from "../lib/store";
 import type { Device, LocalModel, OllamaModel, ServerInfo } from "../lib/types";
-import { Button, DEVICE_HELP, DEVICE_LABEL, DEVICE_OPTIONS, Pill, Segmented, Select, Spinner } from "./controls";
+import {
+  Button,
+  DEVICE_LABEL,
+  Pill,
+  Segmented,
+  Select,
+  Slotted,
+  Spinner,
+  contextOptions,
+  deviceHelp,
+  deviceOptions,
+} from "./controls";
 import { useNow } from "./ui";
 
 /** Models on disk (LampixIA library and Ollama) and the one loaded in the built-in server. */
 export function InstalledModels() {
+  const { t } = useT();
   const local = useEngines((s) => s.local);
   const loading = useEngines((s) => s.localLoading);
   const error = useEngines((s) => s.localError);
@@ -20,13 +33,22 @@ export function InstalledModels() {
 
   const empty = local && local.lampix.length === 0 && local.ollama.length === 0;
 
+  // The backend writes its errors in the language of the moment: ask again in the new one.
+  const lang = useI18n((s) => s.lang);
+  const fetchedIn = useRef(lang);
+  useEffect(() => {
+    if (fetchedIn.current === lang) return;
+    fetchedIn.current = lang;
+    void backendLanguage().then(() => useEngines.getState().refreshLocal());
+  }, [lang]);
+
   return (
     <section className="space-y-3">
       <div className="flex items-center gap-2">
-        <h2 className="text-[13px] font-medium">Modèles installés</h2>
+        <h2 className="text-[13px] font-medium">{t("local.title")}</h2>
         {loading && <Spinner size={12} />}
         <Button variant="ghost" className="ml-auto" icon={<Boxes size={12} />} onClick={() => setView("hub")}>
-          Trouver des modèles
+          {t("local.findModels")}
         </Button>
       </div>
 
@@ -36,18 +58,23 @@ export function InstalledModels() {
 
       {empty && (
         <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-muted">
-          Aucun modèle installé pour l'instant.
+          {t("local.empty")}
           <br />
-          Parcours les{" "}
-          <button type="button" className="text-accent underline underline-offset-2" onClick={() => setView("hub")}>
-            Modèles
-          </button>{" "}
-          pour en télécharger un qui tourne sur ta machine.
+          <Slotted
+            text={t("local.emptyHint")}
+            slots={{
+              link: (
+                <button type="button" className="text-accent underline underline-offset-2" onClick={() => setView("hub")}>
+                  {t("local.modelsLink")}
+                </button>
+              ),
+            }}
+          />
         </div>
       )}
 
       {local && local.lampix.length > 0 && (
-        <Group title="Bibliothèque LampixIA" hint="Lancée par llama.cpp intégré">
+        <Group title={t("local.library")} hint={t("local.libraryHint")}>
           {local.lampix.map((model) => (
             <LampixModelRow key={model.id} model={model} now={now} />
           ))}
@@ -55,12 +82,8 @@ export function InstalledModels() {
       )}
 
       {local && (local.ollama.length > 0 || !local.ollamaReachable) && (
-        <Group title="Ollama" hint={local.ollamaReachable ? undefined : "injoignable"}>
-          {!local.ollamaReachable && (
-            <p className="px-3 py-3 text-[12px] text-faint">
-              Ollama ne répond pas (non installé ou arrêté) : ses modèles n'apparaissent pas ici.
-            </p>
-          )}
+        <Group title="Ollama" hint={local.ollamaReachable ? undefined : t("local.unreachable")}>
+          {!local.ollamaReachable && <p className="px-3 py-3 text-[12px] text-faint">{t("local.ollamaDown")}</p>}
           {local.ollama.map((model) => (
             <OllamaModelRow key={model.name} model={model} now={now} />
           ))}
@@ -71,6 +94,7 @@ export function InstalledModels() {
 }
 
 function LoadedServer({ server }: { server: ServerInfo }) {
+  const { t, tn } = useT();
   const unload = useEngines((s) => s.unload);
   const model = useEngines((s) => s.local?.lampix.find((m) => m.id === server.modelId));
   const [busy, setBusy] = useState(false);
@@ -80,11 +104,21 @@ function LoadedServer({ server }: { server: ServerInfo }) {
       <span className="size-2 shrink-0 rounded-full bg-emerald-400" />
       <div className="min-w-0 flex-1">
         <div className="truncate text-[12.5px] text-text">
-          Chargé : <span className="font-medium">{model ? `${shortRepo(model.repo)} ${model.quant}` : server.alias}</span>
+          <Slotted
+            text={t("local.loadedModel")}
+            slots={{
+              name: <span className="font-medium">{model ? `${shortRepo(model.repo)} ${model.quant}` : server.alias}</span>,
+            }}
+          />
         </div>
         <div className="mt-0.5 text-[11.5px] text-muted">
-          {DEVICE_LABEL[server.device]} · contexte {contextLabel(server.context)} ·{" "}
-          {server.gpuLayers > 0 ? `${server.gpuLayers} couches sur le GPU` : "100 % CPU"} · port {server.port}
+          {[
+            DEVICE_LABEL[server.device],
+            t("local.context", { size: contextLabel(server.context) }),
+            server.gpuLayers > 0 ? tn("local.gpuLayers", server.gpuLayers) : `${percent(1)} CPU`,
+            // A string: a port is not a quantity to format.
+            t("local.port", { port: String(server.port) }),
+          ].join(" · ")}
         </div>
       </div>
       <Button
@@ -95,13 +129,14 @@ function LoadedServer({ server }: { server: ServerInfo }) {
           void unload().finally(() => setBusy(false));
         }}
       >
-        Décharger
+        {t("local.unload")}
       </Button>
     </div>
   );
 }
 
 function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
+  const { t } = useT();
   const server = useEngines((s) => s.server);
   const loadingId = useEngines((s) => s.loading);
   const llama = useEngines((s) => s.runtimes.find((r) => r.id === "llama-cpp"));
@@ -119,14 +154,15 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
 
   const loaded = server?.modelId === model.id;
   const loading = loadingId === model.id;
-  const noEngine = llama && !llama.installed ? "Installe d'abord llama.cpp ci-dessus." : null;
+  const noEngine = llama && !llama.installed ? t("local.noEngine") : null;
 
   async function remove() {
-    const yes = await ask(`Supprimer ${shortRepo(model.repo)} ${model.quant} (${bytes(model.size)}) du disque ?`, {
+    const name = `${shortRepo(model.repo)} ${model.quant}`;
+    const yes = await ask(t("local.confirmDelete", { name, size: bytes(model.size) }), {
       title: "LampixIA",
       kind: "warning",
-      okLabel: "Supprimer",
-      cancelLabel: "Annuler",
+      okLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
     });
     if (yes) await deleteModel("lampix", model.id);
   }
@@ -140,14 +176,14 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
               {shortRepo(model.repo)}
             </span>
             <span className="shrink-0 font-mono text-[11px] text-muted">{model.quant}</span>
-            {loaded && <Pill className="border-emerald-500/30 text-emerald-300">Chargé</Pill>}
+            {loaded && <Pill className="border-emerald-500/30 text-emerald-300">{t("local.loaded")}</Pill>}
           </div>
           <div className="mt-0.5 truncate text-[11px] text-faint">
             {[
               bytes(model.size),
-              model.params !== null ? `${params(model.params)} paramètres` : null,
-              maxContext !== null ? `contexte max ${contextLabel(maxContext)}` : null,
-              `installé ${since(model.installedAt, now)}`,
+              model.params !== null ? t("local.params", { params: params(model.params) }) : null,
+              maxContext !== null ? t("local.maxContext", { size: contextLabel(maxContext) }) : null,
+              t("local.installedAgo", { ago: since(model.installedAt, now) }),
             ]
               .filter(Boolean)
               .join(" · ")}
@@ -155,21 +191,27 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
         </div>
         {loading ? (
           <span className="flex items-center gap-1.5 text-[11.5px] text-muted">
-            <Spinner size={12} /> Chargement…
+            <Spinner size={12} /> {t("common.loading")}
           </span>
         ) : (
           !loaded && (
             <Button
               icon={<Play size={12} />}
               disabled={!!noEngine || !!loadingId}
-              title={noEngine ?? "Charger ce modèle dans llama.cpp intégré"}
+              title={noEngine ?? t("local.loadHint")}
               onClick={() => setForm((v) => !v)}
             >
-              Charger
+              {t("local.load")}
             </Button>
           )
         )}
-        <Button variant="danger" className="w-7 px-0" title="Supprimer du disque" disabled={loading} onClick={() => void remove()}>
+        <Button
+          variant="danger"
+          className="w-7 px-0!"
+          title={t("local.deleteFromDisk")}
+          disabled={loading}
+          onClick={() => void remove()}
+        >
           <Trash2 size={12} />
         </Button>
       </div>
@@ -177,11 +219,11 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
       {form && !loaded && !loading && (
         <div className="mt-2 rounded-lg border border-line bg-bg p-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented label="Matériel" value={device} options={DEVICE_OPTIONS} onChange={setDevice} />
+            <Segmented label={t("controls.hardware")} value={device} options={deviceOptions(t)} onChange={setDevice} />
             <Select
-              label="Taille du contexte"
+              label={t("controls.contextSize")}
               value={context}
-              options={contexts.map((c) => ({ value: c, label: `Contexte ${contextLabel(c)}` }))}
+              options={contextOptions(t, contexts)}
               onChange={setContext}
             />
             <Button
@@ -193,11 +235,11 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
                 void load(model.id, device, context);
               }}
             >
-              {server ? "Remplacer le modèle chargé" : "Charger"}
+              {server ? t("local.replaceLoaded") : t("local.load")}
             </Button>
           </div>
           <p className="mt-1.5 text-[11px] text-faint">
-            {DEVICE_HELP[device]} Le chargement peut prendre jusqu'à une minute.
+            {deviceHelp(t, device)} {t("local.loadNote")}
           </p>
         </div>
       )}
@@ -206,14 +248,15 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
 }
 
 function OllamaModelRow({ model, now }: { model: OllamaModel; now: number }) {
+  const { t } = useT();
   const deleteModel = useEngines((s) => s.deleteModel);
 
   async function remove() {
-    const yes = await ask(`Supprimer ${model.name} (${bytes(model.size)}) d'Ollama ?`, {
+    const yes = await ask(t("local.confirmDeleteOllama", { name: model.name, size: bytes(model.size) }), {
       title: "LampixIA",
       kind: "warning",
-      okLabel: "Supprimer",
-      cancelLabel: "Annuler",
+      okLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
     });
     if (yes) await deleteModel("ollama", model.name);
   }
@@ -229,13 +272,13 @@ function OllamaModelRow({ model, now }: { model: OllamaModel; now: number }) {
             bytes(model.size),
             model.parameterSize,
             model.quantization,
-            model.modifiedAt ? `modifié ${since(model.modifiedAt, now)}` : null,
+            model.modifiedAt ? t("local.modifiedAgo", { ago: since(model.modifiedAt, now) }) : null,
           ]
             .filter(Boolean)
             .join(" · ")}
         </div>
       </div>
-      <Button variant="danger" className="w-7 px-0" title="Supprimer d'Ollama" onClick={() => void remove()}>
+      <Button variant="danger" className="w-7 px-0!" title={t("local.deleteFromOllama")} onClick={() => void remove()}>
         <Trash2 size={12} />
       </Button>
     </div>

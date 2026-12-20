@@ -7,10 +7,11 @@ use std::path::{Component, Path, PathBuf};
 
 use lampix_core::{Cancel, Progress};
 use lampix_hub::{GgufMeta, ModelSummary, Variant, file_url};
+use lampix_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Result,
+    Error, Result, creating,
     download::{self, FileSpec, Meter},
     io_err,
     llamacpp::write_atomic,
@@ -140,7 +141,14 @@ impl Library {
         let entries = match std::fs::read_dir(&self.root) {
             Ok(entries) => entries,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(Error::Io { context: "lecture de la bibliothèque de modèles".into(), source: e }),
+            Err(e) => {
+                let context = tr!(
+                    "reading the model library",
+                    "lecture de la bibliothèque de modèles",
+                    "al leer la biblioteca de modelos",
+                );
+                return Err(Error::Io { context, source: e });
+            }
         };
         let mut models: Vec<LocalModel> = entries
             .flatten()
@@ -185,7 +193,12 @@ impl Library {
         cancel: &Cancel,
     ) -> Result<LocalModel> {
         if variant.files.is_empty() {
-            return Err(Error::Invalid(format!("{} {} n'a aucun fichier", summary.id, variant.quant)));
+            let (id, quant) = (&summary.id, &variant.quant);
+            return Err(Error::Invalid(tr!(
+                "{id} {quant} has no file",
+                "{id} {quant} n'a aucun fichier",
+                "{id} {quant} no tiene ningún archivo",
+            )));
         }
         let id = Self::id_for(&summary.id, &variant.quant);
         check_id(&id)?;
@@ -199,14 +212,15 @@ impl Library {
         }
 
         let total: u64 = variant.files.iter().map(|f| f.size).sum();
+        let (name, quant) = (&summary.name, &variant.quant);
         let mut meter = Meter::new(
             progress,
-            format!("Téléchargement de {} {}…", summary.name, variant.quant),
+            tr!("Downloading {name} {quant}…", "Téléchargement de {name} {quant}…", "Descargando {name} {quant}…"),
             (total > 0).then_some(total),
         );
         for (file, target) in variant.files.iter().zip(&targets) {
             if let Some(parent) = target.parent() {
-                tokio::fs::create_dir_all(parent).await.map_err(io_err(format!("création de {}", parent.display())))?;
+                tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
             }
             let url = file_url(&summary.id, &file.path);
             let spec = FileSpec {
@@ -237,7 +251,13 @@ impl Library {
         };
         let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
         write_atomic(&dir.join(MANIFEST), &bytes).await?;
-        self.load(&dir).ok_or_else(|| Error::Invalid(format!("installation de {id} incomplète")))
+        self.load(&dir).ok_or_else(|| {
+            Error::Invalid(tr!(
+                "incomplete installation of {id}",
+                "installation de {id} incomplète",
+                "instalación de {id} incompleta",
+            ))
+        })
     }
 
     /// Removes a model, or what an unfinished download left. Unknown ids are fine.
@@ -247,7 +267,11 @@ impl Library {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(Error::Io {
-                context: format!("suppression de {id} (le modèle est-il chargé ?)"),
+                context: tr!(
+                    "deleting {id} (is the model loaded?)",
+                    "suppression de {id} (le modèle est-il chargé ?)",
+                    "al eliminar {id} (¿está cargado el modelo?)",
+                ),
                 source: e,
             }),
         }
@@ -279,7 +303,15 @@ fn check_id(id: &str) -> Result<()> {
     let valid = !id.is_empty()
         && !id.starts_with('.')
         && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
-    if valid { Ok(()) } else { Err(Error::Invalid(format!("identifiant de modèle invalide : {id}"))) }
+    if valid {
+        Ok(())
+    } else {
+        Err(Error::Invalid(tr!(
+            "invalid model id: {id}",
+            "identifiant de modèle invalide : {id}",
+            "identificador de modelo no válido: {id}",
+        )))
+    }
 }
 
 /// A repository path as a relative path that stays inside the model folder.
@@ -288,7 +320,15 @@ fn relative_path(repo_path: &str) -> Result<PathBuf> {
     let safe = !repo_path.is_empty()
         && !repo_path.contains('\\')
         && path.components().all(|c| matches!(c, Component::Normal(_)));
-    if safe { Ok(path.to_path_buf()) } else { Err(Error::Invalid(format!("chemin de fichier refusé : {repo_path}"))) }
+    if safe {
+        Ok(path.to_path_buf())
+    } else {
+        Err(Error::Invalid(tr!(
+            "file path refused: {repo_path}",
+            "chemin de fichier refusé : {repo_path}",
+            "ruta de archivo rechazada: {repo_path}",
+        )))
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Cpu, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../i18n";
 import { sameModel, useApp } from "../lib/store";
 import { cx } from "./ui";
 
@@ -11,6 +12,7 @@ export function ModelPicker() {
   const discovering = useApp((s) => s.discovering);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const { t, tn } = useT();
 
   useEffect(() => {
     if (!open) return;
@@ -37,7 +39,7 @@ export function ModelPicker() {
         className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-text"
       >
         <Cpu size={13} />
-        <span className="max-w-52 truncate">{model?.model ?? "Choisir un modèle"}</span>
+        <span className="max-w-52 truncate">{model?.model ?? t("chat.chooseModel")}</span>
         <ChevronDown size={12} />
       </button>
 
@@ -48,12 +50,10 @@ export function ModelPicker() {
               <div className="flex items-center gap-2 px-2 pt-1.5 pb-1 text-[11px] text-faint">
                 <span className="size-1.5 rounded-full bg-emerald-400" />
                 <span className="font-medium text-muted">{e.endpoint.name}</span>
-                <span className="ml-auto">
-                  {e.models.length} modèle{e.models.length > 1 ? "s" : ""}
-                </span>
+                <span className="ml-auto">{tn("chat.models", e.models.length)}</span>
               </div>
               {e.models.length === 0 && (
-                <p className="px-2 py-1 text-[12px] text-faint">Aucun modèle installé.</p>
+                <p className="px-2 py-1 text-[12px] text-faint">{t("chat.noModelsInstalled")}</p>
               )}
               {e.models.map((name) => {
                 const ref = { endpointId: e.endpoint.id, model: name };
@@ -81,7 +81,7 @@ export function ModelPicker() {
 
           {offline.length > 0 && (
             <p className="px-2 py-1.5 text-[11px] leading-relaxed text-faint">
-              Hors ligne : {offline.map((e) => e.endpoint.name).join(", ")}
+              {t("chat.offline", { names: offline.map((e) => e.endpoint.name).join(", ") })}
             </p>
           )}
 
@@ -92,7 +92,7 @@ export function ModelPicker() {
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] text-muted hover:bg-hover hover:text-text"
             >
               <RefreshCw size={12} className={discovering ? "animate-spin" : undefined} />
-              Détecter à nouveau
+              {t("chat.scanAgain")}
             </button>
           </div>
         </div>

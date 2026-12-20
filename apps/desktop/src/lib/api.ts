@@ -75,6 +75,9 @@ export const api = {
   hfTokenStatus: () => invoke<HfTokenStatus>("hf_token_status"),
   hfTokenSet: (token: string) => invoke<HfTokenStatus>("hf_token_set", { token }),
   hfTokenClear: () => invoke<void>("hf_token_clear"),
+
+  // Language of the backend's own messages (errors, task steps)
+  setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>

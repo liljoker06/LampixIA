@@ -14,6 +14,7 @@ use std::{
 
 use futures_util::StreamExt;
 use lampix_core::{Cancel, Progress};
+use lampix_i18n::tr;
 use reqwest::{
     StatusCode,
     header::{CONTENT_RANGE, RANGE, USER_AGENT},
@@ -21,7 +22,7 @@ use reqwest::{
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::{Error, Result, hex, io_err};
+use crate::{Error, Result, hex, io_err, writing};
 
 /// A stalled connection fails after this long without data (the `.part` stays).
 const STALL: Duration = Duration::from_secs(60);
@@ -173,25 +174,29 @@ pub(crate) async fn fetch(
             .truncate(!append)
             .open(&part)
             .await
-            .map_err(io_err(format!("écriture de {name}")))?;
+            .map_err(io_err(writing(&name)))?;
 
         let mut stream = response.bytes_stream();
         loop {
-            let next = tokio::time::timeout(STALL, stream.next())
-                .await
-                .map_err(|_| Error::Invalid(format!("le téléchargement de {name} est bloqué (aucune donnée reçue)")))?;
+            let next = tokio::time::timeout(STALL, stream.next()).await.map_err(|_| {
+                Error::Invalid(tr!(
+                    "downloading {name} stalled (no data received)",
+                    "le téléchargement de {name} est bloqué (aucune donnée reçue)",
+                    "la descarga de {name} se bloqueó (no se reciben datos)",
+                ))
+            })?;
             let Some(chunk) = next else { break };
             let chunk = chunk?;
             if cancel.is_cancelled() {
                 out.flush().await.ok();
                 return Err(Error::Cancelled);
             }
-            out.write_all(&chunk).await.map_err(io_err(format!("écriture de {name}")))?;
+            out.write_all(&chunk).await.map_err(io_err(writing(&name)))?;
             hasher.update(&chunk);
             have += chunk.len() as u64;
             meter.add(chunk.len() as u64);
         }
-        out.flush().await.map_err(io_err(format!("écriture de {name}")))?;
+        out.flush().await.map_err(io_err(writing(&name)))?;
         break;
     }
 
@@ -207,7 +212,8 @@ pub(crate) async fn fetch(
         remove(&part).await;
         return Err(Error::Checksum { file: name });
     }
-    tokio::fs::rename(&part, file.dest).await.map_err(io_err(format!("finalisation de {name}")))?;
+    let finishing = tr!("finishing {name}", "finalisation de {name}", "al finalizar {name}");
+    tokio::fs::rename(&part, file.dest).await.map_err(io_err(finishing))?;
     meter.emit(true);
     Ok(())
 }
@@ -220,13 +226,20 @@ fn range_start(response: &reqwest::Response) -> Option<u64> {
 }
 
 async fn hash_existing(part: &Path, hasher: &mut Sha256, cancel: &Cancel) -> Result<()> {
-    let mut file = tokio::fs::File::open(part).await.map_err(io_err("lecture du téléchargement partiel"))?;
+    let reading = || {
+        tr!(
+            "reading the partial download",
+            "lecture du téléchargement partiel",
+            "al leer la descarga parcial",
+        )
+    };
+    let mut file = tokio::fs::File::open(part).await.map_err(io_err(reading()))?;
     let mut buffer = vec![0u8; 1 << 20];
     loop {
         if cancel.is_cancelled() {
             return Err(Error::Cancelled);
         }
-        let n = file.read(&mut buffer).await.map_err(io_err("lecture du téléchargement partiel"))?;
+        let n = file.read(&mut buffer).await.map_err(io_err(reading()))?;
         if n == 0 {
             return Ok(());
         }
@@ -451,7 +464,7 @@ mod tests {
             matches!(&error, Error::Hub(lampix_hub::Error::Gated { repo, with_token: false }) if repo == "org/gated"),
             "{error:?}"
         );
-        assert!(error.to_string().contains("accès restreint"), "{error}");
+        assert!(error.to_string().starts_with("This model is gated"), "{error}");
 
         let error = fetch_error(&server, "/not-accepted", Some("hf_x"), "download-gated-token").await;
         assert!(matches!(error, Error::Hub(lampix_hub::Error::Gated { with_token: true, .. })), "{error:?}");

@@ -57,8 +57,8 @@ fn http(status: &str, content_type: &str, body: &str) -> String {
 #[tokio::test]
 async fn streams_a_chat_completion() {
     let sse = [
-        r#"data: {"choices":[{"delta":{"reasoning_content":"Je réfléchis"}}]}"#,
-        r#"data: {"choices":[{"delta":{"content":"Bonjour"}}]}"#,
+        r#"data: {"choices":[{"delta":{"reasoning_content":"Let me think"}}]}"#,
+        r#"data: {"choices":[{"delta":{"content":"Hello"}}]}"#,
         r#"data: {"choices":[{"delta":{"content":" 👋"},"finish_reason":"stop"}]}"#,
         "data: [DONE]",
     ]
@@ -71,7 +71,7 @@ async fn streams_a_chat_completion() {
     let (endpoint, server) = serve_once(response).await;
 
     let mut events = Vec::new();
-    let messages = [ChatMessage::system("sys"), ChatMessage::user("Salut")];
+    let messages = [ChatMessage::system("sys"), ChatMessage::user("Hi")];
     let finish = chat_stream(&reqwest::Client::new(), &endpoint, "qwen-test", &messages, |e| {
         events.push(e)
     })
@@ -82,8 +82,8 @@ async fn streams_a_chat_completion() {
     assert_eq!(
         events,
         vec![
-            ChatEvent::Reasoning("Je réfléchis".into()),
-            ChatEvent::Content("Bonjour".into()),
+            ChatEvent::Reasoning("Let me think".into()),
+            ChatEvent::Content("Hello".into()),
             ChatEvent::Content(" 👋".into()),
         ]
     );

@@ -1,8 +1,9 @@
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Boxes, FolderPlus, MessagesSquare, RefreshCw, Search, Server, Settings, SquarePen, Trash2 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { type Key, useT } from "../i18n";
 import { ago } from "../lib/format";
-import { type View, useApp } from "../lib/store";
+import { type View, threadTitle, useApp } from "../lib/store";
 import { TasksTray } from "./Tasks";
 import type { Project, ThreadSummary } from "../lib/types";
 import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
@@ -15,23 +16,26 @@ export function Sidebar() {
   const newDraft = useApp((s) => s.newDraft);
   const pickProject = useApp((s) => s.pickProject);
   const now = useNow(30_000);
+  const { t } = useT();
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const query = search.trim().toLowerCase();
-  const visible = threads.filter((t) => {
+  // Matches the title as shown, so "New thread" finds untitled threads.
+  const visible = threads.filter((thread) => {
     if (!query) return true;
-    const projectName = t.projectId ? projectById.get(t.projectId)?.name : undefined;
+    const projectName = thread.projectId ? projectById.get(thread.projectId)?.name : undefined;
     return (
-      t.title.toLowerCase().includes(query) || !!projectName?.toLowerCase().includes(query)
+      threadTitle(thread.title, t).toLowerCase().includes(query) ||
+      !!projectName?.toLowerCase().includes(query)
     );
   });
   const working = visible.filter((t) => t.status === "working");
   const settled = visible.filter((t) => t.status !== "working");
-  const row = (t: ThreadSummary) => (
+  const row = (thread: ThreadSummary) => (
     <ThreadRow
-      key={t.id}
-      thread={t}
-      project={t.projectId ? projectById.get(t.projectId) : undefined}
+      key={thread.id}
+      thread={thread}
+      project={thread.projectId ? projectById.get(thread.projectId) : undefined}
       now={now}
     />
   );
@@ -51,14 +55,14 @@ export function Sidebar() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher"
+            placeholder={t("sidebar.search")}
             className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-muted"
           />
         </label>
-        <IconButton title="Ajouter un projet" onClick={() => void pickProject()}>
+        <IconButton title={t("chat.addProject")} onClick={() => void pickProject()}>
           <FolderPlus size={15} />
         </IconButton>
-        <IconButton title="Nouveau fil" onClick={() => newDraft()}>
+        <IconButton title={t("sidebar.newThread")} onClick={() => newDraft()}>
           <SquarePen size={15} />
         </IconButton>
       </div>
@@ -67,20 +71,20 @@ export function Sidebar() {
         {settled.map(row)}
         {threads.length === 0 && (
           <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">
-            Aucun fil pour l'instant.
+            {t("sidebar.empty")}
             <br />
-            Écris ton premier message pour en créer un.
+            {t("sidebar.emptyHint")}
           </p>
         )}
         {threads.length > 0 && visible.length === 0 && (
-          <p className="px-3 py-6 text-center text-[12px] text-faint">Aucun résultat.</p>
+          <p className="px-3 py-6 text-center text-[12px] text-faint">{t("sidebar.noResults")}</p>
         )}
       </div>
 
       {working.length > 0 && (
         <div className="border-t border-line px-2 py-2">
           <div className="flex items-center justify-between px-2.5 pb-1 text-[11px] text-muted">
-            <span>En cours</span>
+            <span>{t("chat.statusWorking")}</span>
             <span>{working.length}</span>
           </div>
           <div className="space-y-0.5">{working.map(row)}</div>
@@ -93,16 +97,17 @@ export function Sidebar() {
   );
 }
 
-const NAV: { view: View; label: string; icon: ReactNode }[] = [
-  { view: "threads", label: "Fils", icon: <MessagesSquare size={14} /> },
-  { view: "hub", label: "Modèles", icon: <Boxes size={14} /> },
-  { view: "runtimes", label: "Moteurs", icon: <Server size={14} /> },
-  { view: "settings", label: "Paramètres", icon: <Settings size={14} /> },
+const NAV: { view: View; label: Key; icon: ReactNode }[] = [
+  { view: "threads", label: "sidebar.threads", icon: <MessagesSquare size={14} /> },
+  { view: "hub", label: "sidebar.models", icon: <Boxes size={14} /> },
+  { view: "runtimes", label: "sidebar.runtimes", icon: <Server size={14} /> },
+  { view: "settings", label: "sidebar.settings", icon: <Settings size={14} /> },
 ];
 
 function Nav() {
   const view = useApp((s) => s.view);
   const setView = useApp((s) => s.setView);
+  const { t } = useT();
   return (
     <nav className="space-y-0.5 px-2 pb-2">
       {NAV.map((item) => (
@@ -117,7 +122,7 @@ function Nav() {
           )}
         >
           <span className={view === item.view ? "text-accent" : undefined}>{item.icon}</span>
-          {item.label}
+          {t(item.label)}
         </button>
       ))}
     </nav>
@@ -136,14 +141,16 @@ function ThreadRow({
   const active = useApp((s) => s.view === "threads" && s.selectedId === thread.id);
   const select = useApp((s) => s.select);
   const deleteThread = useApp((s) => s.deleteThread);
+  const { t } = useT();
+  const title = threadTitle(thread.title, t);
 
   async function remove(event: MouseEvent) {
     event.stopPropagation();
-    const confirmed = await ask(`Supprimer le fil « ${thread.title} » ?`, {
+    const confirmed = await ask(t("sidebar.deleteConfirm", { title }), {
       title: "LampixIA",
       kind: "warning",
-      okLabel: "Supprimer",
-      cancelLabel: "Annuler",
+      okLabel: t("common.delete"),
+      cancelLabel: t("common.cancel"),
     });
     if (confirmed) await deleteThread(thread.id);
   }
@@ -161,16 +168,16 @@ function ThreadRow({
     >
       <div className="flex items-center gap-1.5 text-[11px] text-muted">
         {project && <ProjectBadge name={project.name} />}
-        <span className="truncate">{project?.name ?? "Sans projet"}</span>
+        <span className="truncate">{project?.name ?? t("chat.noProject")}</span>
         <span className="ml-auto shrink-0 text-faint">{ago(thread.updatedAt, now)}</span>
       </div>
-      <div className="mt-1 truncate text-[13px] text-text">{thread.title}</div>
+      <div className="mt-1 truncate text-[13px] text-text">{title}</div>
       <div className="mt-0.5 flex h-4 items-center gap-1.5 text-[11px] text-faint">
         <span className="truncate">{thread.model?.model ?? "—"}</span>
         <span className="ml-auto flex items-center gap-1">
           <button
             type="button"
-            title="Supprimer le fil"
+            title={t("sidebar.deleteThread")}
             onClick={(e) => void remove(e)}
             className="hidden rounded p-0.5 text-faint hover:text-red-400 group-hover:block"
           >
@@ -187,6 +194,7 @@ function ServerStatus() {
   const endpoints = useApp((s) => s.endpoints);
   const discovering = useApp((s) => s.discovering);
   const discover = useApp((s) => s.discover);
+  const { t, tn } = useT();
   const online = endpoints.filter((e) => e.online);
   const models = online.reduce((n, e) => n + e.models.length, 0);
 
@@ -197,12 +205,12 @@ function ServerStatus() {
       />
       <span className="min-w-0 flex-1 truncate">
         {online.length
-          ? `${online.map((e) => e.endpoint.name).join(", ")} · ${models} modèle${models > 1 ? "s" : ""}`
+          ? `${online.map((e) => e.endpoint.name).join(", ")} · ${tn("chat.models", models)}`
           : discovering
-            ? "Recherche des serveurs…"
-            : "Aucun serveur de modèles"}
+            ? t("sidebar.discovering")
+            : t("sidebar.noServers")}
       </span>
-      <IconButton title="Détecter les serveurs de modèles" onClick={() => void discover()}>
+      <IconButton title={t("sidebar.scan")} onClick={() => void discover()}>
         <RefreshCw size={13} className={discovering ? "animate-spin" : undefined} />
       </IconButton>
     </div>

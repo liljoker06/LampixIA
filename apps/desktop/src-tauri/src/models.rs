@@ -1,5 +1,5 @@
-//! Commands for the model hub ("Modèles"), the runtimes ("Moteurs") and the
-//! built-in llama.cpp server.
+//! Commands for the model hub (the Models page), the runtimes (the Runtimes
+//! page) and the built-in llama.cpp server.
 
 use std::{fmt, time::Duration};
 
@@ -10,6 +10,7 @@ use lampix_hub::{
     Fit, FitInput, ModelDetail, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
     estimated_q4_size,
 };
+use lampix_i18n::{pick, tr};
 use lampix_inference::{Endpoint, RuntimeKind};
 use lampix_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
 use lampix_runtime::ollama::{self, OllamaModel};
@@ -202,7 +203,8 @@ pub async fn runtime_install(
     }
     let hardware = state.hardware(false).await?;
     let (llama, engines) = (state.llama.clone(), state.engines.clone());
-    let title = format!("Installation de {}", runtime_name(id));
+    let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
+    let title = tr!("Installing {name}", "Installation {of_name}", "Instalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeInstall, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => {
@@ -224,7 +226,8 @@ pub async fn runtime_uninstall(app: AppHandle, state: State<'_, AppState>, id: R
         unload(&state).await;
     }
     let (llama, engines) = (state.llama.clone(), state.engines.clone());
-    let title = format!("Désinstallation de {}", runtime_name(id));
+    let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
+    let title = tr!("Uninstalling {name}", "Désinstallation {of_name}", "Desinstalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUninstall, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => llama.uninstall().await?,
@@ -243,7 +246,8 @@ pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: Runt
     }
     let hardware = state.hardware(false).await?;
     let (llama, engines) = (state.llama.clone(), state.engines.clone());
-    let title = format!("Mise à jour de {}", runtime_name(id));
+    let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
+    let title = tr!("Updating {name}", "Mise à jour {of_name}", "Actualización de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUpdate, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => {
@@ -260,7 +264,12 @@ pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: Runt
 #[tauri::command]
 pub async fn runtime_start(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<()> {
     if id == RuntimeId::LlamaCpp {
-        return Err(anyhow!("Le moteur intégré démarre quand vous chargez un modèle installé (page Moteurs).").into());
+        return Err(anyhow!(pick(
+            "The built-in runtime starts when you load an installed model (Runtimes page).",
+            "Le moteur intégré démarre quand vous chargez un modèle installé (page Moteurs).",
+            "El motor integrado se inicia cuando cargas un modelo instalado (página Motores).",
+        ))
+        .into());
     }
     Ok(state.engines.start(id).await?)
 }
@@ -310,10 +319,22 @@ pub async fn model_install(
                 .iter()
                 .find(|v| v.quant == quant)
                 .cloned()
-                .ok_or_else(|| anyhow!("Variante {quant} introuvable pour {repo_id}"))?;
+                .ok_or_else(|| {
+                    anyhow!(tr!(
+                        "Variant {quant} not found in {repo_id}",
+                        "Variante {quant} introuvable pour {repo_id}",
+                        "No se encuentra la variante {quant} en {repo_id}",
+                    ))
+                })?;
             let library = state.library.clone();
             let token = state.hf_token().await;
-            let title = format!("Téléchargement de {} ({quant})", detail.summary.name);
+            let name = &detail.summary.name;
+            let of_name = of(name);
+            let title = tr!(
+                "Downloading {name} ({quant})",
+                "Téléchargement {of_name} ({quant})",
+                "Descarga de {name} ({quant})",
+            );
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
                 let token = token.as_deref();
                 library
@@ -324,7 +345,13 @@ pub async fn model_install(
         }
         Target::Ollama => {
             let name = ollama::hf_model_name(&repo_id, &quant);
-            let title = format!("Téléchargement dans Ollama de {} ({quant})", short_name(&repo_id));
+            let short = short_name(&repo_id);
+            let of_short = of(short);
+            let title = tr!(
+                "Downloading {short} into Ollama ({quant})",
+                "Téléchargement dans Ollama {of_short} ({quant})",
+                "Descarga en Ollama de {short} ({quant})",
+            );
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
                 ollama::pull(&http, &ollama::default_url(), &name, &*progress, &cancel).await?;
                 Ok(())
@@ -357,7 +384,12 @@ pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String
     match target {
         Target::Lampix => {
             if state.tasks.list().iter().any(|t| t.subject.starts_with("model:lampix:") && is_running(t)) {
-                return Err(anyhow!("Attendez la fin des téléchargements en cours avant de supprimer un modèle.").into());
+                return Err(anyhow!(pick(
+                    "Wait for the current downloads to finish before deleting a model.",
+                    "Attendez la fin des téléchargements en cours avant de supprimer un modèle.",
+                    "Espera a que terminen las descargas en curso antes de eliminar un modelo.",
+                ))
+                .into());
             }
             let served = state.loaded().as_ref().is_some_and(|(info, _)| info.model_id == id);
             if served {
@@ -399,8 +431,16 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     let build = state
         .llama
         .installed()
-        .ok_or_else(|| anyhow!("Installez d'abord le moteur intégré llama.cpp (page Moteurs)."))?;
-    let model = state.library.get(&model_id)?.ok_or_else(|| anyhow!("Modèle introuvable : {model_id}"))?;
+        .ok_or_else(|| {
+            anyhow!(pick(
+                "Install the built-in llama.cpp runtime first (Runtimes page).",
+                "Installez d'abord le moteur intégré llama.cpp (page Moteurs).",
+                "Instala primero el motor llama.cpp integrado (página Motores).",
+            ))
+        })?;
+    let model = state.library.get(&model_id)?.ok_or_else(|| {
+        anyhow!(tr!("Model not found: {model_id}", "Modèle introuvable : {model_id}", "Modelo no encontrado: {model_id}"))
+    })?;
     let context = match model.meta.as_ref().and_then(|m| m.context_length) {
         Some(max) if max > 0 => context.min(u32::try_from(max).unwrap_or(u32::MAX)),
         _ => context,
@@ -430,12 +470,22 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     );
     let gpu_layers = match (device, fit.verdict) {
         (Device::Cpu, _) | (_, Verdict::Cpu) => Some(0),
-        (_, Verdict::NoGpu) => bail!("Aucun GPU utilisable n'a été détecté : choisissez Auto ou CPU."),
-        (_, Verdict::TooBig) => bail!(
-            "Mémoire insuffisante : ce modèle demande environ {} avec un contexte de {context} jetons. \
-             Essayez un contexte plus court ou une quantification plus légère.",
-            gib(fit.needed)
-        ),
+        (_, Verdict::NoGpu) => bail!(pick(
+            "No usable GPU was found: choose Auto or CPU.",
+            "Aucun GPU utilisable n'a été détecté : choisissez Auto ou CPU.",
+            "No se detectó ninguna GPU utilizable: elige Auto o CPU.",
+        )),
+        (_, Verdict::TooBig) => {
+            let needed = gib(fit.needed);
+            bail!(tr!(
+                "Not enough memory: this model needs about {needed} with a {context}-token context. \
+                 Try a shorter context or a lighter quantization.",
+                "Mémoire insuffisante : ce modèle demande environ {needed} avec un contexte de {context} jetons. \
+                 Essayez un contexte plus court ou une quantification plus légère.",
+                "Memoria insuficiente: este modelo necesita unos {needed} con un contexto de {context} tokens. \
+                 Prueba un contexto más corto o una cuantización más ligera.",
+            ))
+        }
         // Everything fits: all layers, the output layer included (llama.cpp
         // counts one more layer than the GGUF block count).
         (_, Verdict::Gpu) => None,
@@ -444,7 +494,13 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     let all_layers = model.meta.as_ref().and_then(|m| m.block_count).map(|n| n + 1);
 
     let logs = state.data_dir.join("logs");
-    std::fs::create_dir_all(&logs).context("Impossible de créer le dossier des journaux")?;
+    std::fs::create_dir_all(&logs).with_context(|| {
+        pick(
+            "Could not create the logs folder",
+            "Impossible de créer le dossier des journaux",
+            "No se pudo crear la carpeta de registros",
+        )
+    })?;
     let alias = format!("{}:{}", short_name(&model.repo), model.quant);
     let options = ServerOptions {
         model_path: model.path.clone(),
@@ -538,7 +594,7 @@ pub async fn hf_token_status(state: State<'_, AppState>) -> CmdResult<HfTokenSta
 pub async fn hf_token_set(state: State<'_, AppState>, token: String) -> CmdResult<HfTokenStatus> {
     let token = token.trim().to_owned();
     if token.is_empty() {
-        return Err(anyhow!("Le jeton est vide.").into());
+        return Err(anyhow!(pick("The token is empty.", "Le jeton est vide.", "El token está vacío.")).into());
     }
     // Checked before it is stored: a typo never ends up in the keychain.
     let user = lampix_hub::whoami(&state.http, &token).await?;
@@ -603,7 +659,12 @@ fn runtime_subject(id: RuntimeId) -> String {
 /// Refuses to remove or update a runtime while another task works on it.
 fn ensure_idle(state: &AppState, id: RuntimeId) -> anyhow::Result<()> {
     if state.tasks.is_running(&runtime_subject(id)) {
-        bail!("Une opération est déjà en cours sur {}.", runtime_name(id));
+        let name = runtime_name(id);
+        bail!(tr!(
+            "An operation is already running on {name}.",
+            "Une opération est déjà en cours sur {name}.",
+            "Ya hay una operación en curso en {name}.",
+        ));
     }
     Ok(())
 }
@@ -626,12 +687,26 @@ fn short_name(repo: &str) -> &str {
     repo.rsplit('/').next().unwrap_or(repo)
 }
 
+/// French elision, for the `fr` texts: "d'Ollama", "de LM Studio".
+fn of(name: &str) -> String {
+    if name.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) {
+        format!("d'{name}")
+    } else {
+        format!("de {name}")
+    }
+}
+
+/// "1.5 GB", "1,5 Go", "1,5 GB".
 fn gib(bytes: u64) -> String {
-    format!("{:.1} Go", bytes as f64 / (1u64 << 30) as f64).replace('.', ",")
+    let size = format!("{:.1}", bytes as f64 / (1u64 << 30) as f64);
+    let comma = size.replace('.', ",");
+    tr!("{size} GB", "{comma} Go", "{comma} GB")
 }
 
 #[cfg(test)]
 mod tests {
+    use lampix_i18n::{Lang, with_lang};
+
     use super::*;
 
     #[test]
@@ -644,6 +719,14 @@ mod tests {
     fn helpers() {
         assert_eq!(short_name("unsloth/Qwen3-0.6B-GGUF"), "Qwen3-0.6B-GGUF");
         assert_eq!(short_name("no-author"), "no-author");
-        assert_eq!(gib(3 << 29), "1,5 Go");
+        assert_eq!(gib(3 << 29), "1.5 GB");
+        assert_eq!(with_lang(Lang::Fr, || gib(3 << 29)), "1,5 Go");
+        assert_eq!(with_lang(Lang::Es, || gib(3 << 29)), "1,5 GB");
+    }
+
+    #[test]
+    fn french_elides_before_vowels() {
+        assert_eq!(of("Ollama"), "d'Ollama");
+        assert_eq!(of("LM Studio"), "de LM Studio");
     }
 }

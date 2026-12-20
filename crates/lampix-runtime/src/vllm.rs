@@ -7,6 +7,7 @@ use std::{
 };
 
 use lampix_core::{Cancel, Progress};
+use lampix_i18n::pick;
 use serde::Deserialize;
 
 use crate::{Error, ProgressFn, Result, command, paths, process::Proc};
@@ -19,15 +20,27 @@ const PYPI_URL: &str = "https://pypi.org/pypi/vllm/json";
 pub(crate) fn unsupported_reason(os: &str) -> Option<String> {
     let reason = match os {
         "linux" => return None,
-        "windows" => {
+        "windows" => pick(
+            "vLLM does not run natively on Windows: it needs Linux (or WSL2) and a recent NVIDIA GPU. \
+             Use the built-in runtime (llama.cpp) or Ollama instead.",
             "vLLM ne tourne pas nativement sous Windows : il lui faut Linux (ou WSL2) et un GPU NVIDIA récent. \
-             Utilisez plutôt le moteur intégré (llama.cpp) ou Ollama."
-        }
-        "macos" => {
+             Utilisez plutôt le moteur intégré (llama.cpp) ou Ollama.",
+            "vLLM no funciona de forma nativa en Windows: necesita Linux (o WSL2) y una GPU NVIDIA reciente. \
+             Usa mejor el motor integrado (llama.cpp) u Ollama.",
+        ),
+        "macos" => pick(
+            "vLLM does not run on macOS unless you build it yourself (experimental support). \
+             Use the built-in runtime (llama.cpp, accelerated by Metal) or Ollama instead.",
             "vLLM ne tourne pas sur macOS sans compilation manuelle (prise en charge expérimentale). \
-             Utilisez plutôt le moteur intégré (llama.cpp, accéléré par Metal) ou Ollama."
-        }
-        _ => "vLLM n'est pris en charge que sous Linux.",
+             Utilisez plutôt le moteur intégré (llama.cpp, accéléré par Metal) ou Ollama.",
+            "vLLM no funciona en macOS sin compilarlo a mano (compatibilidad experimental). \
+             Usa mejor el motor integrado (llama.cpp, acelerado por Metal) u Ollama.",
+        ),
+        _ => pick(
+            "vLLM is only supported on Linux.",
+            "vLLM n'est pris en charge que sous Linux.",
+            "vLLM solo es compatible con Linux.",
+        ),
     };
     Some(reason.to_owned())
 }
@@ -111,7 +124,11 @@ pub(crate) async fn install(data_dir: &Path, progress: ProgressFn<'_>, cancel: &
 async fn pip_install(venv: &Path, fresh: bool, progress: ProgressFn<'_>, cancel: &Cancel) -> Result<()> {
     if fresh {
         let python = system_python().ok_or_else(|| Error::Unsupported(python_hint()))?;
-        progress(Progress::step("Création de l'environnement Python…"));
+        progress(Progress::step(pick(
+            "Creating the Python environment…",
+            "Création de l'environnement Python…",
+            "Creando el entorno de Python…",
+        )));
         tokio::fs::create_dir_all(venv).await?;
         let mut cmd = command::command(&python);
         cmd.args(["-m", "venv"]).arg(venv);
@@ -123,7 +140,11 @@ async fn pip_install(venv: &Path, fresh: bool, progress: ProgressFn<'_>, cancel:
             });
         }
     }
-    progress(Progress::step("Installation de vLLM avec pip (plusieurs Go, cela peut être long)…"));
+    progress(Progress::step(pick(
+        "Installing vLLM with pip (several GB, this can take a while)…",
+        "Installation de vLLM avec pip (plusieurs Go, cela peut être long)…",
+        "Instalando vLLM con pip (varios GB, puede tardar un buen rato)…",
+    )));
     let mut cmd = command::command(venv_python(venv));
     cmd.args(["-m", "pip", "install", "--upgrade", "--progress-bar", "off", "--disable-pip-version-check", "vllm"]);
     let output = command::run(cmd, "pip", Some(cancel), Some(PIP_TIMEOUT), &mut |line| {
@@ -141,11 +162,20 @@ async fn pip_install(venv: &Path, fresh: bool, progress: ProgressFn<'_>, cancel:
 }
 
 pub(crate) fn python_hint() -> String {
-    "Installez Python 3 avec son module venv (par exemple : sudo apt install python3-venv), puis réessayez.".into()
+    pick(
+        "Install Python 3 with its venv module (for example: sudo apt install python3-venv), then try again.",
+        "Installez Python 3 avec son module venv (par exemple : sudo apt install python3-venv), puis réessayez.",
+        "Instala Python 3 con su módulo venv (por ejemplo: sudo apt install python3-venv) y vuelve a intentarlo.",
+    )
+    .into()
 }
 
 pub(crate) async fn uninstall(data_dir: &Path, progress: ProgressFn<'_>) -> Result<()> {
-    progress(Progress::step("Suppression de l'environnement vLLM…"));
+    progress(Progress::step(pick(
+        "Removing the vLLM environment…",
+        "Suppression de l'environnement vLLM…",
+        "Eliminando el entorno de vLLM…",
+    )));
     match tokio::fs::remove_dir_all(root(data_dir)).await {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

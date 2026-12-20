@@ -8,6 +8,7 @@ use std::{
 
 use futures_util::StreamExt;
 use lampix_core::{Cancel, Progress};
+use lampix_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 
 use crate::{Error, ProgressFn, Result, command::until_cancelled, package::of, paths, process::Proc};
@@ -245,7 +246,12 @@ pub async fn pull(
     progress: ProgressFn<'_>,
     cancel: &Cancel,
 ) -> Result<()> {
-    progress(Progress::step(format!("Préparation du téléchargement {}…", of(name))));
+    let of_name = of(name);
+    progress(Progress::step(tr!(
+        "Preparing to download {name}…",
+        "Préparation du téléchargement {of_name}…",
+        "Preparando la descarga de {name}…",
+    )));
     let request = client
         .post(format!("{}/api/pull", root(base_url)))
         .json(&serde_json::json!({ "model": name, "name": name, "stream": true }))
@@ -268,7 +274,11 @@ pub async fn pull(
     if state.feed(&String::from_utf8_lossy(&buffer), progress)? {
         return Ok(());
     }
-    Err(Error::Server(format!("le téléchargement {} s'est arrêté avant la fin", of(name))))
+    Err(Error::Server(tr!(
+        "the download of {name} stopped before it finished",
+        "le téléchargement {of_name} s'est arrêté avant la fin",
+        "la descarga de {name} se detuvo antes de terminar",
+    )))
 }
 
 /// Removes `name` from Ollama's store.
@@ -319,7 +329,9 @@ pub(crate) struct PullState {
 
 impl PullState {
     pub fn new(name: &str) -> Self {
-        Self { downloading: format!("Téléchargement {}…", of(name)), layers: Vec::new() }
+        let of_name = of(name);
+        let downloading = tr!("Downloading {name}…", "Téléchargement {of_name}…", "Descargando {name}…");
+        Self { downloading, layers: Vec::new() }
     }
 
     /// Reports one line. `Ok(true)` once Ollama says "success"; an error line becomes `Err`.
@@ -332,7 +344,7 @@ impl PullState {
             return Ok(false);
         };
         if let Some(error) = event.error {
-            return Err(Error::Server(format!("Ollama : {error}")));
+            return Err(Error::Server(tr!("Ollama: {error}", "Ollama : {error}", "Ollama: {error}")));
         }
         let Some(status) = event.status else {
             return Ok(false);
@@ -350,10 +362,14 @@ impl PullState {
         }
         let message = match status.as_str() {
             "success" => return Ok(true),
-            "pulling manifest" => "Récupération du manifeste…".to_owned(),
-            "verifying sha256 digest" => "Vérification de l'intégrité…".to_owned(),
-            "writing manifest" => "Enregistrement du modèle…".to_owned(),
-            s if s.starts_with("removing") => "Nettoyage…".to_owned(),
+            "pulling manifest" => {
+                pick("Fetching the manifest…", "Récupération du manifeste…", "Obteniendo el manifiesto…").to_owned()
+            }
+            "verifying sha256 digest" => {
+                pick("Verifying integrity…", "Vérification de l'intégrité…", "Verificando la integridad…").to_owned()
+            }
+            "writing manifest" => pick("Saving the model…", "Enregistrement du modèle…", "Guardando el modelo…").to_owned(),
+            s if s.starts_with("removing") => pick("Cleaning up…", "Nettoyage…", "Limpiando…").to_owned(),
             s if s.starts_with("pulling") => self.downloading.clone(),
             other => other.to_owned(),
         };
@@ -448,6 +464,8 @@ pub(crate) fn log_tail(log: &Path, count: usize) -> String {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+
+    use lampix_i18n::{Lang, with_lang};
 
     use super::*;
 
@@ -600,14 +618,25 @@ mod tests {
         assert_eq!(
             summary,
             [
-                ("Récupération du manifeste…".into(), 0, None),
-                ("Téléchargement de qwen3:8b…".into(), 250, Some(1000)),
-                ("Téléchargement de qwen3:8b…".into(), 1000, Some(1000)),
-                ("Téléchargement de qwen3:8b…".into(), 1000, Some(1024)),
-                ("Vérification de l'intégrité…".into(), 0, None),
-                ("Enregistrement du modèle…".into(), 0, None),
+                ("Fetching the manifest…".into(), 0, None),
+                ("Downloading qwen3:8b…".into(), 250, Some(1000)),
+                ("Downloading qwen3:8b…".into(), 1000, Some(1000)),
+                ("Downloading qwen3:8b…".into(), 1000, Some(1024)),
+                ("Verifying integrity…".into(), 0, None),
+                ("Saving the model…".into(), 0, None),
             ]
         );
+    }
+
+    #[test]
+    fn pull_steps_are_translated() {
+        let lines = [r#"{"status":"pulling manifest"}"#, r#"{"status":"pulling aaa","digest":"sha256:aaa","total":8}"#];
+        let messages = |lang| {
+            let (_, seen) = with_lang(lang, || feed_all(&lines));
+            seen.into_iter().map(|p| p.message).collect::<Vec<_>>()
+        };
+        assert_eq!(messages(Lang::Fr), ["Récupération du manifeste…", "Téléchargement de qwen3:8b…"]);
+        assert_eq!(messages(Lang::Es), ["Obteniendo el manifiesto…", "Descargando qwen3:8b…"]);
     }
 
     #[test]

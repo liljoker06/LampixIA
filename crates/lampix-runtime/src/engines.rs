@@ -9,6 +9,7 @@ use std::{
 };
 
 use lampix_core::{Cancel, Progress, RuntimeId, RuntimeStatus};
+use lampix_i18n::{pick, tr};
 
 use crate::{
     Error, ProgressFn, Result,
@@ -28,8 +29,6 @@ const LOOKUP_TIMEOUT: Duration = Duration::from_millis(2500);
 const PYPI_TTL: Duration = Duration::from_secs(3600);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(1200);
 const POLL: Duration = Duration::from_millis(300);
-
-const NOT_HANDLED: &str = "llama.cpp est le moteur intégré : il est géré à part.";
 
 /// The external runtimes of this machine. Cheap to clone; clones share their caches.
 #[derive(Clone)]
@@ -99,7 +98,7 @@ impl Engines {
             RuntimeId::LlamaCpp => {
                 let mut status = base(id);
                 status.supported = false;
-                status.unsupported_reason = Some(NOT_HANDLED.into());
+                status.unsupported_reason = Some(not_handled().into());
                 status
             }
         }
@@ -144,11 +143,16 @@ impl Engines {
             _ => {
                 let (spec, manager) = self.managed(id)?;
                 let was_running = self.is_up(id).await;
-                progress(Progress::step(format!("Arrêt {}…", of(name(id)))));
+                progress(Progress::step(stopping(id)));
                 self.halt(id).await;
                 let result = manager.apply(spec, Verb::Upgrade, name(id), progress, cancel).await;
                 if was_running && !self.is_up(id).await {
-                    progress(Progress::step(format!("Redémarrage {}…", of(name(id)))));
+                    let (runtime, of_runtime) = (name(id), of(name(id)));
+                    progress(Progress::step(tr!(
+                        "Restarting {runtime}…",
+                        "Redémarrage {of_runtime}…",
+                        "Reiniciando {runtime}…",
+                    )));
                     let _ = self.start(id).await;
                 } else if !was_running {
                     // Some installers (Ollama's) launch the app when they finish:
@@ -169,9 +173,14 @@ impl Engines {
             RuntimeId::Ollama => self.start_ollama().await,
             RuntimeId::LmStudio => self.start_lmstudio().await,
             RuntimeId::Vllm => Err(Error::Unsupported(
-                "Le lancement de vLLM depuis l'app arrive bientôt : il faudra choisir un modèle.".into(),
+                pick(
+                    "Starting vLLM from the app is coming soon: you will need to pick a model.",
+                    "Le lancement de vLLM depuis l'app arrive bientôt : il faudra choisir un modèle.",
+                    "Pronto podrás iniciar vLLM desde la app: tendrás que elegir un modelo.",
+                )
+                .into(),
             )),
-            RuntimeId::LlamaCpp => Err(Error::Unsupported(NOT_HANDLED.into())),
+            RuntimeId::LlamaCpp => Err(Error::Unsupported(not_handled().into())),
         }
     }
 
@@ -181,16 +190,22 @@ impl Engines {
             RuntimeId::Ollama => {
                 let url = ollama::default_url();
                 if !ollama::is_local(&url) {
-                    return Err(remote_ollama(&url, "arrêtez-le"));
+                    return Err(remote_ollama(&url, pick("stop it there", "arrêtez-le là-bas", "detenlo allí")));
                 }
                 kill_ollama().await;
                 if self.wait_down(id, Duration::from_secs(10)).await {
                     Ok(())
                 } else {
                     Err(Error::Other(
-                        "Ollama répond toujours : il tourne peut-être comme service système ou avec les droits \
-                         administrateur (sous Linux : sudo systemctl stop ollama)."
-                            .into(),
+                        pick(
+                            "Ollama still answers: it may run as a system service or with administrator rights \
+                             (on Linux: sudo systemctl stop ollama).",
+                            "Ollama répond toujours : il tourne peut-être comme service système ou avec les droits \
+                             administrateur (sous Linux : sudo systemctl stop ollama).",
+                            "Ollama sigue respondiendo: puede que se ejecute como servicio del sistema o con permisos \
+                             de administrador (en Linux: sudo systemctl stop ollama).",
+                        )
+                        .into(),
                     ))
                 }
             }
@@ -208,11 +223,25 @@ impl Engines {
                 if self.wait_down(id, Duration::from_secs(10)).await {
                     Ok(())
                 } else {
-                    Err(Error::Other("LM Studio répond toujours sur le port 1234.".into()))
+                    Err(Error::Other(
+                        pick(
+                            "LM Studio still answers on port 1234.",
+                            "LM Studio répond toujours sur le port 1234.",
+                            "LM Studio sigue respondiendo en el puerto 1234.",
+                        )
+                        .into(),
+                    ))
                 }
             }
-            RuntimeId::Vllm => Err(Error::Unsupported("Arrêtez vLLM là où vous l'avez lancé.".into())),
-            RuntimeId::LlamaCpp => Err(Error::Unsupported(NOT_HANDLED.into())),
+            RuntimeId::Vllm => Err(Error::Unsupported(
+                pick(
+                    "Stop vLLM where you started it.",
+                    "Arrêtez vLLM là où vous l'avez lancé.",
+                    "Detén vLLM donde lo iniciaste.",
+                )
+                .into(),
+            )),
+            RuntimeId::LlamaCpp => Err(Error::Unsupported(not_handled().into())),
         }
     }
 
@@ -251,7 +280,7 @@ impl Engines {
         status.can_install = !matches!(lookup, Lookup::NoManager);
         status.install_hint = (!status.can_install).then(|| install_hint(id));
         status.can_start = exe.is_some() && local;
-        let place = if local { ollama::port(&url).map(|port| format!("port {port}")) } else { Some(url.clone()) };
+        let place = if local { ollama::port(&url).map(port_label) } else { Some(url.clone()) };
         status.detail = detail(self.source(&lookup), if running || !local { place } else { None });
         status
     }
@@ -270,9 +299,16 @@ impl Engines {
         status.install_hint = (!status.can_install).then(|| install_hint(id));
         status.can_start = lms.is_some();
         status.detail = if status.installed && lms.is_none() {
-            Some("Ouvrez LM Studio une fois pour activer la commande « lms ».".into())
+            Some(
+                pick(
+                    "Open LM Studio once to enable the “lms” command.",
+                    "Ouvrez LM Studio une fois pour activer la commande « lms ».",
+                    "Abre LM Studio una vez para activar el comando “lms”.",
+                )
+                .into(),
+            )
         } else {
-            detail(self.source(&lookup), running.then(|| "port 1234".to_owned()))
+            detail(self.source(&lookup), running.then(|| port_label(1234)))
         };
         status
     }
@@ -285,7 +321,14 @@ impl Engines {
             status.unsupported_reason = Some(reason);
             status.running = self.is_up(id).await;
             if status.running {
-                status.detail = Some("Un serveur vLLM répond sur le port 8000 (WSL2 ?).".into());
+                status.detail = Some(
+                    pick(
+                        "A vLLM server answers on port 8000 (WSL2?).",
+                        "Un serveur vLLM répond sur le port 8000 (WSL2 ?).",
+                        "Un servidor vLLM responde en el puerto 8000 (¿WSL2?).",
+                    )
+                    .into(),
+                );
             }
             return status;
         }
@@ -301,7 +344,14 @@ impl Engines {
         status.running = running;
         status.can_install = installed || vllm::system_python().is_some();
         status.install_hint = (!status.can_install).then(|| install_hint(id));
-        status.detail = Some("Lancement depuis l'app : bientôt (il faudra choisir un modèle).".into());
+        status.detail = Some(
+            pick(
+                "Starting it from the app: coming soon (you will need to pick a model).",
+                "Lancement depuis l'app : bientôt (il faudra choisir un modèle).",
+                "Iniciarlo desde la app: pronto (tendrás que elegir un modelo).",
+            )
+            .into(),
+        );
         status
     }
 
@@ -312,7 +362,7 @@ impl Engines {
     }
 
     fn managed(&self, id: RuntimeId) -> Result<(Spec, Manager)> {
-        let spec = package::spec(id).ok_or_else(|| Error::Unsupported(NOT_HANDLED.into()))?;
+        let spec = package::spec(id).ok_or_else(|| Error::Unsupported(not_handled().into()))?;
         let manager = self.manager().cloned().ok_or_else(|| Error::Unsupported(install_hint(id)))?;
         Ok((spec, manager))
     }
@@ -348,8 +398,8 @@ impl Engines {
 
     /// "via winget" when the package manager knows the install.
     fn source(&self, lookup: &Lookup) -> Option<String> {
-        let manager = self.manager()?;
-        lookup.entry().map(|_| format!("via {}", manager.label()))
+        let manager = self.manager()?.label();
+        lookup.entry().map(|_| tr!("via {manager}", "via {manager}", "vía {manager}"))
     }
 
     async fn pypi_latest(&self) -> Option<String> {
@@ -368,10 +418,10 @@ impl Engines {
     async fn uninstall_inner(&self, id: RuntimeId, progress: ProgressFn<'_>, cancel: &Cancel) -> Result<()> {
         let spec = match id {
             RuntimeId::Vllm => return vllm::uninstall(&self.inner.data_dir, progress).await,
-            RuntimeId::LlamaCpp => return Err(Error::Unsupported(NOT_HANDLED.into())),
+            RuntimeId::LlamaCpp => return Err(Error::Unsupported(not_handled().into())),
             _ => package::spec(id).expect("Ollama and LM Studio have a package spec"),
         };
-        progress(Progress::step(format!("Arrêt {}…", of(name(id)))));
+        progress(Progress::step(stopping(id)));
         self.halt(id).await;
         match self.manager().cloned() {
             Some(Manager::Brew(_)) if self.package(id).await.entry().is_none() => {
@@ -390,12 +440,16 @@ impl Engines {
         let client = &self.inner.client;
         let url = ollama::default_url();
         if !ollama::is_local(&url) {
-            return Err(remote_ollama(&url, "démarrez-le"));
+            return Err(remote_ollama(&url, pick("start it there", "démarrez-le là-bas", "inícialo allí")));
         }
         if self.is_up(RuntimeId::Ollama).await {
             return Ok(());
         }
-        let exe = ollama::exe_path().ok_or_else(|| Error::Unsupported("Ollama n'est pas installé.".into()))?;
+        let exe = ollama::exe_path().ok_or_else(|| {
+            Error::Unsupported(
+                pick("Ollama is not installed.", "Ollama n'est pas installé.", "Ollama no está instalado.").into(),
+            )
+        })?;
         let log = self.inner.data_dir.join("logs").join("ollama.log");
         let failed = |message: String| Error::Command { program: "ollama serve".into(), message };
         let mut child = ollama::spawn_serve(&exe, &log).map_err(|e| failed(e.to_string()))?;
@@ -405,10 +459,22 @@ impl Engines {
                 return Ok(());
             }
             if let Ok(Some(exit)) = child.try_wait() {
-                return Err(failed(format!("arrêté aussitôt ({exit}) : {}", ollama::log_tail(&log, 3))));
+                let tail = ollama::log_tail(&log, 3);
+                return Err(failed(tr!(
+                    "stopped right away ({exit}): {tail}",
+                    "arrêté aussitôt ({exit}) : {tail}",
+                    "se detuvo enseguida ({exit}): {tail}",
+                )));
             }
             if Instant::now() >= deadline {
-                return Err(failed("Ollama ne répond pas après 20 s".into()));
+                return Err(failed(
+                    pick(
+                        "Ollama did not answer within 20 s",
+                        "Ollama ne répond pas après 20 s",
+                        "Ollama no respondió en 20 s",
+                    )
+                    .into(),
+                ));
             }
             tokio::time::sleep(POLL).await;
         }
@@ -433,7 +499,14 @@ impl Engines {
             }
             tokio::time::sleep(POLL).await;
         }
-        Err(Error::Other("LM Studio ne répond pas sur le port 1234.".into()))
+        Err(Error::Other(
+            pick(
+                "LM Studio does not answer on port 1234.",
+                "LM Studio ne répond pas sur le port 1234.",
+                "LM Studio no responde en el puerto 1234.",
+            )
+            .into(),
+        ))
     }
 
     /// Best-effort stop before an uninstall or update, which fail on files in use.
@@ -558,10 +631,24 @@ async fn kill_ollama() -> usize {
     blocking(|| process::kill(&ollama::to_stop(&process::find(ollama::is_program)))).await.unwrap_or(0)
 }
 
+/// `action` says what to do on the other machine: "stop it there".
 fn remote_ollama(url: &str, action: &str) -> Error {
-    Error::Unsupported(format!(
-        "Ollama est configuré sur une autre machine ({url}, variable OLLAMA_HOST) : {action} là-bas."
+    Error::Unsupported(tr!(
+        "Ollama is set up on another machine ({url}, OLLAMA_HOST variable): {action}.",
+        "Ollama est configuré sur une autre machine ({url}, variable OLLAMA_HOST) : {action}.",
+        "Ollama está configurado en otro equipo ({url}, variable OLLAMA_HOST): {action}.",
     ))
+}
+
+/// "Stopping Ollama…", before an update or an uninstall.
+fn stopping(id: RuntimeId) -> String {
+    let (runtime, of_runtime) = (name(id), of(name(id)));
+    tr!("Stopping {runtime}…", "Arrêt {of_runtime}…", "Deteniendo {runtime}…")
+}
+
+/// "port 11434", in the status line.
+fn port_label(port: u16) -> String {
+    tr!("port {port}", "port {port}", "puerto {port}")
 }
 
 async fn cli_version(exe: &Path) -> Option<String> {
@@ -573,7 +660,7 @@ async fn cli_version(exe: &Path) -> Option<String> {
 
 /// Inno Setup's uninstaller of the official Ollama installer.
 async fn run_uninstaller(uninstaller: &Path, progress: ProgressFn<'_>, cancel: &Cancel) -> Result<()> {
-    progress(Progress::step("Désinstallation d'Ollama…"));
+    progress(Progress::step(pick("Uninstalling Ollama…", "Désinstallation d'Ollama…", "Desinstalando Ollama…")));
     let mut cmd = command::command(uninstaller);
     cmd.args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]);
     let output = command::run(cmd, "unins000.exe", Some(cancel), Some(Duration::from_secs(600)), &mut |_| {}).await?;
@@ -590,7 +677,22 @@ fn detail(source: Option<String>, place: Option<String>) -> Option<String> {
 }
 
 fn lms_missing() -> Error {
-    Error::Unsupported("La commande « lms » est introuvable : ouvrez LM Studio une fois pour l'activer.".into())
+    Error::Unsupported(
+        pick(
+            "The “lms” command cannot be found: open LM Studio once to enable it.",
+            "La commande « lms » est introuvable : ouvrez LM Studio une fois pour l'activer.",
+            "No se encuentra el comando “lms”: abre LM Studio una vez para activarlo.",
+        )
+        .into(),
+    )
+}
+
+fn not_handled() -> &'static str {
+    pick(
+        "llama.cpp is the built-in runtime: it is managed separately.",
+        "llama.cpp est le moteur intégré : il est géré à part.",
+        "llama.cpp es el motor integrado: se gestiona por separado.",
+    )
 }
 
 fn name(id: RuntimeId) -> &'static str {
@@ -605,17 +707,32 @@ fn name(id: RuntimeId) -> &'static str {
 /// A status with the fixed facts filled in and everything else off.
 fn base(id: RuntimeId) -> RuntimeStatus {
     let (summary, website) = match id {
-        RuntimeId::LlamaCpp => ("Moteur intégré à LampixIA.", "https://github.com/ggml-org/llama.cpp"),
+        RuntimeId::LlamaCpp => (
+            pick("Runtime built into LampixIA.", "Moteur intégré à LampixIA.", "Motor integrado en LampixIA."),
+            "https://github.com/ggml-org/llama.cpp",
+        ),
         RuntimeId::Ollama => (
-            "Serveur de modèles simple et populaire, avec sa propre bibliothèque de modèles.",
+            pick(
+                "A simple, popular model server with its own model library.",
+                "Serveur de modèles simple et populaire, avec sa propre bibliothèque de modèles.",
+                "Servidor de modelos sencillo y popular, con su propia biblioteca de modelos.",
+            ),
             "https://ollama.com",
         ),
         RuntimeId::LmStudio => (
-            "Application de bureau pour découvrir et faire tourner des modèles, avec un serveur compatible OpenAI.",
+            pick(
+                "A desktop app to discover and run models, with an OpenAI-compatible server.",
+                "Application de bureau pour découvrir et faire tourner des modèles, avec un serveur compatible OpenAI.",
+                "Aplicación de escritorio para descubrir y ejecutar modelos, con un servidor compatible con OpenAI.",
+            ),
             "https://lmstudio.ai",
         ),
         RuntimeId::Vllm => (
-            "Serveur haute performance pour GPU NVIDIA récents, pensé pour Linux et les gros volumes.",
+            pick(
+                "A high-performance server for recent NVIDIA GPUs, built for Linux and heavy workloads.",
+                "Serveur haute performance pour GPU NVIDIA récents, pensé pour Linux et les gros volumes.",
+                "Servidor de alto rendimiento para GPU NVIDIA recientes, pensado para Linux y grandes volúmenes.",
+            ),
             "https://docs.vllm.ai",
         ),
     };
@@ -641,51 +758,92 @@ fn base(id: RuntimeId) -> RuntimeStatus {
 fn install_hint(id: RuntimeId) -> String {
     let os = std::env::consts::OS;
     let hint = match (id, os) {
-        (RuntimeId::Ollama, "windows") => {
+        (RuntimeId::Ollama, "windows") => pick(
+            "winget cannot be found: install “App Installer” from the Microsoft Store, \
+             or download Ollama from https://ollama.com/download.",
             "winget est introuvable : installez « App Installer » depuis le Microsoft Store, \
-             ou téléchargez Ollama sur https://ollama.com/download."
-        }
-        (RuntimeId::Ollama, "macos") => {
+             ou téléchargez Ollama sur https://ollama.com/download.",
+            "No se encuentra winget: instala “App Installer” desde Microsoft Store \
+             o descarga Ollama en https://ollama.com/download.",
+        ),
+        (RuntimeId::Ollama, "macos") => pick(
+            "Install Homebrew (https://brew.sh) to install Ollama from here, \
+             or download it from https://ollama.com/download.",
             "Installez Homebrew (https://brew.sh) pour installer Ollama d'ici, \
-             ou téléchargez-le sur https://ollama.com/download."
-        }
-        (RuntimeId::Ollama, _) => "Dans un terminal : curl -fsSL https://ollama.com/install.sh | sh",
-        (RuntimeId::LmStudio, "windows") => {
+             ou téléchargez-le sur https://ollama.com/download.",
+            "Instala Homebrew (https://brew.sh) para instalar Ollama desde aquí, \
+             o descárgalo en https://ollama.com/download.",
+        ),
+        (RuntimeId::Ollama, _) => pick(
+            "In a terminal: curl -fsSL https://ollama.com/install.sh | sh",
+            "Dans un terminal : curl -fsSL https://ollama.com/install.sh | sh",
+            "En una terminal: curl -fsSL https://ollama.com/install.sh | sh",
+        ),
+        (RuntimeId::LmStudio, "windows") => pick(
+            "winget cannot be found: install “App Installer” from the Microsoft Store, \
+             or download LM Studio from https://lmstudio.ai/download.",
             "winget est introuvable : installez « App Installer » depuis le Microsoft Store, \
-             ou téléchargez LM Studio sur https://lmstudio.ai/download."
-        }
-        (RuntimeId::LmStudio, "macos") => {
+             ou téléchargez LM Studio sur https://lmstudio.ai/download.",
+            "No se encuentra winget: instala “App Installer” desde Microsoft Store \
+             o descarga LM Studio en https://lmstudio.ai/download.",
+        ),
+        (RuntimeId::LmStudio, "macos") => pick(
+            "Install Homebrew (https://brew.sh) to install LM Studio from here, \
+             or download it from https://lmstudio.ai/download.",
             "Installez Homebrew (https://brew.sh) pour installer LM Studio d'ici, \
-             ou téléchargez-le sur https://lmstudio.ai/download."
-        }
-        (RuntimeId::LmStudio, _) => {
-            "Téléchargez LM Studio (AppImage) sur https://lmstudio.ai/download, puis lancez-le une fois."
-        }
+             ou téléchargez-le sur https://lmstudio.ai/download.",
+            "Instala Homebrew (https://brew.sh) para instalar LM Studio desde aquí, \
+             o descárgalo en https://lmstudio.ai/download.",
+        ),
+        (RuntimeId::LmStudio, _) => pick(
+            "Download LM Studio (AppImage) from https://lmstudio.ai/download, then open it once.",
+            "Téléchargez LM Studio (AppImage) sur https://lmstudio.ai/download, puis lancez-le une fois.",
+            "Descarga LM Studio (AppImage) en https://lmstudio.ai/download y ábrelo una vez.",
+        ),
         (RuntimeId::Vllm, _) => return vllm::python_hint(),
-        (RuntimeId::LlamaCpp, _) => NOT_HANDLED,
+        (RuntimeId::LlamaCpp, _) => not_handled(),
     };
     hint.to_owned()
 }
 
 fn manual_uninstall_hint(id: RuntimeId) -> String {
     let os = std::env::consts::OS;
+    // Windows and macOS menus and folders under the names their own language gives them.
     let hint = match (id, os) {
-        (RuntimeId::Ollama, "windows") => "winget est introuvable : désinstallez Ollama depuis Paramètres > Applications.",
-        (RuntimeId::Ollama, "macos") => {
-            "Ollama n'a pas été installé avec Homebrew : quittez-le, puis supprimez l'application du dossier Applications."
-        }
-        (RuntimeId::Ollama, _) => {
+        (RuntimeId::Ollama, "windows") => pick(
+            "winget cannot be found: uninstall Ollama from Settings > Apps.",
+            "winget est introuvable : désinstallez Ollama depuis Paramètres > Applications.",
+            "No se encuentra winget: desinstala Ollama desde Configuración > Aplicaciones.",
+        ),
+        (RuntimeId::Ollama, "macos") => pick(
+            "Ollama was not installed with Homebrew: quit it, then delete the app from the Applications folder.",
+            "Ollama n'a pas été installé avec Homebrew : quittez-le, puis supprimez l'application du dossier Applications.",
+            "Ollama no se instaló con Homebrew: ciérralo y luego elimina la app de la carpeta Aplicaciones.",
+        ),
+        (RuntimeId::Ollama, _) => pick(
+            "Ollama was installed system-wide: uninstall it from a terminal \
+             (see https://github.com/ollama/ollama/blob/main/docs/linux.md).",
             "Ollama a été installé pour tout le système : désinstallez-le dans un terminal \
-             (voir https://github.com/ollama/ollama/blob/main/docs/linux.md)."
-        }
-        (RuntimeId::LmStudio, "windows") => {
-            "winget est introuvable : désinstallez LM Studio depuis Paramètres > Applications."
-        }
-        (RuntimeId::LmStudio, "macos") => {
-            "LM Studio n'a pas été installé avec Homebrew : supprimez l'application du dossier Applications."
-        }
-        (RuntimeId::LmStudio, _) => "Supprimez l'AppImage de LM Studio et le dossier ~/.lmstudio.",
-        (RuntimeId::Vllm | RuntimeId::LlamaCpp, _) => NOT_HANDLED,
+             (voir https://github.com/ollama/ollama/blob/main/docs/linux.md).",
+            "Ollama se instaló para todo el sistema: desinstálalo desde una terminal \
+             (consulta https://github.com/ollama/ollama/blob/main/docs/linux.md).",
+        ),
+        (RuntimeId::LmStudio, "windows") => pick(
+            "winget cannot be found: uninstall LM Studio from Settings > Apps.",
+            "winget est introuvable : désinstallez LM Studio depuis Paramètres > Applications.",
+            "No se encuentra winget: desinstala LM Studio desde Configuración > Aplicaciones.",
+        ),
+        (RuntimeId::LmStudio, "macos") => pick(
+            "LM Studio was not installed with Homebrew: delete the app from the Applications folder.",
+            "LM Studio n'a pas été installé avec Homebrew : supprimez l'application du dossier Applications.",
+            "LM Studio no se instaló con Homebrew: elimina la app de la carpeta Aplicaciones.",
+        ),
+        (RuntimeId::LmStudio, _) => pick(
+            "Delete the LM Studio AppImage and the ~/.lmstudio folder.",
+            "Supprimez l'AppImage de LM Studio et le dossier ~/.lmstudio.",
+            "Elimina la AppImage de LM Studio y la carpeta ~/.lmstudio.",
+        ),
+        (RuntimeId::Vllm | RuntimeId::LlamaCpp, _) => not_handled(),
     };
     hint.to_owned()
 }
@@ -700,7 +858,11 @@ async fn finish_removal(id: RuntimeId, progress: ProgressFn<'_>) {
         _ => false,
     };
     if installed() {
-        progress(Progress::step("Finalisation de la désinstallation…".to_owned()));
+        progress(Progress::step(pick(
+            "Finishing the uninstall…",
+            "Finalisation de la désinstallation…",
+            "Terminando la desinstalación…",
+        )));
         let deadline = Instant::now() + Duration::from_secs(90);
         while installed() && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(500)).await;
@@ -722,6 +884,8 @@ async fn finish_removal(id: RuntimeId, progress: ProgressFn<'_>) {
 
 #[cfg(test)]
 mod tests {
+    use lampix_i18n::{Lang, with_lang};
+
     use super::*;
 
     fn assert_send<T: Send>(_: &T) {}
@@ -823,7 +987,24 @@ mod tests {
 
     #[test]
     fn details_join_their_parts() {
-        assert_eq!(detail(Some("via winget".into()), Some("port 11434".into())).as_deref(), Some("via winget · port 11434"));
+        assert_eq!(detail(Some("via winget".into()), Some(port_label(11434))).as_deref(), Some("via winget · port 11434"));
         assert_eq!(detail(None, None), None);
+    }
+
+    #[test]
+    fn messages_follow_the_language() {
+        let stop = || remote_ollama("http://gpu-box.lan:11434", pick("stop it there", "arrêtez-le là-bas", "detenlo allí"));
+        assert_eq!(
+            stop().to_string(),
+            "Ollama is set up on another machine (http://gpu-box.lan:11434, OLLAMA_HOST variable): stop it there."
+        );
+        assert_eq!(
+            with_lang(Lang::Fr, || stop().to_string()),
+            "Ollama est configuré sur une autre machine (http://gpu-box.lan:11434, variable OLLAMA_HOST) : arrêtez-le là-bas."
+        );
+        assert_eq!(stopping(RuntimeId::Ollama), "Stopping Ollama…");
+        assert_eq!(with_lang(Lang::Fr, || stopping(RuntimeId::Ollama)), "Arrêt d'Ollama…");
+        assert_eq!(with_lang(Lang::Es, || port_label(1234)), "puerto 1234");
+        assert_eq!(with_lang(Lang::Es, || base(RuntimeId::LlamaCpp).summary), "Motor integrado en LampixIA.");
     }
 }

@@ -41,7 +41,7 @@ mod tests {
         assert!(!newer("0.33.2", "0.33.2"));
         assert!(!newer("0.33", "0.33.0"));
         assert!(!newer("0.3.9", "0.4.31"));
-        assert!(!newer("inconnu", "0.1"));
+        assert!(!newer("unknown", "0.1"));
     }
 
     #[test]

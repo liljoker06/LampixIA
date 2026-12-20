@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { backendLanguage, useI18n } from "../i18n";
 import { api } from "./api";
 import { errorText } from "./format";
 import type { Device, HardwareInfo, HubHit, HubModel, SortBy } from "./types";
@@ -171,3 +172,16 @@ export const useHub = create<HubState>((set, get) => ({
     }
   },
 }));
+
+// Errors are written by the backend in the language active when they were fetched:
+// ask again in the new language, so the screen does not mix two. Results carry no
+// such text.
+useI18n.subscribe((state, previous) => {
+  if (state.lang === previous.lang) return;
+  void backendLanguage().then(() => {
+    const hub = useHub.getState();
+    if (hub.searchError) void hub.search();
+    if (hub.detailError) void hub.loadDetail();
+    if (hub.hardwareError) void hub.loadHardware();
+  });
+});

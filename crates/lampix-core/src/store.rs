@@ -4,24 +4,60 @@
 //! so a crash never leaves a half-written state behind.
 
 use std::{
-    fs, io,
+    fmt, fs, io,
     path::{Path, PathBuf},
 };
 
+use lampix_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::{ModelRef, Project, Thread, ThreadStatus, now_ms};
 
+/// What a lookup in the store did not find.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    Project,
+    Thread,
+}
+
+/// Errors from the store. Messages are shown to the user, in the language of
+/// the moment they are displayed.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("accès impossible à {path} : {source}")]
     Io { path: PathBuf, source: io::Error },
-    #[error("sérialisation impossible : {0}")]
     Json(#[from] serde_json::Error),
-    #[error("{0} introuvable")]
-    NotFound(&'static str),
-    #[error("{0}")]
-    Invalid(String),
+    NotFound(Missing),
+    /// The path given as a project is not a folder.
+    NotAFolder(PathBuf),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            Self::Io { path, source } => {
+                let path = path.display();
+                tr!(
+                    "cannot access {path}: {source}",
+                    "accès impossible à {path} : {source}",
+                    "no se puede acceder a {path}: {source}",
+                )
+            }
+            Self::Json(error) => tr!(
+                "cannot serialize the data: {error}",
+                "sérialisation impossible : {error}",
+                "no se pueden serializar los datos: {error}",
+            ),
+            Self::NotFound(Missing::Project) => {
+                tr!("project not found", "projet introuvable", "proyecto no encontrado")
+            }
+            Self::NotFound(Missing::Thread) => tr!("thread not found", "fil introuvable", "hilo no encontrado"),
+            Self::NotAFolder(path) => {
+                let path = path.display();
+                tr!("{path} is not a folder", "{path} n'est pas un dossier", "{path} no es una carpeta")
+            }
+        };
+        f.write_str(&text)
+    }
 }
 
 type Result<T, E = StoreError> = std::result::Result<T, E>;
@@ -52,9 +88,9 @@ impl Store {
     /// is set aside (renamed) rather than overwritten.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self> {
         let path = path.into();
-        let data = match fs::read(&path) {
+        let mut data = match fs::read(&path) {
             Ok(bytes) => {
-                if let Ok(data) = serde_json::from_slice(&bytes) {
+                if let Ok(data) = serde_json::from_slice::<Data>(&bytes) {
                     data
                 } else {
                     let backup = path.with_extension(format!("corrupt-{}.json", now_ms()));
@@ -65,6 +101,9 @@ impl Store {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Data::default(),
             Err(e) => return Err(io_error(&path)(e)),
         };
+        for thread in &mut data.threads {
+            thread.upgrade_title();
+        }
         Ok(Self { path, data })
     }
 
@@ -86,7 +125,7 @@ impl Store {
     /// Adds a folder as a project; adding the same folder twice returns the first one.
     pub fn add_project(&mut self, path: PathBuf) -> Result<Project> {
         if !path.is_dir() {
-            return Err(StoreError::Invalid(format!("{} n'est pas un dossier", path.display())));
+            return Err(StoreError::NotAFolder(path));
         }
         if let Some(existing) = self.data.projects.iter().find(|p| same_path(&p.path, &path)) {
             return Ok(existing.clone());
@@ -102,7 +141,7 @@ impl Store {
         let before = self.data.projects.len();
         self.data.projects.retain(|p| p.id != id);
         if self.data.projects.len() == before {
-            return Err(StoreError::NotFound("projet"));
+            return Err(StoreError::NotFound(Missing::Project));
         }
         for thread in &mut self.data.threads {
             if thread.project_id.as_deref() == Some(id) {
@@ -124,7 +163,7 @@ impl Store {
         model: Option<ModelRef>,
     ) -> Result<Thread> {
         if let Some(id) = &project_id {
-            self.project(id).ok_or(StoreError::NotFound("projet"))?;
+            self.project(id).ok_or(StoreError::NotFound(Missing::Project))?;
         }
         let thread = Thread::new(project_id, model);
         self.data.threads.push(thread.clone());
@@ -133,19 +172,19 @@ impl Store {
     }
 
     pub fn thread(&self, id: &str) -> Result<&Thread> {
-        self.data.threads.iter().find(|t| t.id == id).ok_or(StoreError::NotFound("fil"))
+        self.data.threads.iter().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
     /// Changes stay in memory until the next `save`.
     pub fn thread_mut(&mut self, id: &str) -> Result<&mut Thread> {
-        self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound("fil"))
+        self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
     pub fn delete_thread(&mut self, id: &str) -> Result<()> {
         let before = self.data.threads.len();
         self.data.threads.retain(|t| t.id != id);
         if self.data.threads.len() == before {
-            return Err(StoreError::NotFound("fil"));
+            return Err(StoreError::NotFound(Missing::Thread));
         }
         self.save()
     }
@@ -155,7 +194,8 @@ impl Store {
     }
 
     /// Threads still "working" were cut off when the app last closed: mark them
-    /// stopped, and their unfinished answers as interrupted.
+    /// stopped, and their unfinished answers as interrupted. The note is saved
+    /// with the message, in the current language.
     pub fn recover_interrupted(&mut self) -> Result<usize> {
         let mut recovered = 0;
         for thread in &mut self.data.threads {
@@ -164,8 +204,11 @@ impl Store {
             }
             thread.status = ThreadStatus::Stopped;
             for message in thread.messages.iter_mut().filter(|m| m.is_pending()) {
-                message.error =
-                    Some("Interrompu : l'application a été fermée pendant la réponse.".to_owned());
+                message.error = Some(tr!(
+                    "Interrupted: the app was closed during the answer.",
+                    "Interrompu : l'application a été fermée pendant la réponse.",
+                    "Interrumpido: la aplicación se cerró durante la respuesta.",
+                ));
             }
             recovered += 1;
         }
@@ -217,14 +260,42 @@ mod tests {
         let mut store = Store::open(&file).unwrap();
         let project = store.add_project(dir.0.clone()).unwrap();
         let thread = store.create_thread(Some(project.id.clone()), Some(model())).unwrap();
-        store.thread_mut(&thread.id).unwrap().messages.push(Message::user("Bonjour"));
+        store.thread_mut(&thread.id).unwrap().messages.push(Message::user("Hello"));
         store.set_last_model(model());
         store.save().unwrap();
 
         let reopened = Store::open(&file).unwrap();
         assert_eq!(reopened.data().projects, vec![project]);
-        assert_eq!(reopened.thread(&thread.id).unwrap().messages[0].content, "Bonjour");
+        assert_eq!(reopened.thread(&thread.id).unwrap().messages[0].content, "Hello");
         assert_eq!(reopened.data().last_model, Some(model()));
+    }
+
+    /// Older versions saved "Nouveau fil" as the title of an unnamed thread.
+    #[test]
+    fn threads_saved_with_the_old_placeholder_are_untitled() {
+        let dir = TempDir::new();
+        let file = dir.0.join("state.json");
+        let mut store = Store::open(&file).unwrap();
+        let unnamed = store.create_thread(None, None).unwrap();
+        let named = store.create_thread(None, None).unwrap();
+        store.thread_mut(&unnamed.id).unwrap().title = "Nouveau fil".to_owned();
+        store.thread_mut(&named.id).unwrap().title = "Release notes".to_owned();
+        store.save().unwrap();
+
+        let mut reopened = Store::open(&file).unwrap();
+        assert_eq!(reopened.thread(&unnamed.id).unwrap().title, crate::UNTITLED);
+        assert_eq!(reopened.thread(&named.id).unwrap().title, "Release notes");
+        let thread = reopened.thread_mut(&unnamed.id).unwrap();
+        thread.title_from("Why does the build fail?");
+        assert_eq!(thread.title, "Why does the build fail?");
+    }
+
+    #[test]
+    fn errors_follow_the_language() {
+        let error = StoreError::NotFound(Missing::Thread);
+        assert_eq!(error.to_string(), "thread not found");
+        assert_eq!(lampix_i18n::with_lang(lampix_i18n::Lang::Fr, || error.to_string()), "fil introuvable");
+        assert_eq!(lampix_i18n::with_lang(lampix_i18n::Lang::Es, || error.to_string()), "hilo no encontrado");
     }
 
     #[test]
@@ -241,10 +312,12 @@ mod tests {
     fn rejects_missing_folder_and_unknown_project() {
         let dir = TempDir::new();
         let mut store = Store::open(dir.0.join("state.json")).unwrap();
-        assert!(matches!(store.add_project(dir.0.join("nope")), Err(StoreError::Invalid(_))));
+        let error = store.add_project(dir.0.join("nope")).unwrap_err();
+        assert!(matches!(error, StoreError::NotAFolder(_)), "{error:?}");
+        assert!(error.to_string().ends_with("nope is not a folder"), "{error}");
         assert!(matches!(
             store.create_thread(Some("unknown".into()), None),
-            Err(StoreError::NotFound("projet"))
+            Err(StoreError::NotFound(Missing::Project))
         ));
     }
 
@@ -286,7 +359,7 @@ mod tests {
         assert_eq!(store.recover_interrupted().unwrap(), 1);
         let t = store.thread(&thread.id).unwrap();
         assert_eq!(t.status, ThreadStatus::Stopped);
-        assert!(t.messages[1].error.is_some());
+        assert_eq!(t.messages[1].error.as_deref(), Some("Interrupted: the app was closed during the answer."));
         assert!(t.messages[0].error.is_none());
     }
 }

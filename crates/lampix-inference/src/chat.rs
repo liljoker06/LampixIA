@@ -1,4 +1,5 @@
 use futures_util::StreamExt;
+use lampix_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 
 use crate::{Endpoint, Error, Result, sse::SseParser};
@@ -125,8 +126,10 @@ fn handle_payload(
     if payload == "[DONE]" {
         return Ok(Flow::Done);
     }
-    let chunk: StreamChunk = serde_json::from_str(payload)
-        .map_err(|e| Error::Invalid(format!("{e} dans « {} »", truncate(payload, 200))))?;
+    let chunk: StreamChunk = serde_json::from_str(payload).map_err(|e| {
+        let excerpt = truncate(payload, 200);
+        Error::Invalid(tr!("{e} in \"{excerpt}\"", "{e} dans « {excerpt} »", "{e} en «{excerpt}»"))
+    })?;
     if let Some(error) = chunk.error {
         return Err(Error::Server(error.into_message()));
     }
@@ -164,7 +167,7 @@ fn error_message(body: &str) -> String {
         return wrapper.error.into_message();
     }
     match body.trim() {
-        "" => "(réponse vide)".to_owned(),
+        "" => pick("(empty response)", "(réponse vide)", "(respuesta vacía)").to_owned(),
         text => truncate(text, 300),
     }
 }
@@ -201,8 +204,8 @@ mod tests {
             r#"{"choices":[{"delta":{"role":"assistant","content":""}}]}"#,
             r#"{"choices":[{"delta":{"reasoning_content":"hmm"}}]}"#,
             r#"{"choices":[{"delta":{"reasoning":"ok"}}]}"#,
-            r#"{"choices":[{"delta":{"content":"Bon"}}]}"#,
-            r#"{"choices":[{"delta":{"content":"jour"},"finish_reason":"stop"}]}"#,
+            r#"{"choices":[{"delta":{"content":"Hel"}}]}"#,
+            r#"{"choices":[{"delta":{"content":"lo"},"finish_reason":"stop"}]}"#,
             "[DONE]",
         ]);
         assert_eq!(
@@ -210,8 +213,8 @@ mod tests {
             vec![
                 ChatEvent::Reasoning("hmm".into()),
                 ChatEvent::Reasoning("ok".into()),
-                ChatEvent::Content("Bon".into()),
-                ChatEvent::Content("jour".into()),
+                ChatEvent::Content("Hel".into()),
+                ChatEvent::Content("lo".into()),
             ]
         );
         assert_eq!(finish.as_deref(), Some("stop"));
@@ -239,13 +242,14 @@ mod tests {
     #[test]
     fn rejects_invalid_json() {
         let (_, _, last) = run(&["not json"]);
-        assert!(matches!(last, Err(Error::Invalid(_))));
+        assert!(matches!(&last, Err(Error::Invalid(m)) if m.ends_with(r#" in "not json""#)), "{last:?}");
     }
 
     #[test]
     fn error_message_prefers_json_message() {
         assert_eq!(error_message(r#"{"error":{"message":"nope","type":"x"}}"#), "nope");
-        assert_eq!(error_message("  "), "(réponse vide)");
+        assert_eq!(error_message("  "), "(empty response)");
+        assert_eq!(lampix_i18n::with_lang(lampix_i18n::Lang::Es, || error_message("")), "(respuesta vacía)");
         assert_eq!(error_message("plain text"), "plain text");
         assert_eq!(error_message(&"a".repeat(400)).chars().count(), 301);
     }

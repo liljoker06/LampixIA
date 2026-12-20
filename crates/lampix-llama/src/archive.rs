@@ -10,22 +10,24 @@ use std::{
 
 use lampix_core::Cancel;
 
-use crate::{Error, Result, io_err};
+use lampix_i18n::tr;
+
+use crate::{Error, Result, creating, io_err, reading};
 
 pub(crate) fn extract(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
-    fs::create_dir_all(dest).map_err(io_err(format!("création de {}", dest.display())))?;
+    fs::create_dir_all(dest).map_err(io_err(creating(dest)))?;
     let name = archive.file_name().unwrap_or_default().to_string_lossy();
     if name.ends_with(".zip") {
         extract_zip(archive, dest, cancel)
     } else if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         extract_tar_gz(archive, dest, cancel)
     } else {
-        Err(Error::Archive(format!("format inconnu : {name}")))
+        Err(Error::Archive(tr!("unknown format: {name}", "format inconnu : {name}", "formato desconocido: {name}")))
     }
 }
 
 fn extract_zip(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
-    let file = File::open(archive).map_err(io_err("ouverture de l'archive"))?;
+    let file = File::open(archive).map_err(io_err(opening()))?;
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(|e| Error::Archive(e.to_string()))?;
     for index in 0..zip.len() {
         if cancel.is_cancelled() {
@@ -33,21 +35,26 @@ fn extract_zip(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
         }
         let mut entry = zip.by_index(index).map_err(|e| Error::Archive(e.to_string()))?;
         let Some(relative) = entry.enclosed_name() else {
-            return Err(Error::Archive(format!("chemin refusé dans l'archive : {:?}", entry.name())));
+            return Err(Error::Archive(refused_path(&format!("{:?}", entry.name()))));
         };
         if entry.is_symlink() {
-            return Err(Error::Archive(format!("lien symbolique refusé : {}", relative.display())));
+            let link = relative.display();
+            return Err(Error::Archive(tr!(
+                "symbolic link refused: {link}",
+                "lien symbolique refusé : {link}",
+                "enlace simbólico rechazado: {link}",
+            )));
         }
         let target = dest.join(&relative);
         if entry.is_dir() {
-            fs::create_dir_all(&target).map_err(io_err(format!("création de {}", target.display())))?;
+            fs::create_dir_all(&target).map_err(io_err(creating(&target)))?;
             continue;
         }
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(io_err(format!("création de {}", parent.display())))?;
+            fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
         }
-        let mut out = File::create(&target).map_err(io_err(format!("écriture de {}", target.display())))?;
-        io::copy(&mut entry, &mut out).map_err(io_err(format!("extraction de {}", relative.display())))?;
+        let mut out = File::create(&target).map_err(io_err(crate::writing(&target.display().to_string())))?;
+        io::copy(&mut entry, &mut out).map_err(io_err(extracting(&relative)))?;
         #[cfg(unix)]
         if let Some(mode) = entry.unix_mode() {
             use std::os::unix::fs::PermissionsExt;
@@ -58,7 +65,7 @@ fn extract_zip(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
 }
 
 fn extract_tar_gz(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
-    let file = File::open(archive).map_err(io_err("ouverture de l'archive"))?;
+    let file = File::open(archive).map_err(io_err(opening()))?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(BufReader::new(file)));
     tar.set_overwrite(true);
     let entries = tar.entries().map_err(|e| Error::Archive(e.to_string()))?;
@@ -69,15 +76,32 @@ fn extract_tar_gz(archive: &Path, dest: &Path, cancel: &Cancel) -> Result<()> {
         let mut entry = entry.map_err(|e| Error::Archive(e.to_string()))?;
         let path = entry.path().map_err(|e| Error::Archive(e.to_string()))?.into_owned();
         if !is_enclosed(&path) {
-            return Err(Error::Archive(format!("chemin refusé dans l'archive : {}", path.display())));
+            return Err(Error::Archive(refused_path(&path.display().to_string())));
         }
         // `unpack_in` also refuses to write through a symlink that leaves `dest`.
-        let inside = entry.unpack_in(dest).map_err(io_err(format!("extraction de {}", path.display())))?;
+        let inside = entry.unpack_in(dest).map_err(io_err(extracting(&path)))?;
         if !inside {
-            return Err(Error::Archive(format!("chemin refusé dans l'archive : {}", path.display())));
+            return Err(Error::Archive(refused_path(&path.display().to_string())));
         }
     }
     Ok(())
+}
+
+fn opening() -> String {
+    tr!("opening the archive", "ouverture de l'archive", "al abrir el archivo comprimido")
+}
+
+fn extracting(path: &Path) -> String {
+    let path = path.display();
+    tr!("extracting {path}", "extraction de {path}", "al extraer {path}")
+}
+
+fn refused_path(path: &str) -> String {
+    tr!(
+        "path refused in the archive: {path}",
+        "chemin refusé dans l'archive : {path}",
+        "ruta rechazada en el archivo comprimido: {path}",
+    )
 }
 
 fn is_enclosed(path: &Path) -> bool {
@@ -88,9 +112,9 @@ fn is_enclosed(path: &Path) -> bool {
 /// (`llama-b13549/…` in the Linux and macOS archives), else `dir` itself.
 pub(crate) fn content_root(dir: &Path) -> Result<PathBuf> {
     let entries: Vec<_> = fs::read_dir(dir)
-        .map_err(io_err(format!("lecture de {}", dir.display())))?
+        .map_err(io_err(reading(dir)))?
         .collect::<io::Result<_>>()
-        .map_err(io_err(format!("lecture de {}", dir.display())))?;
+        .map_err(io_err(reading(dir)))?;
     match entries.as_slice() {
         [only] if only.file_type().is_ok_and(|t| t.is_dir()) => Ok(only.path()),
         _ => Ok(dir.to_path_buf()),
@@ -99,9 +123,9 @@ pub(crate) fn content_root(dir: &Path) -> Result<PathBuf> {
 
 /// Moves everything in `from` into `into` (same volume), replacing files.
 pub(crate) fn merge_into(from: &Path, into: &Path) -> Result<()> {
-    fs::create_dir_all(into).map_err(io_err(format!("création de {}", into.display())))?;
-    for entry in fs::read_dir(from).map_err(io_err(format!("lecture de {}", from.display())))? {
-        let entry = entry.map_err(io_err(format!("lecture de {}", from.display())))?;
+    fs::create_dir_all(into).map_err(io_err(creating(into)))?;
+    for entry in fs::read_dir(from).map_err(io_err(reading(from)))? {
+        let entry = entry.map_err(io_err(reading(from)))?;
         let target = into.join(entry.file_name());
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if is_dir && target.is_dir() {
@@ -109,9 +133,19 @@ pub(crate) fn merge_into(from: &Path, into: &Path) -> Result<()> {
             continue;
         }
         if target.is_dir() {
-            fs::remove_dir_all(&target).map_err(io_err(format!("remplacement de {}", target.display())))?;
+            let path = target.display();
+            fs::remove_dir_all(&target).map_err(io_err(tr!(
+                "replacing {path}",
+                "remplacement de {path}",
+                "al reemplazar {path}",
+            )))?;
         }
-        fs::rename(entry.path(), &target).map_err(io_err(format!("déplacement vers {}", target.display())))?;
+        let path = target.display();
+        fs::rename(entry.path(), &target).map_err(io_err(tr!(
+            "moving to {path}",
+            "déplacement vers {path}",
+            "al mover a {path}",
+        )))?;
     }
     Ok(())
 }

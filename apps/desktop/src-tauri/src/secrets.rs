@@ -5,6 +5,7 @@
 //! call them from a blocking thread.
 
 use keyring::Entry;
+use lampix_i18n::tr;
 
 const SERVICE: &str = "io.github.lampixia";
 const HUGGING_FACE: &str = "huggingface";
@@ -33,7 +34,11 @@ pub fn clear_hf_token() -> keyring::Result<()> {
     }
 }
 
-/// French text for a keychain failure, shown as-is in the UI.
+/// The text for a keychain failure, shown as-is in the UI.
 pub fn describe(error: &keyring::Error) -> String {
-    format!("Le coffre de mots de passe du système est indisponible : {error}")
+    tr!(
+        "The system keychain is unavailable: {error}",
+        "Le coffre de mots de passe du système est indisponible : {error}",
+        "El almacén de contraseñas del sistema no está disponible: {error}",
+    )
 }

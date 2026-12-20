@@ -8,6 +8,7 @@ use lampix_core::{
     system_prompt,
 };
 use lampix_git::RepoInfo;
+use lampix_i18n::{pick, tr};
 use lampix_inference::{Endpoint, EndpointStatus};
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -96,13 +97,18 @@ pub fn send_message(
 ) -> CmdResult<SendResult> {
     let content = content.trim().to_owned();
     if content.is_empty() {
-        return Err(anyhow!("Le message est vide.").into());
+        return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
 
     let mut runs = state.runs();
     if runs.contains_key(&thread_id) {
-        return Err(anyhow!("Une réponse est déjà en cours dans ce fil.").into());
+        return Err(anyhow!(pick(
+            "An answer is already in progress in this thread.",
+            "Une réponse est déjà en cours dans ce fil.",
+            "Ya hay una respuesta en curso en este hilo.",
+        ))
+        .into());
     }
 
     let (user_message, assistant_message, summary, history) = {
@@ -176,28 +182,40 @@ pub fn open_in_editor(state: State<'_, AppState>, project_id: String) -> CmdResu
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
-    command
-        .spawn()
-        .context("Impossible de lancer VS Code : la commande `code` est introuvable dans le PATH")?;
+    command.spawn().with_context(|| {
+        pick(
+            "Could not start VS Code: the `code` command is not in the PATH",
+            "Impossible de lancer VS Code : la commande `code` est introuvable dans le PATH",
+            "No se pudo iniciar VS Code: el comando `code` no está en el PATH",
+        )
+    })?;
     Ok(())
 }
 
 fn project_path(state: &AppState, project_id: &str) -> anyhow::Result<PathBuf> {
     let store = state.store();
-    let project = store.project(project_id).ok_or_else(|| anyhow!("Projet introuvable"))?;
+    let project = store
+        .project(project_id)
+        .ok_or_else(|| anyhow!(pick("Project not found", "Projet introuvable", "Proyecto no encontrado")))?;
     Ok(project.path.clone())
 }
 
 fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
     if id == models::LAMPIX_ENDPOINT {
         return models::lampix_endpoint(state).ok_or_else(|| {
-            anyhow!("Aucun modèle n'est chargé dans le moteur intégré : chargez-en un depuis la page Moteurs.")
+            anyhow!(pick(
+                "No model is loaded in the built-in runtime: load one from the Runtimes page.",
+                "Aucun modèle n'est chargé dans le moteur intégré : chargez-en un depuis la page Moteurs.",
+                "No hay ningún modelo cargado en el motor integrado: carga uno desde la página Motores.",
+            ))
         });
     }
     known_endpoints()
         .into_iter()
         .find(|e| e.id == id)
-        .ok_or_else(|| anyhow!("Serveur de modèles inconnu : {id}"))
+        .ok_or_else(|| {
+            anyhow!(tr!("Unknown model server: {id}", "Serveur de modèles inconnu : {id}", "Servidor de modelos desconocido: {id}"))
+        })
 }
 
 /// The usual local servers, Ollama where `OLLAMA_HOST` says it is.

@@ -1,19 +1,21 @@
 import { CircleAlert, CircleCheck, X } from "lucide-react";
+import { useT } from "../i18n";
 import { useApp } from "../lib/store";
 import { cx } from "./ui";
 
 export function Toasts() {
   const toasts = useApp((s) => s.toasts);
   const dismiss = useApp((s) => s.dismiss);
+  const { t } = useT();
   if (toasts.length === 0) return null;
 
   return (
     <div className="fixed right-4 bottom-4 z-50 flex w-96 flex-col gap-2">
-      {toasts.map((t) => {
-        const error = t.kind === "error";
+      {toasts.map((toast) => {
+        const error = toast.kind === "error";
         return (
           <div
-            key={t.id}
+            key={toast.id}
             role={error ? "alert" : "status"}
             className={cx(
               "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12.5px] shadow-2xl shadow-black/60",
@@ -25,11 +27,11 @@ export function Toasts() {
             ) : (
               <CircleCheck size={15} className="mt-px shrink-0 text-emerald-400" />
             )}
-            <p className="selectable min-w-0 flex-1 leading-relaxed break-words">{t.text}</p>
+            <p className="selectable min-w-0 flex-1 leading-relaxed break-words">{toast.text}</p>
             <button
               type="button"
-              title="Fermer"
-              onClick={() => dismiss(t.id)}
+              title={t("common.close")}
+              onClick={() => dismiss(toast.id)}
               className="shrink-0 text-muted hover:text-text"
             >
               <X size={14} />

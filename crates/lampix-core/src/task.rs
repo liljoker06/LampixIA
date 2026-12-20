@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
-    /// What is happening now, in French: "Téléchargement de llama.cpp…".
+    /// What is happening now, in the current language: "Downloading llama.cpp…".
     pub message: String,
     pub done: u64,
     pub total: Option<u64>,
@@ -44,7 +44,7 @@ impl Cancel {
     }
 }
 
-/// Model runtimes ("moteurs") LampixIA manages. Same ids as `lampix_inference::RuntimeKind`.
+/// Model runtimes LampixIA manages. Same ids as `lampix_inference::RuntimeKind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RuntimeId {
@@ -55,13 +55,13 @@ pub enum RuntimeId {
     Vllm,
 }
 
-/// What the "Moteurs" page shows for one runtime.
+/// What the Runtimes page shows for one runtime. Texts are in the current language.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatus {
     pub id: RuntimeId,
     pub name: String,
-    /// One sentence, in French.
+    /// One sentence.
     pub summary: String,
     pub website: String,
     /// Runs on this OS at all (vLLM does not run natively on Windows).
