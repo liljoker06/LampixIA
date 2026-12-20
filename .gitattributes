@@ -6,3 +6,7 @@
 *.ico binary
 *.icns binary
 *.gguf binary
+*.webp binary
+*.gif binary
+*.jpg binary
+*.mp4 binary

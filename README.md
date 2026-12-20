@@ -1,137 +1,192 @@
+<div align="center">
+
+<img src="apps/desktop/public/logo.svg" width="96" height="96" alt="LampixIA logo" />
+
 # LampixIA
 
-An open-source desktop app for working with coding agents on **open-weight models**:
-it runs locally and keeps the models up to date.
+**Open-weight models on your own machine, CPU or GPU, and aware of today's date.**
 
-> Status: early development. Milestone 1 (foundation) is done; see the roadmap.
+An open-source desktop workspace to find, run and talk to open-weight models,
+built in Rust with Tauri.
 
-## Goals
+[![CI](https://github.com/liljoker06/LampixIA/actions/workflows/ci.yml/badge.svg)](https://github.com/liljoker06/LampixIA/actions/workflows/ci.yml)
+[![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
+![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust)
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri)
 
-- 💡 Make AI accessible to everyone.
-- 🔓 100% open source: free to use, modify and share.
-- 🔐 Full control over **your personal data**: models run on your machine.
-- 🖥️ Easy to install and configure on **your own machine**, CPU or GPU.
+English · Français · Español
 
-> The goal is to democratize access to AI while protecting privacy and promoting self-hosting.
+[Demo](#demo) · [Features](#features) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [Architecture](#architecture)
 
-## Why
+</div>
 
-Open-weight models now run well on a personal machine through Ollama, LM Studio,
-llama.cpp or vLLM. Two problems remain:
+<p align="center">
+  <img src="docs/media/chat.webp" alt="A thread in LampixIA: Qwen3 4B, running locally, knows today's date" width="100%" />
+</p>
 
-- **They are frozen in time.** A model knows nothing after its training cutoff, not
-  even today's date, and it answers about libraries and releases as if time had stopped.
-- **The tooling is scattered.** Finding a model that fits your hardware, downloading
-  it, serving it and plugging it into an agent are all separate chores.
+> [!NOTE]
+> LampixIA is in early development. Milestones 1 (foundation) and 2 (model hub and
+> runtimes) are done. There are no installers yet: [build it from source](#getting-started).
 
-LampixIA brings these together in one app:
+## Demo
 
-- An **agent workspace**: projects, threads, git, worktrees and sub-agents.
-- A **model hub**: search open-weight models live, see whether they fit your hardware,
-  then download and run them, on the GPU or on the CPU. The GPU is never required.
-- A **runtimes manager**: install, update, start and remove Ollama, LM Studio, vLLM and
-  a built-in llama.cpp from the app.
-- A **freshness layer** that keeps models aware of the present.
+<p align="center">
+  <a href="docs/media/demo.mp4">
+    <img src="docs/media/demo.webp" alt="Demo: search the hub, open a model, then chat with a local model" width="100%" />
+  </a>
+</p>
 
-## Architecture
+<p align="center"><sub>Search the hub, check that a model fits, then chat with it, all on the local machine. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
 
-```
-apps/desktop/             Tauri v2 app: React + TypeScript UI, Rust backend in src-tauri/
-crates/lampix-core/       Domain: projects, threads, messages, persistence, prompt context
-crates/lampix-inference/  Client for OpenAI-compatible servers: discovery, streaming
-crates/lampix-git/        Repository state and worktrees, through the git CLI
-crates/lampix-hardware/   CPU, RAM and GPU detection (NVIDIA, AMD, Intel, Apple)
-crates/lampix-hub/        Hugging Face search, GGUF metadata, "does it fit?" estimate
-crates/lampix-llama/      Built-in llama.cpp: builds, local model library, server
-crates/lampix-runtime/    External runtimes: Ollama, LM Studio, vLLM
-mlops/  (planned)         Python + Dagster pipelines: fresh knowledge index, model catalog
-```
+## Why LampixIA
 
-The app talks to any server that speaks the OpenAI-compatible API. The servers it
-finds on its own are Ollama on port 11434, LM Studio on 1234, llama.cpp on 8080 and
-vLLM on 8000.
+Open-weight models now run well on a personal computer. Two problems remain:
 
-## Model hub and runtimes
+- **They are frozen in time.** A model knows nothing after its training cutoff, not even
+  today's date, and talks about libraries and releases as if time had stopped.
+- **The tooling is scattered.** Finding a model that fits your hardware, downloading it,
+  serving it and plugging it into your work are all separate chores.
 
-The **Modèles** page searches Hugging Face live for GGUF models (trending, most
-downloaded, most recent or most liked). For each quantization it reads the GGUF header
-(layers, attention heads, context length, experts) and estimates the memory it needs:
-weights plus KV cache for the chosen context. Then it compares that with the machine:
+LampixIA brings these together in one app, and keeps your conversations on your machine.
 
-| Verdict | Meaning |
-|---|---|
-| GPU | Everything fits in video memory: fastest. |
-| GPU + CPU | Some layers on the GPU, the rest in RAM: runs, slower. |
-| CPU | Runs from RAM only: slowest, but needs no GPU. |
-| Too big | Not enough memory for this context. |
+## Features
 
-The device is a choice, **Auto**, **GPU** or **CPU**: a machine without a GPU, or a user
-who wants to keep the GPU free, runs models on the CPU.
+### 💬 A workspace that knows what day it is
 
-Gated models (Llama, Gemma…) need a free Hugging Face token with the "read" right,
-added in **Paramètres**. The token is stored in the OS keychain (Windows Credential
-Manager, macOS Keychain, Secret Service on Linux) and only ever sent to huggingface.co.
+- Projects and threads, with streamed answers, the model's reasoning when it shows it,
+  and a stop button.
+- Every request carries the current date and time, your OS and the open project. The
+  model is told to say plainly when something is past its training cutoff instead of
+  guessing.
+- The model answers in the language you write in, and switches when you do.
+- A git panel shows the project's branch and changes.
 
-The **Moteurs** page manages the runtimes:
+### 🛍️ A model hub that checks your hardware
 
-- **llama.cpp (built in):** LampixIA downloads the official build that suits the
-  machine (CUDA, Vulkan, Metal or CPU) into its own folder, and runs the models of its
-  library with it. Nothing is installed system-wide.
-- **Ollama** and **LM Studio:** installed, updated and removed through winget on
-  Windows and Homebrew on macOS; on Linux the app shows the official command.
-- **vLLM:** Linux only, in a virtual environment managed by the app. It does not run
-  natively on Windows or macOS (WSL2 is needed), and the app says so.
+<img src="docs/media/hub.webp" alt="The model hub: a live Hugging Face search for coder models, with a fit verdict on each card" width="100%" />
+
+- A live search of open-weight GGUF models on Hugging Face: trending, most downloaded,
+  most recent or most liked.
+- For each quantization, LampixIA reads the GGUF header (layers, attention heads, context
+  length, experts) and estimates the memory needed: weights plus the KV cache for the
+  context you choose.
+- It then gives a verdict against your machine:
+
+  | Verdict | Meaning |
+  |---|---|
+  | **Fits on GPU** | Everything fits in video memory: the fastest. |
+  | **GPU + CPU** | Some layers on the GPU, the rest in RAM: runs, more slowly. |
+  | **CPU only** | Runs from RAM: the slowest, but needs no GPU. |
+  | **Too big for this machine** | Not enough memory for this context. |
+
+- **Auto, GPU or CPU: your choice.** The GPU is never required. A machine without one,
+  or a user who wants to keep it free, runs models on the CPU.
+- Gated models (Llama, Gemma…) work with a free Hugging Face token. It is kept in your
+  OS keychain and sent only to huggingface.co.
+
+<img src="docs/media/model.webp" alt="A model's page: quantizations, memory estimate and the verdict for each one" width="100%" />
+
+### ⚙️ Runtimes, managed from the app
+
+<img src="docs/media/runtimes.webp" alt="The Runtimes page: built-in llama.cpp, Ollama, LM Studio and vLLM" width="100%" />
+
+- **Built-in llama.cpp.** LampixIA downloads the official build that suits your machine
+  (CUDA, Vulkan, Metal or CPU) into its own folder, then loads models from its library
+  with it. Nothing is installed system-wide.
+- **Ollama and LM Studio.** Install, update, start, stop and remove them from the app,
+  through winget on Windows and Homebrew on macOS. On Linux, the app shows the official
+  command.
+- **vLLM.** Linux only, in a virtual environment the app manages. It does not run
+  natively on Windows or macOS, and the app says so.
+- Any server that speaks the OpenAI-compatible API works. The app finds Ollama
+  (port 11434), LM Studio (1234), llama.cpp (8080) and vLLM (8000) on its own.
+
+### 🌍 In your language
+
+The interface speaks **English**, **French** and **Spanish**: pick one in Settings. This
+only changes the app's own texts, since the model always follows the language you write in.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/settings.webp" alt="Settings: language and Hugging Face token" /></td>
+    <td width="50%"><img src="docs/media/chat-table.webp" alt="A Markdown table in an answer" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Settings: language and Hugging Face token</sub></td>
+    <td align="center"><sub>Markdown, tables and code in answers</sub></td>
+  </tr>
+</table>
+
+### 🔐 Private by design
+
+- Conversations only go to the model servers you run: LampixIA has no server of its own.
+- The app goes online for three things only:
+  - the model hub: the Hugging Face API, and model downloads from Hugging Face;
+  - llama.cpp builds: the GitHub API;
+  - runtime installs, through your package manager.
+- No account is needed. A Hugging Face token is only needed for gated models.
 
 ## Keeping models up to date
 
 Freshness works in three layers:
 
-1. **Context of the moment** (done). The current date and time, UTC offset, OS and
-   project are injected into every request. The model is also told to say plainly when
-   something is past its cutoff instead of guessing. See
-   [`crates/lampix-core/src/context.rs`](crates/lampix-core/src/context.rs).
-2. **Live web search** (next). The model gets `web_search` and `fetch_url` tools through
-   tool calling and cites its sources. The search backend is pluggable: a local SearXNG
+1. **The context of the moment**, done. The date, time, UTC offset, OS and project go
+   into every request. See [`crates/lampix-core/src/context.rs`](crates/lampix-core/src/context.rs).
+2. **Live web search**, next. The model gets `web_search` and `fetch_url` tools through
+   tool calling, and cites its sources. The search backend is pluggable: a local SearXNG
    by default, or an API key.
-3. **Fresh knowledge base** (Dagster). Scheduled pipelines:
-   - ingest documentation, changelogs, releases and security advisories;
-   - chunk them and embed them with an open-weight embedding model;
-   - publish a versioned index that the app downloads and queries locally.
+3. **A fresh knowledge base**, built by Dagster pipelines:
+   - they ingest documentation, changelogs, releases and security advisories;
+   - they chunk and embed them with an open-weight embedding model;
+   - they publish a versioned index that the app downloads and queries locally.
 
-   Freshness policies and asset checks guarantee how old the index can be.
+   Freshness policies and asset checks bound how old the index can get.
 
-Dagster will also build a **curated catalog** for the hub. It collects models from Hugging Face
-with their licenses, quantizations, sizes and hardware requirements, and publishes them
-as a static index. Weights are downloaded straight from Hugging Face, so the project
-hosts nothing heavy.
+Dagster will also build a **curated catalog** for the hub: models with their licenses,
+quantizations, sizes and hardware needs, published as a static index. Weights still come
+straight from Hugging Face, so the project hosts nothing heavy.
 
 ## Roadmap
 
-- [x] **M1: foundation.** Desktop shell, local model discovery, streaming chat with
-      reasoning display, stop, git panel, date and project context.
+- [x] **M1: foundation.** Desktop shell, local model discovery, streamed chat with
+      reasoning, stop, git panel, date and project context.
 - [x] **M2: model hub and runtimes.** Live Hugging Face search with a hardware fit
-      estimate, CPU or GPU, built-in llama.cpp, Ollama, LM Studio and vLLM management.
+      estimate, CPU or GPU, built-in llama.cpp, plus Ollama, LM Studio and vLLM management.
+- [x] **Interface in English, French and Spanish.**
 - [ ] **M3: web search and tool calling.**
 - [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
 - [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
+- [ ] **Signed installers** for Windows, macOS and Linux.
 
 ## Getting started
 
-Prerequisites:
+You need:
 
-- Rust 1.88 or later.
-- Node.js 20.19 or later.
-- On Windows, WebView2 (included with Windows 11).
-- Nothing else: the app can download llama.cpp and a model by itself. An existing
-  Ollama or LM Studio is picked up too.
+- Rust 1.88 or later;
+- Node.js 20.19 or later;
+- the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. On
+  Windows 11, WebView2 is already there.
+
+That is all: the app can download llama.cpp and a model by itself, and it picks up an
+existing Ollama or LM Studio.
 
 ```sh
-cd apps/desktop
+git clone https://github.com/liljoker06/LampixIA.git
+cd LampixIA/apps/desktop
 npm install
 npm run tauri dev
 ```
 
-To run the checks:
+Then, in the app:
+
+1. In **Runtimes**, install the built-in llama.cpp (one click; the right build for your
+   machine is picked for you).
+2. In **Models**, pick a model marked **Fits on GPU** or **CPU only** and download a
+   quantization.
+3. Load it from the installed models list, start a thread and choose it in the model picker.
+
+### Checks
 
 ```sh
 cargo test --workspace
@@ -139,29 +194,55 @@ cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run typecheck
 ```
 
-The same checks run in GitHub Actions on Windows, Linux and macOS for every push to
-this repository ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Tests that
-need the network or download models are `#[ignore]`d; run them with
-`cargo test -- --ignored`.
+The same checks run in GitHub Actions on Windows, Linux and macOS for every push
+([`ci.yml`](.github/workflows/ci.yml)). Tests that need the network or download models
+are `#[ignore]`d: run them with `cargo test -- --ignored`.
 
-The app keeps its state in a single JSON file in the OS app data folder. On Windows
-that is `%APPDATA%\io.github.lampixia\state.json`; downloaded models and runtimes sit
-next to it, in `models/` and `runtimes/`.
+### Where your data lives
 
-Your conversations never leave your machine: they only go to the model servers you
-run. The app goes online for the model hub (the Hugging Face API, and file downloads
-from Hugging Face) and for llama.cpp builds (the GitHub API). No account is needed,
-except a Hugging Face token for gated models.
+The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
+`%APPDATA%\io.github.lampixia\state.json`. Downloaded models and runtimes sit next to
+it, in `models/` and `runtimes/`.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["React UI<br/>(apps/desktop/src)"] <-->|Tauri commands and events| App["Rust backend<br/>(src-tauri)"]
+  App --> Core["lampix-core<br/>threads, store, context"]
+  App --> Hub["lampix-hub<br/>search, GGUF, fit"]
+  App --> Llama["lampix-llama<br/>built-in llama.cpp"]
+  App --> Runtime["lampix-runtime<br/>Ollama, LM Studio, vLLM"]
+  App --> Inference["lampix-inference<br/>OpenAI-compatible client"]
+  Hub --> HF[("Hugging Face")]
+  Inference --> Servers[("Local model servers")]
+```
+
+| Path | Role |
+|---|---|
+| `apps/desktop/` | Tauri v2 app: React and TypeScript UI, Rust backend in `src-tauri/` |
+| `crates/lampix-core/` | Projects, threads, messages, persistence, the prompt context |
+| `crates/lampix-inference/` | Client for OpenAI-compatible servers: discovery, streaming |
+| `crates/lampix-git/` | Repository state and worktrees, through the git CLI |
+| `crates/lampix-hardware/` | CPU, RAM and GPU detection (NVIDIA, AMD, Intel, Apple) |
+| `crates/lampix-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
+| `crates/lampix-llama/` | Built-in llama.cpp: builds, local model library, server |
+| `crates/lampix-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
+| `crates/lampix-i18n/` | The language of the backend's messages |
+| `mlops/` (planned) | Python and Dagster pipelines: knowledge index, model catalog |
 
 ## Contributing
 
-This repository is public. Never commit secrets, `.env` files, model weights, datasets
+Issues and pull requests are welcome. Please run the [checks](#checks) before sending a
+change.
+
+This repository is public: never commit secrets, `.env` files, model weights, datasets,
 or anything that comes from a user's sessions.
 
 ## License
 
-LampixIA is free software: you can redistribute it and/or modify it under the terms
-of the GNU General Public License as published by the Free Software Foundation, either
+LampixIA is free software: you can redistribute it and/or modify it under the terms of
+the GNU General Public License as published by the Free Software Foundation, either
 version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
 In short: anyone may use, study, share and change LampixIA, and every modified version

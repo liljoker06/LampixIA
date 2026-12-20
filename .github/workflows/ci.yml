@@ -12,6 +12,7 @@ on:
   push:
     paths-ignore:
       - "**.md"
+      - "docs/**"
       - ".gitignore"
       - ".gitattributes"
   workflow_dispatch:
