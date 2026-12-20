@@ -10,6 +10,8 @@ name: CI
 
 on:
   push:
+    # Branches only: a version tag starts release.yml instead.
+    branches: ["**"]
     paths-ignore:
       - "**.md"
       - "docs/**"

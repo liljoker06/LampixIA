@@ -14,10 +14,11 @@ built in Rust with Tauri.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
 ![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri)
+[![Latest release](https://img.shields.io/github/v/release/liljoker06/LampixIA?include_prereleases&label=download)](https://github.com/liljoker06/LampixIA/releases/latest)
 
 English · Français · Español
 
-[Demo](#demo) · [Features](#features) · [Getting started](#getting-started) · [Roadmap](#roadmap) · [Architecture](#architecture)
+[Download](#download) · [Demo](#demo) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture)
 
 </div>
 
@@ -26,8 +27,30 @@ English · Français · Español
 </p>
 
 > [!NOTE]
-> LampixIA is in early development. Milestones 1 (foundation) and 2 (model hub and
-> runtimes) are done. There are no installers yet: [build it from source](#getting-started).
+> LampixIA is in early development: milestones 1 (foundation) and 2 (model hub and
+> runtimes) are done. Expect rough edges, and please report them.
+
+## Download
+
+Get the installer for your system from the
+[**latest release**](https://github.com/liljoker06/LampixIA/releases/latest):
+
+| Your computer | File |
+|---|---|
+| **Windows** 10 or 11 (64-bit) | `LampixIA_…_x64-setup.exe` |
+| **macOS**, Apple silicon or Intel | `LampixIA_…_universal.dmg` |
+| **Linux**, any distribution | `LampixIA_…_amd64.AppImage` |
+| Linux: Debian, Ubuntu / Fedora, openSUSE | `.deb` / `.rpm` |
+
+The installers are not code-signed yet, so your system warns you the first time:
+
+- **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
+- **macOS:** open LampixIA once, then go to **System Settings → Privacy & Security** and
+  click **Open Anyway**.
+- **Linux (AppImage):** `chmod +x LampixIA_*.AppImage`, then run it.
+
+Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
+model in **Models**, and start a thread.
 
 ## Demo
 
@@ -154,12 +177,13 @@ straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **M2: model hub and runtimes.** Live Hugging Face search with a hardware fit
       estimate, CPU or GPU, built-in llama.cpp, plus Ollama, LM Studio and vLLM management.
 - [x] **Interface in English, French and Spanish.**
+- [x] **Installers** for Windows, macOS and Linux, built by GitHub Actions for each release.
 - [ ] **M3: web search and tool calling.**
 - [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
 - [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
-- [ ] **Signed installers** for Windows, macOS and Linux.
+- [ ] **Signed installers**, so systems stop warning on the first launch.
 
-## Getting started
+## Build from source
 
 You need:
 
@@ -197,6 +221,10 @@ cd apps/desktop && npm run typecheck
 The same checks run in GitHub Actions on Windows, Linux and macOS for every push
 ([`ci.yml`](.github/workflows/ci.yml)). Tests that need the network or download models
 are `#[ignore]`d: run them with `cargo test -- --ignored`.
+
+Pushing a version tag such as `v0.1.0` builds the installers on the three systems and
+drafts a GitHub release with them ([`release.yml`](.github/workflows/release.yml)). The
+tag must match the version in `tauri.conf.json`, `package.json` and `Cargo.toml`.
 
 ### Where your data lives
 

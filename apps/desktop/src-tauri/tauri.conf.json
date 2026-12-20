@@ -30,6 +30,11 @@
     "targets": "all",
     "license": "GPL-3.0-or-later",
     "licenseFile": "../../../LICENSE",
+    "category": "DeveloperTool",
+    "shortDescription": "Run open-weight AI models on your own computer",
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
