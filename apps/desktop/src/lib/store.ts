@@ -12,7 +12,9 @@ import type {
   Thread,
   ThreadEvent,
   ThreadSummary,
+  ToolStep,
 } from "./types";
+import { useWeb } from "./web";
 
 export interface Toast {
   id: number;
@@ -120,6 +122,35 @@ function mergeSent(thread: Thread, sent: SendResult): Thread {
   );
 }
 
+/** Whether two lists of tool steps show the same thing. */
+function sameSteps(a: ToolStep[], b: ToolStep[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((step, i) => {
+    const other = b[i];
+    const sources = step.sources ?? [];
+    const otherSources = other.sources ?? [];
+    return (
+      step.id === other.id &&
+      step.tool === other.tool &&
+      step.input === other.input &&
+      step.status === other.status &&
+      step.error === other.error &&
+      sources.length === otherSources.length &&
+      sources.every((s, j) => s.url === otherSources[j].url && s.title === otherSources[j].title)
+    );
+  });
+}
+
+/**
+ * The steps a progress event carries, as a message keeps them: absent when empty, and the
+ * previous array itself when nothing changed, so the timeline doesn't re-render with every token.
+ */
+function progressSteps(previous: ToolStep[] | undefined, next: ToolStep[] | undefined): ToolStep[] | undefined {
+  if (next === undefined) return previous; // a backend without tools
+  if (next.length === 0) return undefined;
+  return previous && sameSteps(previous, next) ? previous : next;
+}
+
 function handleEvent(event: ThreadEvent) {
   useApp.setState((s) => {
     switch (event.type) {
@@ -140,6 +171,8 @@ function handleEvent(event: ThreadEvent) {
           ...(existing ?? { id: event.messageId, role: "assistant", createdAt: Date.now() }),
           content: event.content,
           reasoning: event.reasoning,
+          steps: progressSteps(existing?.steps, event.steps),
+          notice: event.notice ?? undefined,
         };
         return { details: { ...s.details, [detail.id]: upsertMessage(detail, message) } };
       }
@@ -286,7 +319,8 @@ export const useApp = create<AppState>((set, get) => ({
           selectedId: thread.id,
         }));
       }
-      const sent = await api.sendMessage(threadId, content, model);
+      // The 🌐 toggle of the message box: whether the model may use the web for this answer.
+      const sent = await api.sendMessage(threadId, content, model, useWeb.getState().enabled);
       const id = threadId;
       set((s) => ({
         details: s.details[id] ? { ...s.details, [id]: mergeSent(s.details[id], sent) } : s.details,

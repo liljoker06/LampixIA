@@ -7,7 +7,10 @@ mod store;
 mod task;
 
 pub use context::{PromptContext, local_now, system_prompt};
-pub use model::{Message, ModelRef, Project, Role, Thread, ThreadStatus, ThreadSummary, UNTITLED};
+pub use model::{
+    Message, ModelRef, Project, Role, Source, StepStatus, Thread, ThreadStatus, ThreadSummary,
+    ToolStep, UNTITLED,
+};
 pub use store::{Data, Missing, Store, StoreError};
 pub use task::{Cancel, Progress, RuntimeId, RuntimeStatus};
 

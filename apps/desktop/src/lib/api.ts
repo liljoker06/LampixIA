@@ -25,7 +25,9 @@ import type {
   UpdateEvent,
   UpdateInfo,
   UpdateSettings,
+  WebSettings,
 } from "./types";
+import type { ArtifactKind, ArtifactSaveResult } from "./types";
 
 /** Typed wrappers around the Rust commands (`src-tauri/src/commands.rs`). */
 export const api = {
@@ -37,8 +39,9 @@ export const api = {
   getThread: (threadId: string) => invoke<Thread>("get_thread", { threadId }),
   deleteThread: (threadId: string) => invoke<void>("delete_thread", { threadId }),
   discoverModels: () => invoke<EndpointStatus[]>("discover_models"),
-  sendMessage: (threadId: string, content: string, model: ModelRef) =>
-    invoke<SendResult>("send_message", { threadId, content, model }),
+  /** `web`: whether the model may search the web and read pages for this answer (the 🌐 toggle). */
+  sendMessage: (threadId: string, content: string, model: ModelRef, web: boolean) =>
+    invoke<SendResult>("send_message", { threadId, content, model, web }),
   stopThread: (threadId: string) => invoke<void>("stop_thread", { threadId }),
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
@@ -88,6 +91,21 @@ export const api = {
   updateSetAutoCheck: (enabled: boolean) => invoke<void>("update_set_auto_check", { enabled }),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
+
+  // Web search: the built-in metasearch engine or the user's own SearXNG instance. Saving and
+  // testing throw a sentence in the user's language when the address is refused.
+  webSettings: () => invoke<WebSettings>("web_settings"),
+  webSetSettings: (settings: WebSettings) => invoke<void>("web_set_settings", { settings }),
+  webTestSearxng: (url: string) => invoke<void>("web_test_searxng", { url }),
+
+  // Artifacts (src-tauri/src/artifacts.rs). `artifactPut` keeps the page in memory and returns
+  // the id it is served under (`convertFileSrc(id, "artifact")`); `artifactSave` writes directly
+  // in the project folder and answers `exists` instead of replacing a file.
+  artifactPut: (kind: ArtifactKind, content: string) => invoke<string>("artifact_put", { kind, content }),
+  artifactOpenExternal: (kind: ArtifactKind, content: string) =>
+    invoke<void>("artifact_open_external", { kind, content }),
+  artifactSave: (projectId: string, name: string, kind: ArtifactKind, content: string, overwrite: boolean) =>
+    invoke<ArtifactSaveResult>("artifact_save", { projectId, name, kind, content, overwrite }),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>

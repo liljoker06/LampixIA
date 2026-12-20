@@ -1,6 +1,7 @@
 import { Boxes, Check, Download, FolderPlus, PanelRight, Play } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useT } from "../i18n";
+import { useArtifacts } from "../lib/artifacts";
 import { useEngines } from "../lib/engines";
 import { CONTEXTS, useHub } from "../lib/hub";
 import { threadTitle, useApp } from "../lib/store";
@@ -18,6 +19,8 @@ export function ThreadView() {
   const projects = useApp((s) => s.projects);
   const showPanel = useApp((s) => s.showPanel);
   const togglePanel = useApp((s) => s.togglePanel);
+  // While a code block runs in its place, the button closes it and brings the panel back.
+  const showArtifact = useArtifacts((s) => s.shown !== null);
   const { t } = useT();
 
   const projectId = selectedId ? (thread?.projectId ?? summary?.projectId) : draftProjectId;
@@ -37,9 +40,13 @@ export function ThreadView() {
         <span className="text-faint">/</span>
         <span className="truncate font-medium">{title}</span>
         <IconButton
-          className={cx("ml-auto", showPanel && "text-text")}
-          title={showPanel ? t("chat.hidePanel") : t("chat.showPanel")}
-          onClick={togglePanel}
+          className={cx("ml-auto", (showPanel || showArtifact) && "text-text")}
+          title={showPanel && !showArtifact ? t("chat.hidePanel") : t("chat.showPanel")}
+          onClick={() => {
+            if (!showArtifact) return togglePanel();
+            useArtifacts.getState().close();
+            if (!showPanel) togglePanel();
+          }}
         >
           <PanelRight size={15} />
         </IconButton>

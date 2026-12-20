@@ -1,3 +1,4 @@
+import artifacts from "./messages/artifacts";
 import chat from "./messages/chat";
 import common from "./messages/common";
 import controls from "./messages/controls";
@@ -11,9 +12,11 @@ import settings from "./messages/settings";
 import sidebar from "./messages/sidebar";
 import tasks from "./messages/tasks";
 import updates from "./messages/updates";
+import web from "./messages/web";
 
 /** Every namespace of UI messages: a key reads "namespace.name". */
 export const catalog = {
+  artifacts,
   chat,
   common,
   controls,
@@ -27,4 +30,5 @@ export const catalog = {
   sidebar,
   tasks,
   updates,
+  web,
 };

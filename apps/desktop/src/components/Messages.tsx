@@ -5,6 +5,7 @@ import { duration } from "../lib/format";
 import type { Message, Thread } from "../lib/types";
 import { Markdown } from "./Markdown";
 import { cx } from "./ui";
+import { WebNotice, WebSteps } from "./WebSteps";
 
 export function MessageList({ thread }: { thread: Thread }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -22,7 +23,7 @@ export function MessageList({ thread }: { thread: Thread }) {
       stickToBottom.current = true;
     }
     if (stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [thread.id, thread.messages.length, last?.content, last?.reasoning]);
+  }, [thread.id, thread.messages.length, last?.content, last?.reasoning, last?.steps, last?.notice]);
 
   function onScroll() {
     const el = scroller.current!;
@@ -55,7 +56,10 @@ function UserMessage({ message }: { message: Message }) {
 function AssistantMessage({ message, running }: { message: Message; running: boolean }) {
   const [showReasoning, setShowReasoning] = useState(false);
   const { t } = useT();
-  const waiting = running && !message.content;
+  const steps = message.steps;
+  // While a web step runs, its own line shows the activity.
+  const stepRunning = running && !!steps?.some((s) => s.status === "running");
+  const waiting = running && !message.content && !stepRunning;
   const hasReasoning = !!message.reasoning;
 
   return (
@@ -88,6 +92,9 @@ function AssistantMessage({ message, running }: { message: Message; running: boo
           {message.reasoning}
         </div>
       )}
+
+      {steps && steps.length > 0 && <WebSteps steps={steps} running={running} />}
+      {message.notice && <WebNotice text={message.notice} />}
 
       {message.content && <Markdown text={message.content} />}
 

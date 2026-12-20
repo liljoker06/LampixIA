@@ -1,8 +1,9 @@
-import { ArrowUp, LoaderCircle, Square } from "lucide-react";
+import { ArrowUp, Globe, GlobeOff, LoaderCircle, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import { useApp } from "../lib/store";
+import { useWeb } from "../lib/web";
 import { ModelPicker } from "./ModelPicker";
 import { cx, useNow } from "./ui";
 
@@ -62,6 +63,7 @@ export function Composer() {
           <div className="mt-2 flex items-center gap-2">
             <span className="text-[11px] text-faint">{t("chat.keyHint")}</span>
             <div className="ml-auto flex items-center gap-1.5">
+              <WebToggle />
               <ModelPicker />
               {running ? (
                 <button
@@ -95,6 +97,29 @@ export function Composer() {
         </div>
       </div>
     </div>
+  );
+}
+
+/** 🌐: whether the model may search the web and read pages for the messages sent (remembered). */
+function WebToggle() {
+  const enabled = useWeb((s) => s.enabled);
+  const setEnabled = useWeb((s) => s.setEnabled);
+  const { t } = useT();
+
+  return (
+    <button
+      type="button"
+      aria-pressed={enabled}
+      title={enabled ? t("web.toggleOn") : t("web.toggleOff")}
+      onClick={() => setEnabled(!enabled)}
+      className={cx(
+        "flex items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-hover",
+        enabled ? "text-accent" : "text-faint hover:text-muted",
+      )}
+    >
+      {enabled ? <Globe size={13} /> : <GlobeOff size={13} />}
+      <span>{t("web.toggleLabel")}</span>
+    </button>
   );
 }
 

@@ -24,6 +24,10 @@ export interface Message {
   createdAt: number;
   durationMs?: number;
   error?: string;
+  /** What the model did with its tools (web searches, pages read), in order; absent when none. */
+  steps?: ToolStep[];
+  /** How the answer was made, already in the user's language (e.g. "answered without the web"). */
+  notice?: string;
 }
 
 export interface ThreadSummary {
@@ -79,7 +83,15 @@ export interface SendResult {
 }
 
 export type ThreadEvent =
-  | { type: "progress"; threadId: string; messageId: string; content: string; reasoning: string }
+  | {
+      type: "progress";
+      threadId: string;
+      messageId: string;
+      content: string;
+      reasoning: string;
+      steps: ToolStep[];
+      notice: string | null;
+    }
   | { type: "messageDone"; threadId: string; message: Message }
   | { type: "updated"; thread: ThreadSummary };
 
@@ -329,3 +341,45 @@ export type UpdateEvent =
   | { type: "progress"; downloaded: number; total: number | null }
   /** Downloaded and verified: the installer is starting, the app will restart. */
   | { type: "installing" };
+
+// ── Web search and page reading (milestone 3) ──────────────────────────────
+
+/** The tools the model may call while it answers; other names may come from newer backends. */
+export type ToolName = "web_search" | "fetch_url";
+export type StepStatus = "running" | "done" | "failed";
+
+/** A web page a step found (a search result) or read (the page itself, at its final address). */
+export interface Source {
+  title: string;
+  url: string;
+}
+
+/** One use of a tool by the model while it answers. */
+export interface ToolStep {
+  /** The tool call's id. */
+  id: string;
+  tool: ToolName | (string & {});
+  /** The query searched, or the address read. */
+  input: string;
+  status: StepStatus;
+  /** Absent when empty. */
+  sources?: Source[];
+  error?: string;
+}
+
+/** Where web searches go: the built-in metasearch engine, or the user's own SearXNG instance. */
+export type WebSource = "builtIn" | "searxng";
+
+export interface WebSettings {
+  source: WebSource;
+  /** Kept while the built-in engine is chosen, so switching back keeps the address. */
+  searxngUrl?: string | null;
+}
+
+// ── Artifacts: code blocks run in the side panel (src-tauri/src/artifacts.rs) ──
+
+/** What a previewable code block holds: a web page (often a whole app) or an SVG picture. */
+export type ArtifactKind = "html" | "svg";
+
+/** "Save to project": an existing file is only replaced once the user agrees. */
+export type ArtifactSaveResult = { status: "saved"; path: string } | { status: "exists" };

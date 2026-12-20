@@ -94,12 +94,19 @@ pub fn send_message(
     thread_id: String,
     content: String,
     model: ModelRef,
+    // Optional so an older UI that does not send it keeps working (no web then).
+    web: Option<bool>,
 ) -> CmdResult<SendResult> {
     let content = content.trim().to_owned();
     if content.is_empty() {
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
+    let wants_web = web.unwrap_or(false);
+    let web = wants_web && state.can_use_tools(&endpoint.id, &model.model);
+    // Asked for the web, but this model's server already refused tools in this session.
+    let notice = (wants_web && !web).then(runner::no_tools_notice);
+    let page_chars = page_chars(state.context_of(&endpoint.id));
 
     let mut runs = state.runs();
     if runs.contains_key(&thread_id) {
@@ -111,18 +118,16 @@ pub fn send_message(
         .into());
     }
 
-    let (user_message, assistant_message, summary, history) = {
+    let (user_message, assistant_message, summary, history, offline_system) = {
         let mut store = state.store();
         let project = {
             let thread = store.thread(&thread_id)?;
             thread.project_id.as_deref().and_then(|id| store.project(id)).cloned()
         };
         // Rebuilt on every message: the date stays right even in a thread that spans days.
-        let system = system_prompt(&PromptContext {
-            now: local_now(),
-            os: std::env::consts::OS,
-            project: project.as_ref(),
-        });
+        let context = |web| PromptContext { now: local_now(), os: std::env::consts::OS, project: project.as_ref(), web };
+        let system = system_prompt(&context(web));
+        let offline_system = system_prompt(&context(false));
 
         let thread = store.thread_mut(&thread_id)?;
         thread.title_from(&content);
@@ -138,7 +143,7 @@ pub fn send_message(
 
         store.set_last_model(model.clone());
         store.save()?;
-        (user_message, assistant_message, summary, history)
+        (user_message, assistant_message, summary, history, offline_system)
     };
 
     let cancel = Arc::new(Notify::new());
@@ -151,10 +156,20 @@ pub fn send_message(
         endpoint,
         model: model.model,
         history,
+        web,
+        offline_system,
+        page_chars,
     };
-    runner::spawn(app.clone(), run, cancel);
+    runner::spawn(app.clone(), run, cancel, notice);
     events::emit(&app, ThreadEvent::Updated { thread: summary.clone() });
     Ok(SendResult { user_message, assistant_message, thread: summary })
+}
+
+/// How much text one page may add to the conversation: about a third of the model's
+/// context (a token is ~3.5 characters), within sensible bounds. Unknown context
+/// (Ollama, LM Studio…): a size that fits the usual 8k-token default.
+fn page_chars(context_tokens: Option<u32>) -> usize {
+    context_tokens.map_or(8_000, |tokens| (tokens as usize * 7 / 6).clamp(2_000, 24_000))
 }
 
 #[tauri::command]
@@ -225,4 +240,17 @@ fn known_endpoints() -> Vec<Endpoint> {
         ollama.base_url = format!("{}/v1", lampix_runtime::ollama::default_url().trim_end_matches('/'));
     }
     endpoints
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_chars;
+
+    #[test]
+    fn pages_take_about_a_third_of_the_context() {
+        assert_eq!(page_chars(None), 8_000);
+        assert_eq!(page_chars(Some(8_192)), 9_557);
+        assert_eq!(page_chars(Some(512)), 2_000, "never too small to be useful");
+        assert_eq!(page_chars(Some(131_072)), 24_000, "never more than a long page");
+    }
 }

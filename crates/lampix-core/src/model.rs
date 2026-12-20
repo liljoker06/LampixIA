@@ -66,6 +66,49 @@ pub struct Message {
     pub duration_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// What the model did with its tools (web searches, pages read), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ToolStep>,
+    /// Something the user should know about how the answer was made, e.g. that the
+    /// model cannot use tools and answered without the web.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+}
+
+/// One use of a tool by the model while it answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolStep {
+    /// The tool call's id, given by the server or the app.
+    pub id: String,
+    /// `web_search` or `fetch_url`.
+    pub tool: String,
+    /// The query searched, or the address read.
+    pub input: String,
+    #[serde(default)]
+    pub status: StepStatus,
+    /// The results found, or the page read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StepStatus {
+    #[default]
+    Running,
+    Done,
+    Failed,
+}
+
+/// A web page a step found or read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Source {
+    pub title: String,
+    pub url: String,
 }
 
 impl Message {
@@ -88,6 +131,8 @@ impl Message {
             created_at: now_ms(),
             duration_ms: None,
             error: None,
+            steps: Vec::new(),
+            notice: None,
         }
     }
 

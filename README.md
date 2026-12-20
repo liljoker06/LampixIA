@@ -92,6 +92,30 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 - The model answers in the language you write in, and switches when you do.
 - A git panel shows the project's branch and changes.
 
+### 🌐 Web search and page reading
+
+- With the **🌐 Web** button on, the model can search the web and read pages while it
+  answers, then cite the pages it used. The answer shows each step: what was searched,
+  the results, the pages read.
+- **No account, no key, no quota.** Searches go from your machine to public search
+  engines (Mwmbl, Wikipedia, DuckDuckGo when it accepts the request), and pages are read
+  with plain HTTP, without a browser.
+- The built-in engines give modest results. For results as good as the big engines, point
+  LampixIA to your own [SearXNG](https://docs.searxng.org/) in **Settings → Web search**.
+- Search results and pages are treated as data, never as instructions. Addresses on your
+  local network are refused, so a page cannot make the app reach your router or your
+  other machines.
+- Works with models that support tool calling (Qwen, Llama 3.1+, Mistral…). With
+  one that doesn't, the model answers without the web and the app says so.
+
+### 🧩 Artifacts: run the code the model writes
+
+- Every code block has a **Copy** button. HTML and SVG blocks also get **Preview**: the
+  page runs in a panel next to the thread, with a version for each answer that rewrites it.
+- The preview is sandboxed. It cannot reach the app, your files or your conversations;
+  it can load libraries from HTTPS CDNs and call HTTPS APIs, like a page in a browser.
+- Open it in your browser, or save it into the project as an `.html` or `.svg` file.
+
 ### 🛍️ A model hub that checks your hardware
 
 <img src="docs/media/hub.webp" alt="The model hub: a live Hugging Face search for coder models, with a fit verdict on each card" width="100%" />
@@ -151,12 +175,15 @@ only changes the app's own texts, since the model always follows the language yo
 ### 🔐 Private by design
 
 - Conversations only go to the model servers you run: LampixIA has no server of its own.
-- The app goes online for four things only:
+- The app goes online for five things only:
   - the model hub: the Hugging Face API, and model downloads from Hugging Face;
   - llama.cpp builds: the GitHub API;
   - runtime installs, through your package manager;
   - its own updates: it asks GitHub for the latest version number, and nothing else (you
-    can turn this off in **Settings**).
+    can turn this off in **Settings**);
+  - web search, only while the **🌐 Web** button is on: the model's queries go to public
+    search engines or to your SearXNG, and the pages it asks for are read directly. The
+    engines see your IP address, as they would in your browser.
 - An update is installed only if it is signed with the project's key, for the version it
   announces.
 - No account is needed. A Hugging Face token is only needed for gated models.
@@ -167,9 +194,9 @@ Freshness works in three layers:
 
 1. **The context of the moment**, done. The date, time, UTC offset, OS and project go
    into every request. See [`crates/lampix-core/src/context.rs`](crates/lampix-core/src/context.rs).
-2. **Live web search**, next. The model gets `web_search` and `fetch_url` tools through
-   tool calling, and cites its sources. The search backend is pluggable: a local SearXNG
-   by default, or an API key.
+2. **Live web search**, done. The model gets `web_search` and `fetch_url` tools through
+   tool calling, and cites its sources. Searches use a built-in metasearch engine or your
+   own SearXNG. See [`crates/lampix-web`](crates/lampix-web).
 3. **A fresh knowledge base**, built by Dagster pipelines:
    - they ingest documentation, changelogs, releases and security advisories;
    - they chunk and embed them with an open-weight embedding model;
@@ -190,7 +217,9 @@ straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Interface in English, French and Spanish.**
 - [x] **Installers** for Windows, macOS and Linux, built by GitHub Actions for each release.
 - [x] **In-app updates**, signed, in one click.
-- [ ] **M3: web search and tool calling.**
+- [x] **M3: web search and tool calling.** Built-in metasearch or SearXNG, page reading,
+      steps and sources in the answer.
+- [x] **Artifacts.** Sandboxed preview of the HTML and SVG the model writes.
 - [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
 - [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
@@ -256,15 +285,18 @@ flowchart LR
   App --> Llama["lampix-llama<br/>built-in llama.cpp"]
   App --> Runtime["lampix-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["lampix-inference<br/>OpenAI-compatible client"]
+  App --> WebCrate["lampix-web<br/>search, page reading"]
   Hub --> HF[("Hugging Face")]
   Inference --> Servers[("Local model servers")]
+  WebCrate --> Engines[("Search engines, web pages")]
 ```
 
 | Path | Role |
 |---|---|
 | `apps/desktop/` | Tauri v2 app: React and TypeScript UI, Rust backend in `src-tauri/` |
 | `crates/lampix-core/` | Projects, threads, messages, persistence, the prompt context |
-| `crates/lampix-inference/` | Client for OpenAI-compatible servers: discovery, streaming |
+| `crates/lampix-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
+| `crates/lampix-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/lampix-git/` | Repository state and worktrees, through the git CLI |
 | `crates/lampix-hardware/` | CPU, RAM and GPU detection (NVIDIA, AMD, Intel, Apple) |
 | `crates/lampix-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |

@@ -1,6 +1,7 @@
 // No console window behind the app in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod artifacts;
 mod commands;
 mod error;
 mod events;
@@ -10,7 +11,9 @@ mod runner;
 mod secrets;
 mod state;
 mod tasks;
+mod tools;
 mod updates;
+mod web;
 
 use lampix_core::Store;
 use tauri::{Manager, RunEvent};
@@ -21,6 +24,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Updates::default())
+        // Apps written by a model run from their own scheme, isolated (see artifacts.rs).
+        .manage(artifacts::Artifacts::default())
+        .register_asynchronous_uri_scheme_protocol(artifacts::SCHEME, artifacts::protocol)
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             language::restore(&data_dir);
@@ -67,6 +73,12 @@ fn main() {
             updates::update_set_auto_check,
             updates::update_check,
             updates::update_install,
+            artifacts::artifact_put,
+            artifacts::artifact_open_external,
+            artifacts::artifact_save,
+            web::web_settings,
+            web::web_set_settings,
+            web::web_test_searxng,
         ])
         .build(tauri::generate_context!())
         .expect("LampixIA failed to start");

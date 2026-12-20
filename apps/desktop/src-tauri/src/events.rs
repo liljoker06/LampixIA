@@ -1,4 +1,4 @@
-use lampix_core::{Message, ThreadSummary};
+use lampix_core::{Message, ThreadSummary, ToolStep};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -9,7 +9,16 @@ pub const THREAD_EVENT: &str = "lampix:thread";
 pub enum ThreadEvent {
     /// The whole answer so far (at most every ~50 ms). Sending the full text rather
     /// than deltas makes updates idempotent: a late or missed event cannot corrupt it.
-    Progress { thread_id: String, message_id: String, content: String, reasoning: String },
+    Progress {
+        thread_id: String,
+        message_id: String,
+        content: String,
+        reasoning: String,
+        /// The tool calls so far (searches, pages read).
+        steps: Vec<ToolStep>,
+        /// E.g. that the model cannot use tools.
+        notice: Option<String>,
+    },
     /// The answer is over (done, stopped or failed).
     MessageDone { thread_id: String, message: Message },
     /// The thread's status or title changed.

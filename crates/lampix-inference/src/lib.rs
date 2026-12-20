@@ -4,13 +4,15 @@
 mod chat;
 mod endpoint;
 mod sse;
+mod tools;
 
 use lampix_i18n::{pick, tr};
 
-pub use chat::{ChatEvent, ChatMessage, ChatRole, chat_stream};
+pub use chat::{ChatEvent, ChatMessage, ChatOutcome, ChatRole, chat_stream, chat_stream_tools};
 pub use endpoint::{
     Endpoint, EndpointStatus, RuntimeKind, default_endpoints, discover, list_models, probe,
 };
+pub use tools::{ToolCall, ToolSpec};
 
 /// Errors from the inference client. Messages are shown to the user, in the
 /// language of the moment they are displayed.
@@ -20,6 +22,9 @@ pub enum Error {
     Status { status: u16, message: String },
     Invalid(String),
     Server(String),
+    /// The server or the model refused the tools sent with the request; the
+    /// server's own message. Asking again without tools works.
+    ToolsUnsupported(String),
 }
 
 impl std::fmt::Display for Error {
@@ -42,6 +47,11 @@ impl std::fmt::Display for Error {
             Self::Server(message) => {
                 tr!("server error: {message}", "erreur du serveur : {message}", "error del servidor: {message}")
             }
+            Self::ToolsUnsupported(message) => tr!(
+                "this model can't use tools: {message}",
+                "ce modèle ne sait pas utiliser d'outils : {message}",
+                "este modelo no puede usar herramientas: {message}",
+            ),
         };
         f.write_str(&text)
     }
@@ -74,5 +84,16 @@ mod tests {
         assert_eq!(error.to_string(), "the server returned 404: model not found");
         assert_eq!(with_lang(Lang::Fr, || error.to_string()), "le serveur a répondu 404 : model not found");
         assert_eq!(with_lang(Lang::Es, || error.to_string()), "el servidor respondió 404: model not found");
+
+        let error = Error::ToolsUnsupported("gemma does not support tools".into());
+        assert_eq!(error.to_string(), "this model can't use tools: gemma does not support tools");
+        assert_eq!(
+            with_lang(Lang::Fr, || error.to_string()),
+            "ce modèle ne sait pas utiliser d'outils : gemma does not support tools"
+        );
+        assert_eq!(
+            with_lang(Lang::Es, || error.to_string()),
+            "este modelo no puede usar herramientas: gemma does not support tools"
+        );
     }
 }

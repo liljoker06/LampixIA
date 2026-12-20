@@ -17,6 +17,7 @@ lampix-hub = { version = "0.1.0", path = "../../../crates/lampix-hub" }
 lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
 lampix-llama = { version = "0.1.0", path = "../../../crates/lampix-llama" }
 lampix-runtime = { version = "0.1.0", path = "../../../crates/lampix-runtime" }
+lampix-web = { version = "0.1.0", path = "../../../crates/lampix-web" }
 reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # The code generated from tauri.conf.json uses it for the plugins' settings.
@@ -26,6 +27,7 @@ tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
 tauri-plugin-updater = "2.12.0"
 tokio = { version = "1.54.2", features = ["macros", "sync", "time"] }
+url = "2.5.9"
 
 [build-dependencies]
 tauri-build = "2.8.1"

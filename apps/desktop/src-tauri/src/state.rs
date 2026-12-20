@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
@@ -11,6 +11,7 @@ use lampix_hub::ModelDetail;
 use lampix_inference::Endpoint;
 use lampix_llama::{Builds, LlamaCpp, LlamaServer, Library};
 use lampix_runtime::Engines;
+use lampix_web::Web;
 use serde::Serialize;
 use tokio::sync::Notify;
 
@@ -60,10 +61,14 @@ pub struct AppState {
     /// What `server` serves, readable without waiting for a model to load.
     loaded: Mutex<Option<(ServerInfo, Endpoint)>>,
     hf: Mutex<HfAuth>,
+    /// Web search and page reading for the model's tools.
+    pub web: Web,
+    /// Models whose server refused tools during this session, by endpoint id and name.
+    no_tools: Mutex<HashSet<(String, String)>>,
 }
 
 impl AppState {
-    pub fn new(store: Store, data_dir: PathBuf) -> reqwest::Result<Self> {
+    pub fn new(store: Store, data_dir: PathBuf) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .user_agent(concat!("LampixIA/", env!("CARGO_PKG_VERSION")))
@@ -83,7 +88,28 @@ impl AppState {
             server: tokio::sync::Mutex::default(),
             loaded: Mutex::default(),
             hf: Mutex::default(),
+            // Search engines and sites see who is asking: the app, honestly named.
+            web: Web::new(concat!(
+                "LampixIA/",
+                env!("CARGO_PKG_VERSION"),
+                " (+https://github.com/liljoker06/LampixIA)"
+            ))?,
+            no_tools: Mutex::default(),
         })
+    }
+
+    /// Remembers that this model's server refused tools, so the next answers skip them.
+    pub fn forget_tools(&self, endpoint_id: &str, model: &str) {
+        lock(&self.no_tools).insert((endpoint_id.to_owned(), model.to_owned()));
+    }
+
+    pub fn can_use_tools(&self, endpoint_id: &str, model: &str) -> bool {
+        !lock(&self.no_tools).contains(&(endpoint_id.to_owned(), model.to_owned()))
+    }
+
+    /// The context size of the built-in server, when it is the one behind this endpoint.
+    pub fn context_of(&self, endpoint_id: &str) -> Option<u32> {
+        self.loaded().as_ref().filter(|(_, endpoint)| endpoint.id == endpoint_id).map(|(info, _)| info.context)
     }
 
     /// A poisoned lock is recovered: the data itself is still consistent.

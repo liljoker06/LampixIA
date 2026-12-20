@@ -1,7 +1,8 @@
 //! End-to-end tests against a throwaway HTTP server that replays canned responses.
 
 use lampix_inference::{
-    ChatEvent, ChatMessage, Endpoint, Error, RuntimeKind, chat_stream, list_models, probe,
+    ChatEvent, ChatMessage, Endpoint, Error, RuntimeKind, ToolCall, ToolSpec, chat_stream,
+    chat_stream_tools, list_models, probe,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -91,6 +92,118 @@ async fn streams_a_chat_completion() {
     assert!(request.starts_with("POST /v1/chat/completions "), "{request}");
     assert!(request.contains(r#""model":"qwen-test""#), "{request}");
     assert!(request.contains(r#""stream":true"#), "{request}");
+    assert!(!request.contains("tools"), "{request}");
+}
+
+/// A streamed response, closed by the server once sent.
+fn sse(lines: &[&str]) -> String {
+    let body = lines.iter().map(|l| format!("data: {l}\n\n")).collect::<String>();
+    format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n{body}")
+}
+
+fn web_search() -> ToolSpec {
+    ToolSpec::new(
+        "web_search",
+        "Search the web",
+        serde_json::json!({"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}),
+    )
+}
+
+#[tokio::test]
+async fn streams_tool_calls() {
+    let response = sse(&[
+        r#"{"choices":[{"index":0,"delta":{"role":"assistant","content":"Searching."}}]}"#,
+        r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"Xk2pQ9aZb","type":"function","function":{"name":"web_search","arguments":"{\"query\":"}}]}}]}"#,
+        r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"rust\"}"}}]}}]}"#,
+        r#"{"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}"#,
+        "[DONE]",
+    ]);
+    let (endpoint, server) = serve_once(response).await;
+
+    let previous = ToolCall { id: "a1".into(), name: "web_search".into(), arguments: r#"{"query":"x"}"#.into() };
+    let messages = [
+        ChatMessage::user("Hi"),
+        ChatMessage::assistant_calls("", vec![previous]),
+        ChatMessage::tool("a1", "no result"),
+    ];
+    let mut events = Vec::new();
+    let outcome = chat_stream_tools(
+        &reqwest::Client::new(),
+        &endpoint,
+        "qwen-test",
+        &messages,
+        &[web_search()],
+        |e| events.push(e),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(events, vec![ChatEvent::Content("Searching.".into())]);
+    assert_eq!(outcome.finish_reason.as_deref(), Some("tool_calls"));
+    assert_eq!(
+        outcome.tool_calls,
+        vec![ToolCall { id: "Xk2pQ9aZb".into(), name: "web_search".into(), arguments: r#"{"query":"rust"}"#.into() }]
+    );
+    let request = server.await.unwrap();
+    let (_, body) = request.split_once("\r\n\r\n").unwrap();
+    let body: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(body["tools"][0]["type"], "function", "{body}");
+    assert_eq!(body["tools"][0]["function"]["name"], "web_search", "{body}");
+    assert_eq!(body["messages"][1]["tool_calls"][0]["id"], "a1", "{body}");
+    assert_eq!(body["messages"][1]["tool_calls"][0]["function"]["arguments"], r#"{"query":"x"}"#, "{body}");
+    assert_eq!(
+        body["messages"][2],
+        serde_json::json!({"role": "tool", "content": "no result", "tool_call_id": "a1"}),
+        "{body}"
+    );
+}
+
+#[tokio::test]
+async fn recognises_a_server_refusing_tools() {
+    // Ollama, for a model whose template has no tools.
+    let body = r#"{"error":{"message":"registry.ollama.ai/library/gemma3:4b does not support tools","type":"api_error","param":null,"code":null}}"#;
+    let (endpoint, _server) = serve_once(http("400 Bad Request", "application/json", body)).await;
+    let result = chat_stream_tools(
+        &reqwest::Client::new(),
+        &endpoint,
+        "gemma3:4b",
+        &[ChatMessage::user("hi")],
+        &[web_search()],
+        |_| {},
+    )
+    .await;
+    assert!(
+        matches!(&result, Err(Error::ToolsUnsupported(m)) if m.ends_with("does not support tools")),
+        "{result:?}"
+    );
+
+    // The same refusal sent in the stream, before anything else.
+    let error = r#"{"error":{"message":"this template does not support tools"}}"#;
+    let (endpoint, _server) = serve_once(sse(&[error])).await;
+    let result = chat_stream_tools(
+        &reqwest::Client::new(),
+        &endpoint,
+        "x",
+        &[ChatMessage::user("hi")],
+        &[web_search()],
+        |_| {},
+    )
+    .await;
+    assert!(matches!(result, Err(Error::ToolsUnsupported(_))), "{result:?}");
+
+    // Once the answer has started, an error is a failure of the answer.
+    let content = r#"{"choices":[{"delta":{"content":"Hel"}}]}"#;
+    let (endpoint, _server) = serve_once(sse(&[content, error])).await;
+    let result = chat_stream_tools(
+        &reqwest::Client::new(),
+        &endpoint,
+        "x",
+        &[ChatMessage::user("hi")],
+        &[web_search()],
+        |_| {},
+    )
+    .await;
+    assert!(matches!(result, Err(Error::Server(_))), "{result:?}");
 }
 
 #[tokio::test]
