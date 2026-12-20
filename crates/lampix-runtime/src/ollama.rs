@@ -10,16 +10,143 @@ use futures_util::StreamExt;
 use lampix_core::{Cancel, Progress};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, ProgressFn, Result, command::until_cancelled, package::of, paths};
+use crate::{Error, ProgressFn, Result, command::until_cancelled, package::of, paths, process::Proc};
 
+/// Where Ollama listens when `OLLAMA_HOST` is not set.
 pub const DEFAULT_URL: &str = "http://127.0.0.1:11434";
 
-/// Processes of a running Ollama, tray app first (it restarts the server it owns).
-pub(crate) const PROCESSES: &[&str] = if cfg!(windows) {
-    &["ollama app.exe", "ollama.exe", "ollama_llama_server.exe"]
-} else {
-    &["Ollama", "ollama", "ollama_llama_server"]
-};
+/// Where this machine's Ollama answers: `OLLAMA_HOST` when set (the server reads it too),
+/// [`DEFAULT_URL`] otherwise. Use it rather than `DEFAULT_URL`.
+pub fn default_url() -> String {
+    match std::env::var("OLLAMA_HOST") {
+        Ok(value) if !value.trim().is_empty() => url_from_host(&value),
+        _ => DEFAULT_URL.to_owned(),
+    }
+}
+
+/// The URL a client uses for an `OLLAMA_HOST` value, by Ollama's own rules: without a
+/// scheme, http on port 11434; `http://host` alone means port 80, `https://host` 443.
+/// "Any address" hosts (`0.0.0.0`, `::`, empty) mean this machine.
+pub fn url_from_host(value: &str) -> String {
+    let value = value.trim();
+    let (scheme, rest, default_port) = match value.split_once("://") {
+        None => ("http", value, 11434),
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => ("https", rest, 443),
+        Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => ("http", rest, 80),
+        Some((_, rest)) => ("http", rest, 11434),
+    };
+    let host_port = rest.split('/').next().unwrap_or_default();
+    let (host, port) = split_host_port(host_port);
+    let port = port.and_then(|p| p.parse::<u16>().ok()).unwrap_or(default_port);
+    let host = match host.trim_matches(['[', ']']) {
+        "" | "0.0.0.0" | "::" => "127.0.0.1".to_owned(),
+        ipv6 if ipv6.contains(':') => format!("[{ipv6}]"),
+        name => name.to_owned(),
+    };
+    format!("{scheme}://{host}:{port}")
+}
+
+/// "host:port", "[::1]:port", "host", "::1" → (host, port).
+fn split_host_port(text: &str) -> (&str, Option<&str>) {
+    if let Some(rest) = text.strip_prefix('[')
+        && let Some((host, after)) = rest.split_once(']')
+    {
+        return (host, after.strip_prefix(':'));
+    }
+    match text.split_once(':') {
+        Some((host, port)) if !port.contains(':') => (host, Some(port)),
+        _ => (text, None),
+    }
+}
+
+/// The URL points at this machine, so a process scan tells whether a server can answer.
+pub(crate) fn is_local(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let (host, _) = split_host_port(rest.split('/').next().unwrap_or_default());
+    matches!(host.to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1" | "0.0.0.0" | "")
+}
+
+/// The port of a URL, for the status line.
+pub(crate) fn port(url: &str) -> Option<u16> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    split_host_port(rest.split('/').next().unwrap_or_default()).1?.parse().ok()
+}
+
+/// What an Ollama process is, from its name and command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// The tray / desktop app. It restarts a server it owns, so it stops first.
+    App,
+    /// `ollama serve`.
+    Server,
+    /// A model runner the server spawned (`ollama runner …`, or `ollama_llama_server` before).
+    Runner,
+    /// An `ollama` whose command line cannot be read (another user's, an elevated one):
+    /// maybe a server. Looked at, never killed.
+    Unknown,
+    /// A command-line session (`ollama run`, `ollama pull`…): never touched.
+    Client,
+}
+
+impl Role {
+    /// Part of a running server: worth probing for.
+    pub fn serves(self) -> bool {
+        !matches!(self, Role::Client)
+    }
+
+    /// Order in which `stop` kills, `None` for what it leaves alone.
+    pub fn stop_rank(self) -> Option<u8> {
+        match self {
+            Role::App => Some(0),
+            Role::Server => Some(1),
+            Role::Runner => Some(2),
+            Role::Unknown | Role::Client => None,
+        }
+    }
+}
+
+/// Runner program names; Linux cuts `ollama_llama_server` to 15 characters.
+const RUNNERS: [&str; 3] = ["ollama_llama_server", "ollama_llama_se", "ollama_runner"];
+
+/// Program names worth a closer look (see `process::find`).
+pub(crate) fn is_program(program: &str) -> bool {
+    matches!(program, "ollama" | "ollama app") || RUNNERS.contains(&program)
+}
+
+/// The role of an Ollama process, `None` for any other process.
+pub(crate) fn role(process: &Proc) -> Option<Role> {
+    let programs = process.programs();
+    let in_macos_bundle =
+        process.launched_from().is_some_and(|path| path.contains("ollama.app/contents/macos/"));
+    if programs.iter().any(|p| p == "ollama app")
+        || in_macos_bundle
+        || (process.name == "Ollama" && process.subcommand().is_none())
+    {
+        return Some(Role::App);
+    }
+    if programs.iter().any(|p| RUNNERS.contains(&p.as_str())) {
+        return Some(Role::Runner);
+    }
+    if !programs.iter().any(|p| p == "ollama") {
+        return None;
+    }
+    if process.cmd.is_empty() {
+        return Some(Role::Unknown);
+    }
+    Some(match process.subcommand().as_deref() {
+        Some("serve") => Role::Server,
+        Some("runner") => Role::Runner,
+        _ => Role::Client,
+    })
+}
+
+/// The processes `stop` ends, in order: app, server, runners. CLI sessions stay.
+pub(crate) fn to_stop(processes: &[Proc]) -> Vec<Proc> {
+    let mut ranked: Vec<(u8, &Proc)> =
+        processes.iter().filter_map(|p| Some((role(p)?.stop_rank()?, p))).collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, p)| p.clone()).collect()
+}
 
 /// A model in Ollama's local store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -323,6 +450,99 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    fn roles(samples: &[(&str, &str)]) -> Vec<Option<Role>> {
+        samples.iter().map(|(name, line)| role(&Proc::sample(name, line))).collect()
+    }
+
+    #[test]
+    fn tells_the_server_from_cli_sessions_on_windows() {
+        use Role::*;
+        let found = roles(&[
+            ("ollama app.exe", r#""C:\Users\x\AppData\Local\Programs\Ollama\ollama app.exe""#),
+            ("ollama.exe", r#""C:\Users\x\AppData\Local\Programs\Ollama\ollama.exe" serve"#),
+            ("ollama.exe", r"C:\Users\x\AppData\Local\Programs\Ollama\ollama.exe runner --model C:\m --port 53000"),
+            ("ollama_llama_server.exe", r"C:\o\lib\ollama\runners\cuda_v12\ollama_llama_server.exe --model x"),
+            ("ollama.exe", "ollama run qwen3:8b"),
+            ("Ollama.exe", r#""C:\Program Files\Ollama\ollama.exe" pull qwen3"#),
+            ("OLLAMA.EXE", "OLLAMA.EXE --verbose run x"),
+            ("ollama.exe", "ollama"),
+            ("ollama.exe", ""),
+            ("notepad.exe", "notepad.exe serve"),
+        ]);
+        let expected =
+            [Some(App), Some(Server), Some(Runner), Some(Runner), Some(Client), Some(Client), Some(Client), Some(Client), Some(Unknown), None];
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn tells_the_server_from_cli_sessions_on_unix() {
+        use Role::*;
+        let found = roles(&[
+            ("Ollama", "/Applications/Ollama.app/Contents/MacOS/Ollama"),
+            ("ollama", "/Applications/Ollama.app/Contents/Resources/ollama serve"),
+            ("ollama", "/usr/local/bin/ollama serve"),
+            ("ollama", "/usr/local/bin/ollama runner --ollama-engine --port 41000"),
+            ("ollama_llama_se", "/usr/lib/ollama/runners/cpu_avx2/ollama_llama_server --model /x"),
+            ("ollama", "ollama run llama3"),
+            ("ollama", "/opt/homebrew/bin/ollama list"),
+            ("Ollama", ""),
+            ("ollama", ""),
+            ("bash", "bash -c ollama serve"),
+        ]);
+        let expected =
+            [Some(App), Some(Server), Some(Server), Some(Runner), Some(Runner), Some(Client), Some(Client), Some(App), Some(Unknown), None];
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn stops_app_then_server_then_runners_and_spares_the_rest() {
+        let processes = [
+            Proc::sample("ollama.exe", "ollama.exe runner --model x"),
+            Proc::sample("ollama.exe", "ollama.exe run qwen3"),
+            Proc::sample("ollama.exe", "ollama.exe serve"),
+            Proc::sample("ollama.exe", ""),
+            Proc::sample("ollama app.exe", r#""C:\o\ollama app.exe""#),
+        ];
+        let stopped: Vec<Option<Role>> = to_stop(&processes).iter().map(role).collect();
+        assert_eq!(stopped, [Some(Role::App), Some(Role::Server), Some(Role::Runner)]);
+        assert!(Role::Unknown.serves() && !Role::Client.serves());
+    }
+
+    #[test]
+    fn reads_ollama_host_like_ollama_does() {
+        let cases = [
+            ("0.0.0.0", "http://127.0.0.1:11434"),
+            ("0.0.0.0:8080", "http://127.0.0.1:8080"),
+            (":11500", "http://127.0.0.1:11500"),
+            ("127.0.0.1:11434", "http://127.0.0.1:11434"),
+            ("localhost", "http://localhost:11434"),
+            ("gpu-box.lan:9000", "http://gpu-box.lan:9000"),
+            ("http://gpu-box.lan", "http://gpu-box.lan:80"),
+            ("https://ollama.example.com", "https://ollama.example.com:443"),
+            ("HTTP://10.0.0.2:11434/", "http://10.0.0.2:11434"),
+            ("[::1]:11434", "http://[::1]:11434"),
+            ("::", "http://127.0.0.1:11434"),
+            ("[::]:9999", "http://127.0.0.1:9999"),
+            ("fe80::1", "http://[fe80::1]:11434"),
+            ("host:notaport", "http://host:11434"),
+            ("  0.0.0.0  ", "http://127.0.0.1:11434"),
+        ];
+        for (value, url) in cases {
+            assert_eq!(url_from_host(value), url, "OLLAMA_HOST={value}");
+        }
+    }
+
+    #[test]
+    fn knows_local_urls_and_ports() {
+        assert!(is_local(DEFAULT_URL));
+        assert!(is_local("http://localhost:11434/v1"));
+        assert!(is_local("http://[::1]:11434"));
+        assert!(!is_local("http://gpu-box.lan:11434"));
+        assert_eq!(port(DEFAULT_URL), Some(11434));
+        assert_eq!(port("https://ollama.example.com:443"), Some(443));
+        assert_eq!(port("http://[::1]:8080"), Some(8080));
+    }
 
     #[test]
     fn builds_hugging_face_names() {

@@ -112,11 +112,11 @@ async fn install_run_on_cpu_and_gpu() {
     eprintln!("cpu build installed in {:.1?}", started.elapsed());
 
     let started = Instant::now();
-    let detail = lampix_hub::model_detail(&client, REPO).await.unwrap();
+    let detail = lampix_hub::model_detail(&client, REPO, None).await.unwrap();
     let variant = detail.variants.iter().find(|v| v.quant == QUANT).expect("quant exists");
     let library = Library::new(&dir);
     let model = library
-        .install(&client, &detail.summary, variant, detail.meta.as_ref(), &progress, &cancel)
+        .install(&client, &detail.summary, variant, detail.meta.as_ref(), None, &progress, &cancel)
         .await
         .unwrap();
     eprintln!("model {} ({} MB) downloaded in {:.1?}", model.id, model.size >> 20, started.elapsed());
@@ -146,4 +146,33 @@ async fn install_run_on_cpu_and_gpu() {
     llama.uninstall().await.unwrap();
     assert!(llama.installed().is_none());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A gated GGUF repository (Google's Gemma terms must be accepted first).
+const GATED_REPO: &str = "google/gemma-3-1b-it-qat-q4_0-gguf";
+
+#[tokio::test]
+#[ignore = "network: asks Hugging Face for a gated file (downloads nothing)"]
+async fn gated_model_without_a_token_is_explained() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/llama-gated");
+    let _ = std::fs::remove_dir_all(&dir);
+    let client = reqwest::Client::new();
+    let detail = lampix_hub::model_detail(&client, GATED_REPO, None).await.unwrap();
+    assert!(detail.summary.gated, "{GATED_REPO} is no longer gated");
+    let variant = &detail.variants[0];
+
+    let library = Library::new(&dir);
+    let progress = |_: Progress| {};
+    let error = library
+        .install(&client, &detail.summary, variant, detail.meta.as_ref(), None, &progress, &Cancel::default())
+        .await
+        .unwrap_err();
+    eprintln!("{error}");
+    assert!(
+        matches!(&error, lampix_llama::Error::Hub(lampix_hub::Error::Gated { repo, with_token: false }) if repo == GATED_REPO),
+        "{error:?}"
+    );
+    assert!(library.list().unwrap().is_empty());
+    library.delete(&Library::id_for(GATED_REPO, &variant.quant)).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }

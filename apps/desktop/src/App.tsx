@@ -2,10 +2,12 @@ import { useEffect } from "react";
 import { HubView } from "./components/HubView";
 import { RightPanel } from "./components/RightPanel";
 import { RuntimesView } from "./components/RuntimesView";
+import { SettingsView } from "./components/SettingsView";
 import { Sidebar } from "./components/Sidebar";
 import { ThreadView } from "./components/ThreadView";
 import { Toasts } from "./components/Toasts";
 import { useEngines } from "./lib/engines";
+import { useSettings } from "./lib/settings";
 import { useApp } from "./lib/store";
 
 export default function App() {
@@ -18,6 +20,7 @@ export default function App() {
   useEffect(() => {
     void init();
     void initEngines(); // tasks keep running and reporting whatever the view
+    void useSettings.getState().loadHf(); // the hub needs to know whether a token is set
   }, [init, initEngines]);
 
   if (!ready) {
@@ -39,6 +42,7 @@ export default function App() {
       )}
       {view === "hub" && <HubView />}
       {view === "runtimes" && <RuntimesView />}
+      {view === "settings" && <SettingsView />}
       <Toasts />
     </div>
   );

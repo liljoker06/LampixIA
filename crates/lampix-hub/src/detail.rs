@@ -4,7 +4,7 @@ use reqwest::header::RANGE;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, GgufMeta, HF_BASE, ModelSummary, Result, check,
+    Error, GgufMeta, HF_BASE, ModelSummary, Result, authorize, check_with,
     naming::{quant_label, split_part, strip_split_suffix},
     parse_metadata,
     search::{ApiModel, ApiSibling},
@@ -49,9 +49,13 @@ pub fn file_url(repo: &str, path: &str) -> String {
     url.into()
 }
 
-pub async fn model_detail(client: &reqwest::Client, repo: &str) -> Result<ModelDetail> {
+/// A model page: its quantized variants and the shape read from a GGUF header.
+/// `token` (optional) opens gated and private repositories; it is sent to
+/// huggingface.co only.
+pub async fn model_detail(client: &reqwest::Client, repo: &str, token: Option<&str>) -> Result<ModelDetail> {
     let mut url = reqwest::Url::parse(HF_BASE).expect("valid base URL");
     url.path_segments_mut().expect("base URL has a path").extend(["api", "models"]).extend(repo.split('/'));
+    let url = url.to_string();
     let params = [
         ("blobs", "true"),
         ("expand[]", "siblings"),
@@ -64,34 +68,39 @@ pub async fn model_detail(client: &reqwest::Client, repo: &str) -> Result<ModelD
         ("expand[]", "pipeline_tag"),
         ("expand[]", "gated"),
     ];
-    let response = client.get(url).query(&params).send().await?;
-    let mut model: ApiModel = check(response).await?.json().await?;
+    let response = authorize(client.get(&url), &url, token).query(&params).send().await?;
+    let with_token = crate::token_for(&url, token).is_some();
+    let mut model: ApiModel = check_with(response, Some(repo), with_token).await?.json().await?;
     let siblings = std::mem::take(&mut model.siblings);
     let summary = model.into_summary();
     let variants = group_variants(&siblings);
 
     // Every quantization shares the same shape: read the smallest header that
     // describes a model (a repo may also hold adapters with a model-like name).
+    // A gated repository still shows its page: only the header stays unknown.
     let mut meta = None;
     for file in variants.iter().filter_map(|v| v.files.first()).take(3) {
-        if let Ok(m) = fetch_meta(client, repo, &file.path).await
-            && m.block_count.is_some()
-            && m.kind.as_deref() != Some("adapter")
-            && !is_drafter(&m)
-        {
-            meta = Some(m);
-            break;
+        match fetch_meta(client, repo, &file.path, token).await {
+            Ok(m) if m.block_count.is_some() && m.kind.as_deref() != Some("adapter") && !is_drafter(&m) => {
+                meta = Some(m);
+                break;
+            }
+            // Every file of the repo answers the same: no use asking again.
+            Err(Error::Gated { .. } | Error::InvalidToken) => break,
+            _ => {}
         }
     }
     Ok(ModelDetail { summary, variants, meta })
 }
 
 /// Reads the GGUF header with a range request: half a megabyte instead of gigabytes.
-async fn fetch_meta(client: &reqwest::Client, repo: &str, path: &str) -> Result<GgufMeta> {
+async fn fetch_meta(client: &reqwest::Client, repo: &str, path: &str, token: Option<&str>) -> Result<GgufMeta> {
     const HEAD: usize = 512 * 1024;
+    let url = file_url(repo, path);
+    let with_token = crate::token_for(&url, token).is_some();
     let response =
-        client.get(file_url(repo, path)).header(RANGE, format!("bytes=0-{}", HEAD - 1)).send().await?;
-    let mut response = check(response).await?;
+        authorize(client.get(&url), &url, token).header(RANGE, format!("bytes=0-{}", HEAD - 1)).send().await?;
+    let mut response = check_with(response, Some(repo), with_token).await?;
     let mut bytes = Vec::with_capacity(HEAD);
     // A server that ignores the range sends the whole file: stop reading early.
     while bytes.len() < HEAD

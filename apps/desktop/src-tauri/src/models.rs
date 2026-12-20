@@ -18,6 +18,7 @@ use tauri::{AppHandle, State};
 
 use crate::{
     error::CmdResult,
+    secrets,
     state::{AppState, ServerInfo},
     tasks::{Task, TaskKind},
 };
@@ -69,7 +70,9 @@ pub async fn hub_search(
     device: Device,
 ) -> CmdResult<Vec<HubHit>> {
     let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT };
-    let (models, hardware) = tokio::join!(lampix_hub::search(&state.http, &query), state.hardware(false));
+    let token = state.hf_token().await;
+    let (models, hardware) =
+        tokio::join!(lampix_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
     let (models, hardware) = (models?, hardware?);
     Ok(models
         .into_iter()
@@ -309,10 +312,12 @@ pub async fn model_install(
                 .cloned()
                 .ok_or_else(|| anyhow!("Variante {quant} introuvable pour {repo_id}"))?;
             let library = state.library.clone();
+            let token = state.hf_token().await;
             let title = format!("Téléchargement de {} ({quant})", detail.summary.name);
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
+                let token = token.as_deref();
                 library
-                    .install(&http, &detail.summary, &variant, detail.meta.as_ref(), &*progress, &cancel)
+                    .install(&http, &detail.summary, &variant, detail.meta.as_ref(), token, &*progress, &cancel)
                     .await?;
                 Ok(())
             })?
@@ -321,7 +326,7 @@ pub async fn model_install(
             let name = ollama::hf_model_name(&repo_id, &quant);
             let title = format!("Téléchargement dans Ollama de {} ({quant})", short_name(&repo_id));
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
-                ollama::pull(&http, ollama::DEFAULT_URL, &name, &*progress, &cancel).await?;
+                ollama::pull(&http, &ollama::default_url(), &name, &*progress, &cancel).await?;
                 Ok(())
             })?
         }
@@ -360,7 +365,7 @@ pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String
             }
             state.library.delete(&id)?;
         }
-        Target::Ollama => ollama::delete(&state.http, ollama::DEFAULT_URL, &id).await?,
+        Target::Ollama => ollama::delete(&state.http, &ollama::default_url(), &id).await?,
     }
     Ok(())
 }
@@ -431,8 +436,12 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
              Essayez un contexte plus court ou une quantification plus légère.",
             gib(fit.needed)
         ),
-        (_, Verdict::Gpu | Verdict::Hybrid) => fit.gpu_layers,
+        // Everything fits: all layers, the output layer included (llama.cpp
+        // counts one more layer than the GGUF block count).
+        (_, Verdict::Gpu) => None,
+        (_, Verdict::Hybrid) => fit.gpu_layers,
     };
+    let all_layers = model.meta.as_ref().and_then(|m| m.block_count).map(|n| n + 1);
 
     let logs = state.data_dir.join("logs");
     std::fs::create_dir_all(&logs).context("Impossible de créer le dossier des journaux")?;
@@ -452,7 +461,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
         alias,
         device,
         context,
-        gpu_layers: started.gpu_layers(),
+        gpu_layers: all_layers.map_or(started.gpu_layers(), |n| started.gpu_layers().min(n)),
         port: started.port(),
     };
     let endpoint = Endpoint::new(LAMPIX_ENDPOINT, RuntimeKind::LlamaCpp, "LampixIA (llama.cpp)", started.base_url());
@@ -482,6 +491,79 @@ pub async fn unload(state: &AppState) {
 /// The built-in endpoint, when a model is loaded.
 pub fn lampix_endpoint(state: &AppState) -> Option<Endpoint> {
     state.loaded().as_ref().map(|(_, endpoint)| endpoint.clone())
+}
+
+// ---------------------------------------------------------------- Hugging Face token
+
+#[derive(Serialize)]
+pub struct HfTokenStatus {
+    set: bool,
+    user: Option<String>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn hf_token_status(state: State<'_, AppState>) -> CmdResult<HfTokenStatus> {
+    let read = tauri::async_runtime::spawn_blocking(secrets::hf_token).await?;
+    let token = match read {
+        Ok(token) => token,
+        Err(error) => return Ok(HfTokenStatus { set: false, user: None, error: Some(secrets::describe(&error)) }),
+    };
+    let known_user = {
+        let mut hf = state.hf();
+        if hf.token != token {
+            hf.user = None;
+        }
+        hf.loaded = true;
+        hf.token = token.clone();
+        hf.user.clone()
+    };
+    let Some(token) = token else {
+        return Ok(HfTokenStatus { set: false, user: None, error: None });
+    };
+    if known_user.is_some() {
+        return Ok(HfTokenStatus { set: true, user: known_user, error: None });
+    }
+    // Offline is not an error: the token stays set, the name comes later.
+    let (user, error) = match lampix_hub::whoami(&state.http, &token).await {
+        Ok(user) => (Some(user.name), None),
+        Err(error @ lampix_hub::Error::InvalidToken) => (None, Some(error.to_string())),
+        Err(_) => (None, None),
+    };
+    state.hf().user.clone_from(&user);
+    Ok(HfTokenStatus { set: true, user, error })
+}
+
+#[tauri::command]
+pub async fn hf_token_set(state: State<'_, AppState>, token: String) -> CmdResult<HfTokenStatus> {
+    let token = token.trim().to_owned();
+    if token.is_empty() {
+        return Err(anyhow!("Le jeton est vide.").into());
+    }
+    // Checked before it is stored: a typo never ends up in the keychain.
+    let user = lampix_hub::whoami(&state.http, &token).await?;
+    let stored = token.clone();
+    tauri::async_runtime::spawn_blocking(move || secrets::set_hf_token(&stored))
+        .await?
+        .map_err(|e| anyhow!(secrets::describe(&e)))?;
+    {
+        let mut hf = state.hf();
+        hf.loaded = true;
+        hf.token = Some(token);
+        hf.user = Some(user.name.clone());
+    }
+    state.forget_details();
+    Ok(HfTokenStatus { set: true, user: Some(user.name), error: None })
+}
+
+#[tauri::command]
+pub async fn hf_token_clear(state: State<'_, AppState>) -> CmdResult<()> {
+    tauri::async_runtime::spawn_blocking(secrets::clear_hf_token)
+        .await?
+        .map_err(|e| anyhow!(secrets::describe(&e)))?;
+    *state.hf() = crate::state::HfAuth { loaded: true, token: None, user: None };
+    state.forget_details();
+    Ok(())
 }
 
 // ---------------------------------------------------------------- tasks
@@ -534,7 +616,8 @@ fn is_running(task: &Task) -> bool {
 /// Ollama answers in milliseconds, while on Windows a refused connection to
 /// localhost takes about 2 s: the short timeout keeps pages fast.
 async fn ollama_models(state: &AppState) -> Option<Vec<OllamaModel>> {
-    let list = ollama::list(&state.http, ollama::DEFAULT_URL);
+    let url = ollama::default_url();
+    let list = ollama::list(&state.http, &url);
     tokio::time::timeout(Duration::from_millis(500), list).await.ok()?.ok()
 }
 

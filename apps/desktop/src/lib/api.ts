@@ -4,6 +4,7 @@ import type {
   Device,
   EndpointStatus,
   HardwareInfo,
+  HfTokenStatus,
   HubHit,
   HubModel,
   LlamaVariants,
@@ -69,6 +70,11 @@ export const api = {
   // Background tasks
   tasksList: () => invoke<Task[]>("tasks_list"),
   taskCancel: (taskId: string) => invoke<void>("task_cancel", { taskId }),
+
+  // Hugging Face token (stored in the OS keychain by the backend)
+  hfTokenStatus: () => invoke<HfTokenStatus>("hf_token_status"),
+  hfTokenSet: (token: string) => invoke<HfTokenStatus>("hf_token_set", { token }),
+  hfTokenClear: () => invoke<void>("hf_token_clear"),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>

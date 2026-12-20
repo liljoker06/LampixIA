@@ -49,6 +49,9 @@ pub enum Error {
     Invalid(String),
     #[error("opération annulée")]
     Cancelled,
+    /// Hugging Face refused a file: gated repository, refused token…
+    #[error(transparent)]
+    Hub(#[from] lampix_hub::Error),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
@@ -125,7 +128,7 @@ mod tests {
         let library = Library::new(Path::new("unused"));
         let summary = sample_summary();
         let variant = sample_variant();
-        assert_send(library.install(&client, &summary, &variant, None, &progress, &cancel));
+        assert_send(library.install(&client, &summary, &variant, None, Some("hf_token"), &progress, &cancel));
 
         let build = InstalledBuild {
             tag: "b1".into(),

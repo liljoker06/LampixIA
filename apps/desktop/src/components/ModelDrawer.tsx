@@ -1,9 +1,10 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Download, ExternalLink, Lock, RefreshCw, TriangleAlert, WifiOff, X } from "lucide-react";
+import { Check, Download, ExternalLink, KeyRound, Lock, RefreshCw, TriangleAlert, WifiOff, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { modelSubject, ollamaName, runningFor, useEngines } from "../lib/engines";
 import { activeParams, bytes, contextLabel, params, shortDate, since } from "../lib/format";
 import { useHub } from "../lib/hub";
+import { useSettings } from "../lib/settings";
 import { useApp } from "../lib/store";
 import type { Fit, GgufMeta, HubModel, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
 import { Button, EmptyState, FitBadge, Pill, Segmented, Spinner, fitExplanation } from "./controls";
@@ -19,6 +20,7 @@ export function ModelDrawer() {
   const context = useHub((s) => s.context);
   const open = useHub((s) => s.open);
   const loadDetail = useHub((s) => s.loadDetail);
+  const setView = useApp((s) => s.setView);
   const hit = useHub((s) => s.hits.find((h) => h.model.id === s.openId));
   if (!openId) return null;
 
@@ -52,9 +54,16 @@ export function ModelDrawer() {
               icon={<WifiOff size={24} />}
               title="Impossible de lire ce modèle"
               action={
-                <Button icon={<RefreshCw size={13} />} onClick={() => void loadDetail()} busy={loading}>
-                  Réessayer
-                </Button>
+                <div className="flex gap-2">
+                  {/jeton hugging face|accès restreint/i.test(error) && (
+                    <Button icon={<KeyRound size={13} />} onClick={() => setView("settings")}>
+                      Paramètres
+                    </Button>
+                  )}
+                  <Button icon={<RefreshCw size={13} />} onClick={() => void loadDetail()} busy={loading}>
+                    Réessayer
+                  </Button>
+                </div>
               }
             >
               {error}
@@ -90,12 +99,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
 
   return (
     <div className="space-y-5 p-4">
-      {summary.gated && (
-        <Notice icon={<Lock size={14} />} tone="warn">
-          Modèle à accès restreint : son auteur demande d'accepter des conditions sur Hugging Face. LampixIA ne
-          gère pas encore la connexion à un compte, le téléchargement risque d'être refusé.
-        </Notice>
-      )}
+      {summary.gated && <GatedNotice repoId={summary.id} target={effectiveTarget} />}
 
       <Facts
         items={[
@@ -178,7 +182,10 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
                 installedLampix={installed.lampix.has(variant.quant.toLowerCase())}
                 installedOllama={installed.ollama.has(variant.quant.toLowerCase())}
                 gated={summary.gated}
-                running={runningFor(tasks, modelSubject(summary.id, variant.quant))}
+                running={
+                  runningFor(tasks, modelSubject(summary.id, variant.quant, "lampix")) ??
+                  runningFor(tasks, modelSubject(summary.id, variant.quant, "ollama"))
+                }
                 onInstall={() => void installModel(summary.id, variant.quant, effectiveTarget)}
               />
             ))}
@@ -248,7 +255,7 @@ function VariantRow({
               onClick={onInstall}
               title={
                 gated
-                  ? "Accès restreint : le téléchargement risque d'être refusé"
+                  ? "Accès restreint : il faut un jeton Hugging Face et avoir accepté les conditions du modèle"
                   : fit?.verdict === "tooBig"
                     ? "Trop gros pour cette machine avec ces réglages : réduis le contexte ou choisis une variante plus légère"
                     : `Télécharger ${repoId} ${variant.quant}`
@@ -266,6 +273,55 @@ function VariantRow({
         </p>
       )}
     </div>
+  );
+}
+
+/** What a gated repository needs before its files can be downloaded. */
+function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
+  const hf = useSettings((s) => s.hf);
+  const setView = useApp((s) => s.setView);
+  const modelPage = `https://huggingface.co/${repoId}`;
+  const link = (label: string, url: string) => (
+    <button
+      type="button"
+      onClick={() => void openUrl(url)}
+      className="inline-flex items-center gap-0.5 text-accent underline underline-offset-2"
+    >
+      {label} <ExternalLink size={10} />
+    </button>
+  );
+
+  return (
+    <Notice icon={<Lock size={14} />} tone="warn">
+      {hf?.set ? (
+        <p>
+          Modèle à accès restreint. Ton jeton Hugging Face est enregistré
+          {hf.user ? ` (${hf.user})` : ""} : accepte une fois les conditions sur {link("la page du modèle", modelPage)},
+          puis installe.
+        </p>
+      ) : (
+        <>
+          <p>
+            Modèle à accès restreint : son auteur demande d'accepter des conditions sur Hugging Face, et le
+            téléchargement passe par ton compte. Ajoute un jeton Hugging Face, puis accepte les conditions sur{" "}
+            {link("la page du modèle", modelPage)}.
+          </p>
+          <div className="mt-2">
+            <Button icon={<KeyRound size={12} />} onClick={() => setView("settings")}>
+              Ajouter un jeton
+            </Button>
+          </div>
+        </>
+      )}
+      {target === "ollama" && (
+        <p className="mt-2 text-amber-100/70">
+          Ollama télécharge avec sa propre identité, pas avec ton jeton : ajoute sa clé publique
+          (<code className="font-mono text-[11px]">~/.ollama/id_ed25519.pub</code>) à ton compte sur{" "}
+          {link("huggingface.co/settings/keys", "https://huggingface.co/settings/keys")}, ou choisis « LampixIA
+          intégré ».
+        </p>
+      )}
+    </Notice>
   );
 }
 

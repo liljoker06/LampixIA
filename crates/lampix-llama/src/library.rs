@@ -168,12 +168,19 @@ impl Library {
 
     /// Downloads `variant` of `summary` (resumable, checked against the published
     /// SHA-256) and records it. Installing a model already there does nothing.
+    ///
+    /// `token` (optional) is the user's Hugging Face token, for gated and private
+    /// repositories: it goes to huggingface.co only, never to the CDN the files are
+    /// redirected to. A gated repository without access fails with
+    /// `Error::Hub(lampix_hub::Error::Gated { .. })`.
+    #[allow(clippy::too_many_arguments)]
     pub async fn install(
         &self,
         client: &reqwest::Client,
         summary: &ModelSummary,
         variant: &Variant,
         meta: Option<&GgufMeta>,
+        token: Option<&str>,
         progress: &(dyn Fn(Progress) + Send + Sync),
         cancel: &Cancel,
     ) -> Result<LocalModel> {
@@ -201,11 +208,14 @@ impl Library {
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(io_err(format!("création de {}", parent.display())))?;
             }
+            let url = file_url(&summary.id, &file.path);
             let spec = FileSpec {
-                url: file_url(&summary.id, &file.path),
+                token: lampix_hub::token_for(&url, token),
+                url,
                 dest: target,
                 size: Some(file.size),
                 sha256: file.sha256.as_deref(),
+                repo: Some(&summary.id),
             };
             download::fetch(client, &spec, &mut meter, cancel).await?;
         }
@@ -359,7 +369,7 @@ mod tests {
         };
         let progress = |_: Progress| {};
         let error = library
-            .install(&reqwest::Client::new(), &sample_summary(), &variant, None, &progress, &Cancel::default())
+            .install(&reqwest::Client::new(), &sample_summary(), &variant, None, None, &progress, &Cancel::default())
             .await
             .unwrap_err();
         assert!(matches!(error, Error::Invalid(_)), "{error}");

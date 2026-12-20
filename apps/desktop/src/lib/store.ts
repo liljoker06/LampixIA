@@ -19,8 +19,8 @@ export interface Toast {
   kind: "error" | "success";
 }
 
-/** Main area: the chat, the model hub or the runtimes manager. */
-export type View = "threads" | "hub" | "runtimes";
+/** Main area: the chat, the model hub, the runtimes manager or the settings. */
+export type View = "threads" | "hub" | "runtimes" | "settings";
 
 interface AppState {
   ready: boolean;

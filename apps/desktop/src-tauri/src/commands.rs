@@ -71,7 +71,7 @@ pub fn delete_thread(state: State<'_, AppState>, thread_id: String) -> CmdResult
 
 #[tauri::command]
 pub async fn discover_models(state: State<'_, AppState>) -> CmdResult<Vec<EndpointStatus>> {
-    let mut endpoints = lampix_inference::default_endpoints();
+    let mut endpoints = known_endpoints();
     endpoints.extend(models::lampix_endpoint(&state));
     Ok(lampix_inference::discover(&state.http, &endpoints).await)
 }
@@ -194,8 +194,17 @@ fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
             anyhow!("Aucun modèle n'est chargé dans le moteur intégré : chargez-en un depuis la page Moteurs.")
         });
     }
-    lampix_inference::default_endpoints()
+    known_endpoints()
         .into_iter()
         .find(|e| e.id == id)
         .ok_or_else(|| anyhow!("Serveur de modèles inconnu : {id}"))
+}
+
+/// The usual local servers, Ollama where `OLLAMA_HOST` says it is.
+fn known_endpoints() -> Vec<Endpoint> {
+    let mut endpoints = lampix_inference::default_endpoints();
+    if let Some(ollama) = endpoints.iter_mut().find(|e| e.id == "ollama") {
+        ollama.base_url = format!("{}/v1", lampix_runtime::ollama::default_url().trim_end_matches('/'));
+    }
+    endpoints
 }

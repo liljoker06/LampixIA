@@ -70,6 +70,8 @@ export function TasksTray() {
 }
 
 function TaskRow({ task, now }: { task: Task; now: number }) {
+  // Errors are clamped to two lines; a click shows the whole French explanation.
+  const [expanded, setExpanded] = useState(false);
   if (task.state === "running") {
     return (
       <div className="rounded-lg bg-elev/60 px-2.5 py-2">
@@ -99,7 +101,14 @@ function TaskRow({ task, now }: { task: Task; now: number }) {
         <span className="shrink-0 text-[10.5px] text-faint">{since(task.finishedAt ?? task.startedAt, now)}</span>
       </div>
       {task.state === "error" ? (
-        <p className="selectable mt-0.5 line-clamp-2 pl-[18px] text-[11px] leading-snug break-words text-red-300/80">
+        <p
+          onClick={() => setExpanded((v) => !v)}
+          title={expanded ? "Réduire" : "Afficher tout le message"}
+          className={cx(
+            "selectable mt-0.5 cursor-pointer pl-[18px] text-[11px] leading-snug break-words text-red-300/80",
+            !expanded && "line-clamp-2",
+          )}
+        >
           {task.error ?? status}
         </p>
       ) : (

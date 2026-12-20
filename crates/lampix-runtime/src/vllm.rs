@@ -9,7 +9,7 @@ use std::{
 use lampix_core::{Cancel, Progress};
 use serde::Deserialize;
 
-use crate::{Error, ProgressFn, Result, command, paths};
+use crate::{Error, ProgressFn, Result, command, paths, process::Proc};
 
 pub(crate) const URL: &str = "http://127.0.0.1:8000";
 const PIP_TIMEOUT: Duration = Duration::from_secs(2 * 3600);
@@ -30,6 +30,16 @@ pub(crate) fn unsupported_reason(os: &str) -> Option<String> {
         _ => "vLLM n'est pris en charge que sous Linux.",
     };
     Some(reason.to_owned())
+}
+
+/// Program names that may be a vLLM server: its `vllm` entry point, or Python running it.
+pub(crate) fn is_candidate(program: &str) -> bool {
+    program == "vllm" || program.starts_with("python")
+}
+
+/// A vLLM server process (`vllm serve …`, `python -m vllm.entrypoints.openai.api_server …`).
+pub(crate) fn is_server(process: &Proc) -> bool {
+    process.is("vllm") || process.cmd.iter().skip(1).any(|arg| arg.to_ascii_lowercase().contains("vllm"))
 }
 
 pub(crate) fn root(data_dir: &Path) -> PathBuf {
@@ -146,6 +156,14 @@ pub(crate) async fn uninstall(data_dir: &Path, progress: ProgressFn<'_>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recognises_vllm_servers() {
+        assert!(is_server(&Proc::sample("vllm", "/home/x/.venv/bin/vllm serve Qwen/Qwen3-8B")));
+        assert!(is_server(&Proc::sample("python3", "python3 -m vllm.entrypoints.openai.api_server --model x")));
+        assert!(!is_server(&Proc::sample("python3", "python3 manage.py runserver")));
+        assert!(is_candidate("python3.12") && is_candidate("vllm") && !is_candidate("node"));
+    }
 
     #[test]
     fn only_linux_is_supported() {

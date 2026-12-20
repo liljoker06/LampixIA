@@ -202,6 +202,8 @@ impl LlamaCpp {
                 dest: &dest,
                 size: Some(asset.size),
                 sha256: asset.sha256(),
+                token: None,
+                repo: None,
             };
             download::fetch(&self.client, &spec, &mut meter, cancel).await?;
             archives.push(dest);

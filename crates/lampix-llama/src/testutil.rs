@@ -34,11 +34,29 @@ pub fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
+enum Route {
+    /// A file, with Range support.
+    Body(Vec<u8>),
+    /// `302 Found` to this location.
+    Redirect(String),
+    /// A fixed answer: status line ("401 Unauthorized"), extra headers, body.
+    Fixed { status: String, headers: Vec<(String, String)>, body: Vec<u8> },
+}
+
+/// What one request carried.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    pub path: String,
+    pub authorization: Option<String>,
+    pub range: Option<String>,
+}
+
 struct Shared {
-    routes: Mutex<HashMap<String, Vec<u8>>>,
+    routes: Mutex<HashMap<String, Route>>,
     ignore_range: bool,
     requests: AtomicUsize,
     last_range: Mutex<Option<String>>,
+    seen: Mutex<Vec<Seen>>,
 }
 
 /// Serves fixed bodies on 127.0.0.1, in small pieces so clients see many chunks.
@@ -52,10 +70,11 @@ impl FakeServer {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let shared = Arc::new(Shared {
-            routes: Mutex::new(routes.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
+            routes: Mutex::new(routes.into_iter().map(|(k, v)| (k.to_owned(), Route::Body(v))).collect()),
             ignore_range,
             requests: AtomicUsize::new(0),
             last_range: Mutex::new(None),
+            seen: Mutex::new(Vec::new()),
         });
         let state = shared.clone();
         std::thread::spawn(move || {
@@ -72,7 +91,24 @@ impl FakeServer {
     }
 
     pub fn add(&self, path: &str, body: Vec<u8>) {
-        self.shared.routes.lock().unwrap().insert(path.to_owned(), body);
+        self.shared.routes.lock().unwrap().insert(path.to_owned(), Route::Body(body));
+    }
+
+    /// Answers `path` with a `302 Found` to `location`.
+    pub fn redirect(&self, path: &str, location: &str) {
+        self.shared.routes.lock().unwrap().insert(path.to_owned(), Route::Redirect(location.to_owned()));
+    }
+
+    /// Answers `path` with a fixed status, headers and body.
+    pub fn fixed(&self, path: &str, status: &str, headers: &[(&str, &str)], body: &str) {
+        let headers = headers.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let route = Route::Fixed { status: status.to_owned(), headers, body: body.as_bytes().to_vec() };
+        self.shared.routes.lock().unwrap().insert(path.to_owned(), route);
+    }
+
+    /// Every request received so far, in order.
+    pub fn seen(&self) -> Vec<Seen> {
+        self.shared.seen.lock().unwrap().clone()
     }
 
     pub fn requests(&self) -> usize {
@@ -96,15 +132,38 @@ fn serve(mut stream: TcpStream, state: &Shared) {
     state.requests.fetch_add(1, Ordering::SeqCst);
     let head = String::from_utf8_lossy(&head).into_owned();
     let path = head.split_whitespace().nth(1).unwrap_or("/").to_owned();
-    let range = head.lines().find_map(|l| {
-        let (name, value) = l.split_once(':')?;
-        name.eq_ignore_ascii_case("range").then(|| value.trim().to_owned())
-    });
+    let header = |wanted: &str| {
+        head.lines().find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case(wanted).then(|| value.trim().to_owned())
+        })
+    };
+    let range = header("range");
     *state.last_range.lock().unwrap() = range.clone();
+    state.seen.lock().unwrap().push(Seen { path: path.clone(), authorization: header("authorization"), range: range.clone() });
 
-    let Some(body) = state.routes.lock().unwrap().get(&path).cloned() else {
-        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
-        return;
+    let body = match state.routes.lock().unwrap().get(&path) {
+        None => {
+            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found");
+            return;
+        }
+        Some(Route::Redirect(location)) => {
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            );
+            return;
+        }
+        Some(Route::Fixed { status, headers, body }) => {
+            let mut answer = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+            for (name, value) in headers {
+                answer.push_str(&format!("{name}: {value}\r\n"));
+            }
+            answer.push_str("\r\n");
+            let _ = stream.write_all(answer.as_bytes()).and_then(|()| stream.write_all(body));
+            return;
+        }
+        Some(Route::Body(body)) => body.clone(),
     };
     let len = body.len();
     let start = range

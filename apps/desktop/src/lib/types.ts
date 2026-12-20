@@ -292,6 +292,15 @@ export interface Task {
   error: string | null;
   startedAt: number;
   finishedAt: number | null;
-  /** Runtime id, or "repo:quant" for a model download. */
+  /** "runtime:{id}", or "model:{target}:{repo}:{quant}" for a model download. */
   subject: string;
+}
+
+/** The Hugging Face token kept in the OS keychain (never the token itself). */
+export interface HfTokenStatus {
+  set: boolean;
+  /** Account name, when the token was checked. */
+  user: string | null;
+  /** e.g. the keychain is unavailable. */
+  error: string | null;
 }

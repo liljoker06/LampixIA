@@ -1,6 +1,11 @@
 //! Resumable, verified downloads: data goes to `<file>.part`, resumes with an HTTP
 //! Range request, is hashed on the fly, and is renamed to its final name only once
 //! its size and SHA-256 match. A cancelled download keeps its `.part` to resume later.
+//!
+//! A Hugging Face token rides on the first request only: Hugging Face answers file
+//! downloads with a redirect to a CDN on another host, and reqwest's redirect policy
+//! drops `Authorization` whenever the host, port or scheme changes (Range is kept, so
+//! resuming works through the redirect). The tests below prove both.
 
 use std::{
     path::{Path, PathBuf},
@@ -29,6 +34,12 @@ pub(crate) struct FileSpec<'a> {
     pub size: Option<u64>,
     /// Expected SHA-256, hex.
     pub sha256: Option<&'a str>,
+    /// Sent as a bearer token on the first request, as given: the caller decides
+    /// (`lampix_hub::token_for`) that the URL is on Hugging Face.
+    pub token: Option<&'a str>,
+    /// Hugging Face repository of the file, to explain access errors
+    /// (gated repository, refused token). `None` for other downloads.
+    pub repo: Option<&'a str>,
 }
 
 /// Overall byte progress across several files, throttled.
@@ -110,6 +121,9 @@ pub(crate) async fn fetch(
             return Err(Error::Cancelled);
         }
         let mut request = client.get(&file.url).header(USER_AGENT, crate::USER_AGENT);
+        if let Some(token) = file.token {
+            request = request.bearer_auth(token);
+        }
         if have > 0 {
             request = request.header(RANGE, format!("bytes={have}-"));
         }
@@ -141,7 +155,15 @@ pub(crate) async fn fetch(
                 }
                 false
             }
-            s => return Err(Error::Status { url: file.url.clone(), status: s.as_u16() }),
+            s => {
+                if let Some(repo) = file.repo {
+                    // Hugging Face says why: gated repository, refused token…
+                    if let Err(error) = lampix_hub::check_access(response, repo, file.token.is_some()).await {
+                        return Err(error.into());
+                    }
+                }
+                return Err(Error::Status { url: file.url.clone(), status: s.as_u16() });
+            }
         };
 
         let mut out = tokio::fs::OpenOptions::new()
@@ -224,7 +246,7 @@ mod tests {
     use crate::testutil::{FakeServer, payload, sha256_hex, temp_dir};
 
     fn spec<'a>(url: String, dest: &'a Path, data: &[u8], sha: &'a str) -> FileSpec<'a> {
-        FileSpec { url, dest, size: Some(data.len() as u64), sha256: Some(sha) }
+        FileSpec { url, dest, size: Some(data.len() as u64), sha256: Some(sha), token: None, repo: None }
     }
 
     #[tokio::test]
@@ -344,6 +366,109 @@ mod tests {
         assert_eq!(std::fs::read(&dest).unwrap(), data);
     }
 
+    /// Hugging Face answers a file with a 302 to a CDN on another host: the token
+    /// must reach Hugging Face and never the CDN, while Range still follows the
+    /// redirect so a download resumes. Two local servers on different ports are two
+    /// origins for reqwest, like huggingface.co and its CDN.
+    #[tokio::test]
+    async fn token_stays_on_the_first_host_through_a_redirect() {
+        let data = payload(120_000);
+        let sha = sha256_hex(&data);
+        let cdn = FakeServer::start([("/blob/f.gguf", data.clone())], false);
+        let hub = FakeServer::start([], false);
+        hub.redirect("/org/repo/resolve/main/f.gguf", &cdn.url("/blob/f.gguf"));
+
+        let dir = temp_dir("download-token-redirect");
+        let dest = dir.join("f.gguf");
+        // A partial download from an earlier attempt: the resume goes through the redirect.
+        std::fs::write(part_path(&dest), &data[..1000]).unwrap();
+        let progress = |_: Progress| {};
+        let mut meter = Meter::new(&progress, "dl".into(), None);
+        let file = FileSpec {
+            token: Some("hf_secret"),
+            repo: Some("org/repo"),
+            ..spec(hub.url("/org/repo/resolve/main/f.gguf"), &dest, &data, &sha)
+        };
+        fetch(&reqwest::Client::new(), &file, &mut meter, &Cancel::default()).await.unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+
+        let to_hub = hub.seen();
+        assert_eq!(to_hub.len(), 1);
+        assert_eq!(to_hub[0].path, "/org/repo/resolve/main/f.gguf");
+        assert_eq!(to_hub[0].authorization.as_deref(), Some("Bearer hf_secret"));
+        let to_cdn = cdn.seen();
+        assert_eq!(to_cdn.len(), 1);
+        assert_eq!(to_cdn[0].path, "/blob/f.gguf");
+        assert_eq!(to_cdn[0].authorization, None, "the token leaked to the CDN");
+        assert_eq!(to_cdn[0].range.as_deref(), Some("bytes=1000-"), "Range lost on the redirect");
+    }
+
+    #[tokio::test]
+    async fn without_a_token_no_authorization_is_sent() {
+        let data = payload(10_000);
+        let sha = sha256_hex(&data);
+        let server = FakeServer::start([("/f.gguf", data.clone())], false);
+        let dir = temp_dir("download-anonymous");
+        let dest = dir.join("f.gguf");
+        let progress = |_: Progress| {};
+        let mut meter = Meter::new(&progress, "dl".into(), None);
+        let file = FileSpec { repo: Some("org/repo"), ..spec(server.url("/f.gguf"), &dest, &data, &sha) };
+        fetch(&reqwest::Client::new(), &file, &mut meter, &Cancel::default()).await.unwrap();
+        assert!(server.seen().iter().all(|s| s.authorization.is_none()));
+    }
+
+    async fn fetch_error(server: &FakeServer, path: &str, token: Option<&str>, dir_name: &str) -> Error {
+        let dir = temp_dir(dir_name);
+        let dest = dir.join("f.gguf");
+        let progress = |_: Progress| {};
+        let mut meter = Meter::new(&progress, "dl".into(), None);
+        let file = FileSpec { url: server.url(path), dest: &dest, size: None, sha256: None, token, repo: Some("org/gated") };
+        let error = fetch(&reqwest::Client::new(), &file, &mut meter, &Cancel::default()).await.unwrap_err();
+        assert!(!dest.exists() && !part_path(&dest).exists());
+        error
+    }
+
+    #[tokio::test]
+    async fn gated_and_refused_downloads_are_explained() {
+        let server = FakeServer::start([], false);
+        let restricted = "Access to model org/gated is restricted. You must have access to it and be authenticated to access it. Please log in.";
+        server.fixed(
+            "/anonymous",
+            "401 Unauthorized",
+            &[("X-Error-Code", "GatedRepo"), ("X-Error-Message", restricted)],
+            restricted,
+        );
+        server.fixed(
+            "/not-accepted",
+            "403 Forbidden",
+            &[("X-Error-Code", "GatedRepo")],
+            r#"{"error": "Access to model org/gated is restricted and you are not in the authorized list."}"#,
+        );
+        server.fixed("/bad-token", "401 Unauthorized", &[], r#"{"error": "Invalid username or password."}"#);
+
+        let error = fetch_error(&server, "/anonymous", None, "download-gated-anon").await;
+        assert!(
+            matches!(&error, Error::Hub(lampix_hub::Error::Gated { repo, with_token: false }) if repo == "org/gated"),
+            "{error:?}"
+        );
+        assert!(error.to_string().contains("accès restreint"), "{error}");
+
+        let error = fetch_error(&server, "/not-accepted", Some("hf_x"), "download-gated-token").await;
+        assert!(matches!(error, Error::Hub(lampix_hub::Error::Gated { with_token: true, .. })), "{error:?}");
+
+        let error = fetch_error(&server, "/bad-token", Some("hf_x"), "download-bad-token").await;
+        assert!(matches!(error, Error::Hub(lampix_hub::Error::InvalidToken)), "{error:?}");
+
+        // Not a Hugging Face file: the plain status, as before.
+        let dir = temp_dir("download-gated-norepo");
+        let dest = dir.join("f.gguf");
+        let progress = |_: Progress| {};
+        let mut meter = Meter::new(&progress, "dl".into(), None);
+        let file = FileSpec { url: server.url("/anonymous"), dest: &dest, size: None, sha256: None, token: None, repo: None };
+        let error = fetch(&reqwest::Client::new(), &file, &mut meter, &Cancel::default()).await.unwrap_err();
+        assert!(matches!(error, Error::Status { status: 401, .. }), "{error:?}");
+    }
+
     #[tokio::test]
     async fn http_errors_carry_the_status() {
         let server = FakeServer::start([("/exists", vec![1])], false);
@@ -351,7 +476,7 @@ mod tests {
         let dest = dir.join("missing.bin");
         let progress = |_: Progress| {};
         let mut meter = Meter::new(&progress, "dl".into(), None);
-        let file = FileSpec { url: server.url("/missing"), dest: &dest, size: None, sha256: None };
+        let file = FileSpec { url: server.url("/missing"), dest: &dest, size: None, sha256: None, token: None, repo: None };
         let error = fetch(&reqwest::Client::new(), &file, &mut meter, &Cancel::default()).await.unwrap_err();
         assert!(matches!(error, Error::Status { status: 404, .. }), "{error}");
     }

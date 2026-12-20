@@ -13,9 +13,11 @@ use lampix_core::{Cancel, Progress, RuntimeId, RuntimeStatus};
 use crate::{
     Error, ProgressFn, Result,
     command::{self, blocking},
-    lmstudio, ollama,
+    lmstudio,
+    ollama::{self, Role},
     package::{self, Entry, Manager, Spec, Verb, of},
-    process, version, vllm,
+    process::{self, Proc},
+    version, vllm,
 };
 
 /// How long a package-manager answer stays fresh. `winget list` takes about a second.
@@ -128,6 +130,9 @@ impl Engines {
     /// Stops the runtime, then removes it. Downloaded models stay (Ollama keeps them in `~/.ollama`).
     pub async fn uninstall(&self, id: RuntimeId, progress: ProgressFn<'_>, cancel: &Cancel) -> Result<()> {
         let result = self.uninstall_inner(id, progress, cancel).await;
+        if result.is_ok() {
+            finish_removal(id, progress).await;
+        }
         self.forget(id);
         result
     }
@@ -145,6 +150,11 @@ impl Engines {
                 if was_running && !self.is_up(id).await {
                     progress(Progress::step(format!("Redémarrage {}…", of(name(id)))));
                     let _ = self.start(id).await;
+                } else if !was_running {
+                    // Some installers (Ollama's) launch the app when they finish:
+                    // leave the runtime stopped, as it was before the update.
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    self.halt(id).await;
                 }
                 result
             }
@@ -169,13 +179,17 @@ impl Engines {
     pub async fn stop(&self, id: RuntimeId) -> Result<()> {
         match id {
             RuntimeId::Ollama => {
-                let _ = blocking(|| process::kill(ollama::PROCESSES)).await;
+                let url = ollama::default_url();
+                if !ollama::is_local(&url) {
+                    return Err(remote_ollama(&url, "arrêtez-le"));
+                }
+                kill_ollama().await;
                 if self.wait_down(id, Duration::from_secs(10)).await {
                     Ok(())
                 } else {
                     Err(Error::Other(
-                        "Ollama répond toujours : il tourne peut-être comme service système \
-                         (sous Linux : sudo systemctl stop ollama)."
+                        "Ollama répond toujours : il tourne peut-être comme service système ou avec les droits \
+                         administrateur (sous Linux : sudo systemctl stop ollama)."
                             .into(),
                     ))
                 }
@@ -208,12 +222,21 @@ impl Engines {
         let id = RuntimeId::Ollama;
         let mut status = base(id);
         let exe = ollama::exe_path();
-        let (lookup, server) = tokio::join!(
-            self.package(id),
-            ollama::server_version(&self.inner.client, ollama::DEFAULT_URL)
-        );
-        let running = server.is_some()
-            || (exe.is_some() && blocking(|| process::running(ollama::PROCESSES, Some("serve"))).await == Some(true));
+        let url = ollama::default_url();
+        let local = ollama::is_local(&url);
+        // The probe only runs when something may answer: a refused connection to localhost
+        // takes about 2 s on Windows.
+        let probe = async {
+            let presence = presence(id).await;
+            let server = if !local || presence.may_answer() {
+                ollama::server_version(&self.inner.client, &url).await
+            } else {
+                None
+            };
+            (presence, server)
+        };
+        let (lookup, (presence, server)) = tokio::join!(self.package(id), probe);
+        let running = server.is_some() || presence.processes.iter().any(|p| ollama::role(p) == Some(Role::Server));
         let entry = lookup.entry().cloned();
         let mut version = server.or_else(|| entry.as_ref().map(|e| e.version.clone()));
         if version.is_none()
@@ -227,8 +250,9 @@ impl Engines {
         status.running = running;
         status.can_install = !matches!(lookup, Lookup::NoManager);
         status.install_hint = (!status.can_install).then(|| install_hint(id));
-        status.can_start = exe.is_some();
-        status.detail = detail(self.source(&lookup), running.then_some("port 11434"));
+        status.can_start = exe.is_some() && local;
+        let place = if local { ollama::port(&url).map(|port| format!("port {port}")) } else { Some(url.clone()) };
+        status.detail = detail(self.source(&lookup), if running || !local { place } else { None });
         status
     }
 
@@ -248,7 +272,7 @@ impl Engines {
         status.detail = if status.installed && lms.is_none() {
             Some("Ouvrez LM Studio une fois pour activer la commande « lms ».".into())
         } else {
-            detail(self.source(&lookup), running.then_some("port 1234"))
+            detail(self.source(&lookup), running.then(|| "port 1234".to_owned()))
         };
         status
     }
@@ -364,7 +388,11 @@ impl Engines {
 
     async fn start_ollama(&self) -> Result<()> {
         let client = &self.inner.client;
-        if ollama::server_version(client, ollama::DEFAULT_URL).await.is_some() {
+        let url = ollama::default_url();
+        if !ollama::is_local(&url) {
+            return Err(remote_ollama(&url, "démarrez-le"));
+        }
+        if self.is_up(RuntimeId::Ollama).await {
             return Ok(());
         }
         let exe = ollama::exe_path().ok_or_else(|| Error::Unsupported("Ollama n'est pas installé.".into()))?;
@@ -373,7 +401,7 @@ impl Engines {
         let mut child = ollama::spawn_serve(&exe, &log).map_err(|e| failed(e.to_string()))?;
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
-            if ollama::server_version(client, ollama::DEFAULT_URL).await.is_some() {
+            if ollama::server_version(client, &url).await.is_some() {
                 return Ok(());
             }
             if let Ok(Some(exit)) = child.try_wait() {
@@ -412,7 +440,10 @@ impl Engines {
     async fn halt(&self, id: RuntimeId) {
         match id {
             RuntimeId::Ollama => {
-                let _ = blocking(|| process::kill(ollama::PROCESSES)).await;
+                if !ollama::is_local(&ollama::default_url()) {
+                    return;
+                }
+                kill_ollama().await;
                 self.wait_down(id, Duration::from_secs(5)).await;
             }
             RuntimeId::LmStudio => {
@@ -423,7 +454,7 @@ impl Engines {
                     cmd.args(["server", "stop"]);
                     let _ = command::quick(cmd, "lms server stop", Duration::from_secs(30)).await;
                 }
-                let _ = blocking(|| process::kill(lmstudio::PROCESSES)).await;
+                let _ = blocking(|| process::kill(&lmstudio::app_processes(&process::find(lmstudio::is_program)))).await;
             }
             RuntimeId::Vllm | RuntimeId::LlamaCpp => return,
         }
@@ -431,14 +462,22 @@ impl Engines {
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
 
-    /// The runtime's server answers on its default port.
+    /// The runtime's server answers. Without any of its processes (nor a VM or container that
+    /// could serve it) there is nothing to ask, and the answer comes at once.
     async fn is_up(&self, id: RuntimeId) -> bool {
         let client = &self.inner.client;
+        let url = match id {
+            RuntimeId::Ollama => ollama::default_url(),
+            RuntimeId::LmStudio => lmstudio::URL.to_owned(),
+            RuntimeId::Vllm => vllm::URL.to_owned(),
+            RuntimeId::LlamaCpp => return false,
+        };
+        if ollama::is_local(&url) && !presence(id).await.may_answer() {
+            return false;
+        }
         match id {
-            RuntimeId::Ollama => ollama::server_version(client, ollama::DEFAULT_URL).await.is_some(),
-            RuntimeId::LmStudio => responds(client, &format!("{}/v1/models", lmstudio::URL)).await,
-            RuntimeId::Vllm => responds(client, &format!("{}/v1/models", vllm::URL)).await,
-            RuntimeId::LlamaCpp => false,
+            RuntimeId::Ollama => ollama::server_version(client, &url).await.is_some(),
+            _ => responds(client, &format!("{url}/v1/models")).await,
         }
     }
 
@@ -461,6 +500,70 @@ async fn responds(client: &reqwest::Client, url: &str) -> bool {
     client.get(url).timeout(PROBE_TIMEOUT).send().await.is_ok_and(|r| r.status().is_success())
 }
 
+/// What a process scan says about a runtime.
+#[derive(Debug, Default)]
+struct Presence {
+    /// The runtime's own processes.
+    processes: Vec<Proc>,
+    /// Some of them serve, or may (a command line we could not read).
+    serving: bool,
+    /// A VM or container that forwards ports to localhost runs (WSL2, Docker Desktop…).
+    forwarded: bool,
+}
+
+impl Presence {
+    /// Something here may answer an HTTP probe.
+    fn may_answer(&self) -> bool {
+        self.serving || self.forwarded
+    }
+}
+
+/// Program names worth reading the command line of, for `id`.
+fn wanted(id: RuntimeId, program: &str) -> bool {
+    match id {
+        RuntimeId::Ollama => ollama::is_program(program),
+        RuntimeId::LmStudio => lmstudio::is_program(program),
+        RuntimeId::Vllm => vllm::is_candidate(program),
+        RuntimeId::LlamaCpp => false,
+    }
+}
+
+/// Sorts a scan's processes: `id`'s own, and whether a forwarder runs.
+fn classify(id: RuntimeId, found: Vec<Proc>) -> Presence {
+    let forwarded = found.iter().any(|p| p.programs().iter().any(|name| process::is_forwarder(name)));
+    let processes: Vec<Proc> = found
+        .into_iter()
+        .filter(|p| match id {
+            RuntimeId::Ollama => ollama::role(p).is_some(),
+            RuntimeId::LmStudio => p.programs().iter().any(|name| lmstudio::is_program(name)),
+            RuntimeId::Vllm => vllm::is_server(p),
+            RuntimeId::LlamaCpp => false,
+        })
+        .collect();
+    let serving = processes.iter().any(|p| match id {
+        RuntimeId::Ollama => ollama::role(p).is_some_and(Role::serves),
+        _ => true,
+    });
+    Presence { processes, serving, forwarded }
+}
+
+/// One scan of the running processes (~20 ms). If it cannot run, assume something may answer.
+async fn presence(id: RuntimeId) -> Presence {
+    let scan = blocking(move || classify(id, process::find(|p| wanted(id, p) || process::is_forwarder(p))));
+    scan.await.unwrap_or(Presence { serving: true, ..Presence::default() })
+}
+
+/// Ends Ollama's app, server and model runners. `ollama run` and other CLI sessions stay.
+async fn kill_ollama() -> usize {
+    blocking(|| process::kill(&ollama::to_stop(&process::find(ollama::is_program)))).await.unwrap_or(0)
+}
+
+fn remote_ollama(url: &str, action: &str) -> Error {
+    Error::Unsupported(format!(
+        "Ollama est configuré sur une autre machine ({url}, variable OLLAMA_HOST) : {action} là-bas."
+    ))
+}
+
 async fn cli_version(exe: &Path) -> Option<String> {
     let mut cmd = command::command(exe);
     cmd.arg("--version");
@@ -481,8 +584,8 @@ async fn run_uninstaller(uninstaller: &Path, progress: ProgressFn<'_>, cancel: &
     }
 }
 
-fn detail(source: Option<String>, port: Option<&str>) -> Option<String> {
-    let parts: Vec<String> = source.into_iter().chain(port.map(str::to_owned)).collect();
+fn detail(source: Option<String>, place: Option<String>) -> Option<String> {
+    let parts: Vec<String> = source.into_iter().chain(place).collect();
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
@@ -587,6 +690,36 @@ fn manual_uninstall_hint(id: RuntimeId) -> String {
     hint.to_owned()
 }
 
+/// Some uninstallers (LM Studio's) hand over to a background process and
+/// return before the files are gone: wait for the app to disappear, so the
+/// status the UI reads next is right. Then remove what the vendor leaves behind.
+async fn finish_removal(id: RuntimeId, progress: ProgressFn<'_>) {
+    let installed = || match id {
+        RuntimeId::Ollama => ollama::exe_path().is_some(),
+        RuntimeId::LmStudio => lmstudio::app_path().is_some(),
+        _ => false,
+    };
+    if installed() {
+        progress(Progress::step("Finalisation de la désinstallation…".to_owned()));
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while installed() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    }
+    // LM Studio keeps a copy of its installer (~600 MB) in this folder.
+    if id == RuntimeId::LmStudio
+        && cfg!(windows)
+        && let Some(local) = crate::paths::local_app_data()
+    {
+        let updater = local.join("lm-studio-updater");
+        if updater.is_dir()
+            && let Err(error) = tokio::fs::remove_dir_all(&updater).await
+        {
+            eprintln!("lampix: could not remove {}: {error}", updater.display());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,8 +774,56 @@ mod tests {
     }
 
     #[test]
+    fn cli_sessions_alone_do_not_make_ollama_answer() {
+        let found = vec![
+            Proc::sample("ollama.exe", "ollama run qwen3"),
+            Proc::sample("notepad.exe", "notepad.exe"),
+        ];
+        let presence = classify(RuntimeId::Ollama, found);
+        assert_eq!(presence.processes.len(), 1);
+        assert!(!presence.may_answer());
+
+        let presence = classify(RuntimeId::Ollama, vec![Proc::sample("ollama.exe", "ollama serve")]);
+        assert!(presence.serving);
+        let presence = classify(RuntimeId::Ollama, vec![Proc::sample("ollama.exe", "")]);
+        assert!(presence.may_answer(), "an unreadable command line may be a server");
+    }
+
+    #[test]
+    fn lm_studio_and_vllm_processes_make_them_worth_a_probe() {
+        let lm = classify(RuntimeId::LmStudio, vec![Proc::sample("LM Studio.exe", "LM Studio.exe")]);
+        assert!(lm.may_answer());
+        let python = classify(RuntimeId::Vllm, vec![Proc::sample("python3", "python3 -m http.server")]);
+        assert!(!python.may_answer());
+        let vllm = classify(RuntimeId::Vllm, vec![Proc::sample("vllm", "vllm serve Qwen/Qwen3-8B")]);
+        assert!(vllm.may_answer());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_and_docker_forward_ports_on_windows() {
+        let presence = classify(RuntimeId::Vllm, vec![Proc::sample("wslrelay.exe", r"C:\Program Files\WSL\wslrelay.exe --mode 2")]);
+        assert!(presence.forwarded && presence.processes.is_empty());
+        assert!(presence.may_answer());
+    }
+
+    /// With none of a runtime's processes running, its status comes without waiting for a probe.
+    #[tokio::test]
+    async fn a_runtime_without_processes_is_not_probed() {
+        let engines = Engines::new(reqwest::Client::new(), std::env::temp_dir());
+        for id in Engines::IDS {
+            if presence(id).await.may_answer() || (id == RuntimeId::Ollama && !ollama::is_local(&ollama::default_url())) {
+                continue; // something runs here: a probe is due
+            }
+            let started = Instant::now();
+            assert!(!engines.is_up(id).await, "{id:?}");
+            assert!(started.elapsed() < Duration::from_millis(500), "{id:?} took {:?}", started.elapsed());
+        }
+    }
+
+    #[test]
     fn details_join_their_parts() {
-        assert_eq!(detail(Some("via winget".into()), Some("port 11434")).as_deref(), Some("via winget · port 11434"));
+        assert_eq!(detail(Some("via winget".into()), Some("port 11434".into())).as_deref(), Some("via winget · port 11434"));
         assert_eq!(detail(None, None), None);
     }
 }

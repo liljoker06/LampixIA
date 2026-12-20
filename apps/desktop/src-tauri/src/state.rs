@@ -14,7 +14,7 @@ use lampix_runtime::Engines;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use crate::tasks::Tasks;
+use crate::{secrets, tasks::Tasks};
 
 /// How long a model page or the llama.cpp release list stays cached.
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -29,6 +29,14 @@ pub struct ServerInfo {
     pub context: u32,
     pub gpu_layers: u32,
     pub port: u16,
+}
+
+/// The Hugging Face token, read from the keychain once, and whose account it is.
+#[derive(Default)]
+pub struct HfAuth {
+    pub loaded: bool,
+    pub token: Option<String>,
+    pub user: Option<String>,
 }
 
 /// Shared application state, managed by Tauri.
@@ -51,6 +59,7 @@ pub struct AppState {
     pub server: tokio::sync::Mutex<Option<LlamaServer>>,
     /// What `server` serves, readable without waiting for a model to load.
     loaded: Mutex<Option<(ServerInfo, Endpoint)>>,
+    hf: Mutex<HfAuth>,
 }
 
 impl AppState {
@@ -73,6 +82,7 @@ impl AppState {
             tasks: Tasks::default(),
             server: tokio::sync::Mutex::default(),
             loaded: Mutex::default(),
+            hf: Mutex::default(),
         })
     }
 
@@ -87,6 +97,42 @@ impl AppState {
 
     pub fn loaded(&self) -> MutexGuard<'_, Option<(ServerInfo, Endpoint)>> {
         lock(&self.loaded)
+    }
+
+    pub fn hf(&self) -> MutexGuard<'_, HfAuth> {
+        lock(&self.hf)
+    }
+
+    /// The Hugging Face token for gated models, read from the keychain on first use.
+    /// A keychain failure means "no token": anonymous access still works.
+    pub async fn hf_token(&self) -> Option<String> {
+        {
+            let hf = self.hf();
+            if hf.loaded {
+                return hf.token.clone();
+            }
+        }
+        match tauri::async_runtime::spawn_blocking(secrets::hf_token).await {
+            Ok(Ok(token)) => {
+                let mut hf = self.hf();
+                hf.loaded = true;
+                hf.token = token.clone();
+                token
+            }
+            Ok(Err(error)) => {
+                eprintln!("lampix: {}", secrets::describe(&error));
+                None
+            }
+            Err(error) => {
+                eprintln!("lampix: keychain read failed: {error}");
+                None
+            }
+        }
+    }
+
+    /// Forgets the cached model pages: they may change with another token.
+    pub fn forget_details(&self) {
+        lock(&self.details).clear();
     }
 
     /// The machine's hardware, detected once; `refresh` measures free memory again.
@@ -106,7 +152,8 @@ impl AppState {
         {
             return Ok(detail.clone());
         }
-        let detail = lampix_hub::model_detail(&self.http, repo).await?;
+        let token = self.hf_token().await;
+        let detail = lampix_hub::model_detail(&self.http, repo, token.as_deref()).await?;
         let mut details = lock(&self.details);
         details.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
         details.insert(repo.to_owned(), (Instant::now(), detail.clone()));

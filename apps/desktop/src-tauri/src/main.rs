@@ -6,6 +6,7 @@ mod error;
 mod events;
 mod models;
 mod runner;
+mod secrets;
 mod state;
 mod tasks;
 
@@ -51,6 +52,9 @@ fn main() {
             models::server_status,
             models::server_load,
             models::server_unload,
+            models::hf_token_status,
+            models::hf_token_set,
+            models::hf_token_clear,
             models::tasks_list,
             models::task_cancel,
         ])

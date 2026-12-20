@@ -12,7 +12,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { runningFor, useEngines } from "../lib/engines";
+import { runningFor, runtimeSubject, useEngines } from "../lib/engines";
 import { bytes, shortDate } from "../lib/format";
 import { useHub } from "../lib/hub";
 import type { RuntimeStatus } from "../lib/types";
@@ -90,7 +90,7 @@ export function RuntimesView() {
 }
 
 function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
-  const task = useEngines((s) => runningFor(s.tasks, runtime.id));
+  const task = useEngines((s) => runningFor(s.tasks, runtimeSubject(runtime.id)));
   const pending = useEngines((s) => s.pending[runtime.id]);
   const { install, uninstall, update, start, stop } = useEngines.getState();
   const llama = runtime.id === "llama-cpp";

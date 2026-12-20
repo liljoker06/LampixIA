@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{HF_BASE, Result, check, detail::is_drafter_file, naming::params_from_name};
+use crate::{HF_BASE, Result, authorize, check_with, detail::is_drafter_file, naming::params_from_name, token_for};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -60,7 +60,9 @@ pub struct ModelSummary {
 const EXPAND: [&str; 9] =
     ["gguf", "downloads", "likes", "lastModified", "createdAt", "cardData", "pipeline_tag", "gated", "siblings"];
 
-pub async fn search(client: &reqwest::Client, query: &SearchQuery) -> Result<Vec<ModelSummary>> {
+/// Searches GGUF models. `token` (optional) is sent to huggingface.co only; it adds
+/// the user's private repositories to the results.
+pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option<&str>) -> Result<Vec<ModelSummary>> {
     let limit = query.limit.clamp(1, 100).to_string();
     let mut params: Vec<(&str, &str)> = vec![
         ("filter", "gguf"),
@@ -74,8 +76,10 @@ pub async fn search(client: &reqwest::Client, query: &SearchQuery) -> Result<Vec
     }
     params.extend(EXPAND.iter().map(|e| ("expand[]", *e)));
 
-    let response = client.get(format!("{HF_BASE}/api/models")).query(&params).send().await?;
-    let models: Vec<ApiModel> = check(response).await?.json().await?;
+    let url = format!("{HF_BASE}/api/models");
+    let response = authorize(client.get(&url), &url, token).query(&params).send().await?;
+    let with_token = token_for(&url, token).is_some();
+    let models: Vec<ApiModel> = check_with(response, None, with_token).await?.json().await?;
     Ok(models.into_iter().map(ApiModel::into_summary).collect())
 }
 

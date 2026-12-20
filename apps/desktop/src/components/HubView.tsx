@@ -176,7 +176,7 @@ function ModelCard({ hit, now }: { hit: HubHit; now: number }) {
           </div>
         </div>
         {model.gated && (
-          <span title="Accès restreint : conditions à accepter sur Hugging Face" className="mt-0.5 text-amber-300">
+          <span title="Accès restreint : conditions à accepter sur Hugging Face et jeton à ajouter dans Paramètres" className="mt-0.5 text-amber-300">
             <Lock size={13} />
           </span>
         )}

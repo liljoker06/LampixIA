@@ -24,8 +24,11 @@ export const isFinal = (task: Task) => FINAL.has(task.state);
 export const runningFor = (tasks: Task[], subject: string) =>
   tasks.find((t) => t.state === "running" && t.subject === subject);
 
-/** Task subject of a model download, as the backend writes it. */
-export const modelSubject = (repoId: string, quant: string) => `${repoId}:${quant}`;
+/** Task subject of a runtime operation, as the backend writes it (`models.rs`). */
+export const runtimeSubject = (id: RuntimeId) => `runtime:${id}`;
+
+/** Task subject of a model download, as the backend writes it (`models.rs`). */
+export const modelSubject = (repoId: string, quant: string, target: Target) => `model:${target}:${repoId}:${quant}`;
 
 /** Ollama's name for a GGUF pulled from Hugging Face. */
 export const ollamaName = (repoId: string, quant: string) => `hf.co/${repoId}:${quant}`;
@@ -104,7 +107,7 @@ function finished(task: Task) {
     void app.discover(); // a model pulled into Ollama shows up in the picker
   } else {
     void engines.refreshRuntimes();
-    if (task.subject === "llama-cpp") void engines.loadVariants();
+    if (task.subject === runtimeSubject("llama-cpp")) void engines.loadVariants();
     void engines.refreshLocal(); // Ollama models appear or vanish with Ollama itself
     void app.discover();
   }
@@ -223,19 +226,19 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   },
 
   install(id, variant) {
-    return startTask("runtime-install", id, `Installation de ${runtimeName(id)}`, () =>
+    return startTask("runtime-install", runtimeSubject(id), `Installation de ${runtimeName(id)}`, () =>
       api.runtimeInstall(id, variant),
     );
   },
 
   uninstall(id) {
-    return startTask("runtime-uninstall", id, `Désinstallation de ${runtimeName(id)}`, () =>
+    return startTask("runtime-uninstall", runtimeSubject(id), `Désinstallation de ${runtimeName(id)}`, () =>
       api.runtimeUninstall(id),
     );
   },
 
   update(id) {
-    return startTask("runtime-update", id, `Mise à jour de ${runtimeName(id)}`, () =>
+    return startTask("runtime-update", runtimeSubject(id), `Mise à jour de ${runtimeName(id)}`, () =>
       api.runtimeUpdate(id),
     );
   },
@@ -271,7 +274,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   installModel(repoId, quant, target) {
     const where = target === "ollama" ? "Ollama" : "LampixIA";
     const name = repoId.split("/").pop() ?? repoId;
-    return startTask("model-install", modelSubject(repoId, quant), `${name} ${quant} → ${where}`, () =>
+    return startTask("model-install", modelSubject(repoId, quant, target), `${name} ${quant} → ${where}`, () =>
       api.modelInstall(repoId, quant, target),
     );
   },

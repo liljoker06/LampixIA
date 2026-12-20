@@ -68,6 +68,10 @@ weights plus KV cache for the chosen context. Then it compares that with the mac
 The device is a choice, **Auto**, **GPU** or **CPU**: a machine without a GPU, or a user
 who wants to keep the GPU free, runs models on the CPU.
 
+Gated models (Llama, Gemma…) need a free Hugging Face token with the "read" right,
+added in **Paramètres**. The token is stored in the OS keychain (Windows Credential
+Manager, macOS Keychain, Secret Service on Linux) and only ever sent to huggingface.co.
+
 The **Moteurs** page manages the runtimes:
 
 - **llama.cpp (built in):** LampixIA downloads the official build that suits the
@@ -131,9 +135,14 @@ To run the checks:
 
 ```sh
 cargo test --workspace
-cargo clippy --workspace --all-targets
+cargo clippy --workspace --all-targets -- -D warnings
 cd apps/desktop && npm run typecheck
 ```
+
+The same checks run in GitHub Actions on Windows, Linux and macOS for every push to
+this repository ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Tests that
+need the network or download models are `#[ignore]`d; run them with
+`cargo test -- --ignored`.
 
 The app keeps its state in a single JSON file in the OS app data folder. On Windows
 that is `%APPDATA%\io.github.lampixia\state.json`; downloaded models and runtimes sit
@@ -141,8 +150,8 @@ next to it, in `models/` and `runtimes/`.
 
 Your conversations never leave your machine: they only go to the model servers you
 run. The app goes online for the model hub (the Hugging Face API, and file downloads
-from Hugging Face) and for llama.cpp builds (the GitHub API), without an account or a
-token.
+from Hugging Face) and for llama.cpp builds (the GitHub API). No account is needed,
+except a Hugging Face token for gated models.
 
 ## Contributing
 

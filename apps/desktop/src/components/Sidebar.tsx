@@ -1,5 +1,5 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, FolderPlus, MessagesSquare, RefreshCw, Search, Server, SquarePen, Trash2 } from "lucide-react";
+import { Boxes, FolderPlus, MessagesSquare, RefreshCw, Search, Server, Settings, SquarePen, Trash2 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { ago } from "../lib/format";
 import { type View, useApp } from "../lib/store";
@@ -97,6 +97,7 @@ const NAV: { view: View; label: string; icon: ReactNode }[] = [
   { view: "threads", label: "Fils", icon: <MessagesSquare size={14} /> },
   { view: "hub", label: "Modèles", icon: <Boxes size={14} /> },
   { view: "runtimes", label: "Moteurs", icon: <Server size={14} /> },
+  { view: "settings", label: "Paramètres", icon: <Settings size={14} /> },
 ];
 
 function Nav() {

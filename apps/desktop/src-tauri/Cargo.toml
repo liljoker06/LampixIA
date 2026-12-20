@@ -7,6 +7,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
 lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
 lampix-hardware = { version = "0.1.0", path = "../../../crates/lampix-hardware" }

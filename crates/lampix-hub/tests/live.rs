@@ -2,13 +2,13 @@
 //! `cargo test -p lampix-hub --test live -- --ignored --nocapture`
 
 use lampix_hardware::{Device, Hardware};
-use lampix_hub::{FitInput, SearchQuery, SortBy, estimate, model_detail, search};
+use lampix_hub::{Error, FitInput, SearchQuery, SortBy, authorize, check_access, estimate, file_url, model_detail, search};
 
 #[tokio::test]
 #[ignore = "needs network"]
 async fn trending_models_have_variants_and_a_readable_header() {
     let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
-    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5 })
+    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5 }, None)
         .await
         .unwrap();
     assert!(!results.is_empty());
@@ -16,7 +16,7 @@ async fn trending_models_have_variants_and_a_readable_header() {
         println!("{} · {:?} params · {} downloads", r.id, r.params, r.downloads);
     }
 
-    let detail = model_detail(&client, &results[0].id).await.unwrap();
+    let detail = model_detail(&client, &results[0].id, None).await.unwrap();
     assert!(!detail.variants.is_empty(), "no GGUF variant in {}", detail.summary.id);
     let meta = detail.meta.expect("GGUF header readable");
     println!("{meta:?}");
@@ -37,6 +37,29 @@ async fn trending_models_have_variants_and_a_readable_header() {
 async fn text_search_finds_models() {
     let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
     let results =
-        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3 }).await.unwrap();
+        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3 }, None).await.unwrap();
     assert!(results.iter().all(|r| r.id.to_lowercase().contains("coder")), "{results:?}");
+}
+
+/// A gated GGUF repository (Google's Gemma terms must be accepted first).
+const GATED_REPO: &str = "google/gemma-3-1b-it-qat-q4_0-gguf";
+
+#[tokio::test]
+#[ignore = "needs network"]
+async fn gated_repo_shows_its_page_but_not_its_files_anonymously() {
+    let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
+
+    // The page is public: variants and sizes, but the header stays unknown.
+    let detail = model_detail(&client, GATED_REPO, None).await.unwrap();
+    assert!(detail.summary.gated, "{GATED_REPO} is no longer gated");
+    assert!(!detail.variants.is_empty());
+    assert!(detail.meta.is_none());
+
+    // The files are not.
+    let path = &detail.variants[0].files[0].path;
+    let url = file_url(GATED_REPO, path);
+    let response = authorize(client.get(&url), &url, None).header("Range", "bytes=0-15").send().await.unwrap();
+    let error = check_access(response, GATED_REPO, false).await.unwrap_err();
+    assert!(matches!(&error, Error::Gated { repo, with_token: false } if repo == GATED_REPO), "{error:?}");
+    println!("{error}");
 }
