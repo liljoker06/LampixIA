@@ -5,6 +5,15 @@ it runs locally and keeps the models up to date.
 
 > Status: early development. Milestone 1 (foundation) is done; see the roadmap.
 
+## Goals
+
+- 💡 Make AI accessible to everyone.
+- 🔓 100% open source: free to use, modify and share.
+- 🔐 Full control over **your personal data**: models run on your machine.
+- 🖥️ Easy to install and configure on **your own machine**, CPU or GPU.
+
+> The goal is to democratize access to AI while protecting privacy and promoting self-hosting.
+
 ## Why
 
 Open-weight models now run well on a personal machine through Ollama, LM Studio,
