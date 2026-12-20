@@ -8,6 +8,7 @@
 # - third-party actions are pinned to a full commit SHA.
 #
 # The installers are not code-signed yet: the release notes tell users what to expect.
+# The updates are signed (a different, free key): the app installs only those.
 name: Release
 
 on:
@@ -49,6 +50,14 @@ jobs:
           echo "tag $want, tauri.conf.json $app, package.json $npm, Cargo.toml $cargo"
           [ "$want" = "$app" ] && [ "$want" = "$npm" ] && [ "$want" = "$cargo" ]
 
+      # Without it the app could never install the updates of this release: stop
+      # before the long builds.
+      - name: The updater's public key is set
+        run: |
+          jq -r .plugins.updater.pubkey apps/desktop/src-tauri/tauri.conf.json | base64 -d 2>/dev/null \
+            | grep -q "minisign public key" \
+            || { echo "::error::Put the updater's public key in tauri.conf.json (plugins.updater.pubkey)"; exit 1; }
+
   build:
     name: ${{ matrix.name }}
     needs: version
@@ -66,7 +75,9 @@ jobs:
             os: macos-latest
             # One app for Apple silicon and Intel Macs.
             args: --target universal-apple-darwin --bundles app,dmg
-            files: target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            files: |
+              target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              target/universal-apple-darwin/release/bundle/macos/LampixIA.app.tar.gz
           - name: linux
             # The oldest supported Ubuntu: the AppImage then runs on more distributions.
             os: ubuntu-22.04
@@ -111,6 +122,12 @@ jobs:
           npm ci
           npm run tauri -- build --ci ${{ matrix.args }}
 
+      # What the in-app updater downloads on macOS: it replaces the whole app with it.
+      - name: Updater archive (macOS)
+        if: runner.os == 'macOS'
+        working-directory: target/universal-apple-darwin/release/bundle/macos
+        run: COPYFILE_DISABLE=1 tar -czf LampixIA.app.tar.gz LampixIA.app
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installers-${{ matrix.name }}
@@ -118,11 +135,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The only job that sees the updater's signing key: it lives in the "release"
+  # environment, which only accepts v* tags. Nothing here builds code or runs
+  # install scripts.
   release:
     name: Draft the release
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    environment: release
     permissions:
       contents: write
     steps:
@@ -136,7 +157,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Stable names and checksums
+      - name: Stable names
         working-directory: dist
         run: |
           # Artifacts keep their bundle folders (nsis/, msi/, deb/…): put every file side by side.
@@ -149,6 +170,7 @@ jobs:
               *-setup.exe) to=LampixIA-windows-x64-setup.exe ;;
               *.msi) to=LampixIA-windows-x64.msi ;;
               *.dmg) to=LampixIA-macos-universal.dmg ;;
+              *.app.tar.gz) to=LampixIA-macos-universal.app.tar.gz ;;
               *.AppImage) to=LampixIA-linux-x86_64.AppImage ;;
               *.deb) to=LampixIA-linux-amd64.deb ;;
               *.rpm) to=LampixIA-linux-x86_64.rpm ;;
@@ -157,7 +179,84 @@ jobs:
             mv -- "$f" "$to"
           done
           count=$(ls | wc -l)
-          [ "$count" -eq 6 ] || { echo "expected 6 installers, got $count" >&2; exit 1; }
+          [ "$count" -eq 7 ] || { echo "expected 7 files, got $count" >&2; exit 1; }
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # For the Tauri CLI only. --ignore-scripts: no package runs anything on install.
+      - name: Tauri CLI
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+
+      # Each signature also records the version, which the app checks
+      # (requireSignedVersion): an older release cannot pass for a newer one.
+      - name: Sign the updates
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] \
+            || { echo "::error::The release environment has no TAURI_SIGNING_PRIVATE_KEY secret"; exit 1; }
+          for f in LampixIA-windows-x64-setup.exe LampixIA-windows-x64.msi \
+                   LampixIA-macos-universal.app.tar.gz LampixIA-linux-x86_64.AppImage \
+                   LampixIA-linux-amd64.deb LampixIA-linux-x86_64.rpm; do
+            npx tauri signer sign --app-version "${TAG#v}" "$GITHUB_WORKSPACE/dist/$f" > /dev/null
+          done
+
+      # What the app reads to find an update: for each system and kind of install,
+      # the file and its signature. Keys follow the updater's {os}-{arch}[-{installer}].
+      - name: Update manifest
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          entry() { jq -n --arg url "$base/$1" --arg sig "$(cat "$1.sig")" '{url: $url, signature: $sig}'; }
+          jq -n \
+            --arg version "${TAG#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson nsis "$(entry LampixIA-windows-x64-setup.exe)" \
+            --argjson msi "$(entry LampixIA-windows-x64.msi)" \
+            --argjson app "$(entry LampixIA-macos-universal.app.tar.gz)" \
+            --argjson appimage "$(entry LampixIA-linux-x86_64.AppImage)" \
+            --argjson deb "$(entry LampixIA-linux-amd64.deb)" \
+            --argjson rpm "$(entry LampixIA-linux-x86_64.rpm)" \
+            '{version: $version, pub_date: $date, platforms: {
+                "windows-x86_64": $nsis, "windows-x86_64-nsis": $nsis, "windows-x86_64-msi": $msi,
+                "darwin-aarch64": $app, "darwin-x86_64": $app,
+                "linux-x86_64": $appimage, "linux-x86_64-appimage": $appimage,
+                "linux-x86_64-deb": $deb, "linux-x86_64-rpm": $rpm
+              }}' > latest.json
+          cat latest.json
+
+      # The same check the app makes, with an independent tool: every signature matches
+      # the public key in tauri.conf.json and carries this version.
+      - name: Check the signatures
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          check="$RUNNER_TEMP/check"
+          mkdir -p "$check"
+          jq -r .plugins.updater.pubkey ../apps/desktop/src-tauri/tauri.conf.json | base64 -d > "$check/key.pub"
+          for sig in *.sig; do
+            f="${sig%.sig}"
+            base64 -d < "$sig" > "$check/$f.minisig"
+            minisign -V -p "$check/key.pub" -m "$f" -x "$check/$f.minisig" | tee "$check/out"
+            grep -q "version:${TAG#v}" "$check/out" || { echo "::error::$f is not signed for ${TAG#v}"; exit 1; }
+          done
+          # The signatures are in latest.json: the release does not need the .sig files.
+          rm -- *.sig
+
+      - name: Checksums
+        working-directory: dist
+        run: |
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 

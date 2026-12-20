@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   CircleCheck,
+  CircleFadingArrowUp,
   ExternalLink,
   Eye,
   EyeOff,
@@ -13,16 +14,17 @@ import {
 } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { type Key, LANGS, type Lang, useI18n, useT } from "../i18n";
-import { errorText } from "../lib/format";
+import { errorText, shortDate, since } from "../lib/format";
 import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
 import { useApp } from "../lib/store";
-import { Button, Segmented, Spinner } from "./controls";
-import { IconButton, cx } from "./ui";
+import { useUpdates } from "../lib/updates";
+import { Button, type Option, Segmented, Spinner } from "./controls";
+import { IconButton, cx, useNow } from "./ui";
 
 const TOKENS_URL = "https://huggingface.co/settings/tokens";
 
-/** Settings: the UI language, and the optional Hugging Face token for gated models. */
+/** Settings: the UI language, LampixIA's updates, and the optional Hugging Face token for gated models. */
 export function SettingsView() {
   const { t } = useT();
   useEffect(() => {
@@ -38,6 +40,7 @@ export function SettingsView() {
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-6">
         <div className="mx-auto max-w-2xl space-y-6">
           <LanguageSection />
+          <UpdatesSection />
           <HuggingFaceSection />
         </div>
       </div>
@@ -75,6 +78,137 @@ function LanguageSection() {
         />
       </div>
     </section>
+  );
+}
+
+function UpdatesSection() {
+  const { t } = useT();
+  const settings = useUpdates((s) => s.settings);
+  const settingsError = useUpdates((s) => s.settingsError);
+  const checking = useUpdates((s) => s.checking);
+  const installing = useUpdates((s) => s.installing);
+  const check = useUpdates((s) => s.check);
+  const setAutoCheck = useUpdates((s) => s.setAutoCheck);
+
+  const autoOptions: Option<"on" | "off">[] = [
+    { value: "on", label: t("updates.on"), disabled: !settings },
+    { value: "off", label: t("updates.off"), disabled: !settings },
+  ];
+
+  return (
+    <section className="rounded-xl border border-line bg-panel">
+      <div className="flex items-start gap-3 border-b border-line px-4 py-3">
+        <span className="mt-0.5 text-accent">
+          <CircleFadingArrowUp size={16} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[13.5px] font-medium text-text">{t("updates.title")}</h2>
+          <p className="mt-0.5 text-[12px] leading-relaxed text-muted">{t("updates.intro")}</p>
+        </div>
+      </div>
+
+      <div className="space-y-4 px-4 py-4">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {settings && (
+              <span className="inline-flex h-6 items-center rounded-full border border-line px-2.5 text-[12px] text-muted">
+                {t("updates.version", { version: settings.currentVersion })}
+              </span>
+            )}
+            <Button
+              className="ml-auto"
+              icon={<RefreshCw size={12} />}
+              busy={checking}
+              disabled={installing !== null}
+              onClick={() => void check({ manual: true })}
+            >
+              {t("updates.checkNow")}
+            </Button>
+          </div>
+          <CheckResult />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] text-text">{t("updates.autoCheck")}</p>
+            <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{t("updates.autoCheckHint")}</p>
+          </div>
+          <Segmented<"on" | "off">
+            label={t("updates.autoCheck")}
+            value={settings?.autoCheck ? "on" : "off"}
+            options={autoOptions}
+            onChange={(value) => void setAutoCheck(value === "on")}
+          />
+        </div>
+
+        {settingsError && !settings && (
+          <p className="selectable flex items-start gap-1.5 text-[12px] leading-relaxed text-red-300/90">
+            <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+            {t("updates.settingsError", { error: settingsError })}
+          </p>
+        )}
+
+        <ul className="space-y-1.5 text-[11.5px] leading-relaxed text-faint">
+          <li className="flex gap-1.5">
+            <ShieldCheck size={13} className="mt-0.5 shrink-0 text-emerald-400/70" />
+            <span>{t("updates.privacy")}</span>
+          </li>
+          <li className="flex gap-1.5">
+            <ShieldCheck size={13} className="mt-0.5 shrink-0 text-emerald-400/70" />
+            <span>{t("updates.signed")}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+/** What the last check found: a newer version to install, "up to date", or why it failed. */
+function CheckResult() {
+  const { t } = useT();
+  const available = useUpdates((s) => s.available);
+  const lastCheck = useUpdates((s) => s.lastCheck);
+  const checkError = useUpdates((s) => s.checkError);
+  const checkedAt = useUpdates((s) => s.checkedAt);
+  const installing = useUpdates((s) => s.installing);
+  const install = useUpdates((s) => s.install);
+  const now = useNow(30_000);
+
+  return (
+    <>
+      {available && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px]">
+          <span className="text-text">{t("updates.available", { version: available.version })}</span>
+          {available.date !== null && (
+            <span className="text-faint">· {t("updates.released", { date: shortDate(available.date * 1000) })}</span>
+          )}
+          <Button
+            variant="primary"
+            className="ml-auto"
+            busy={installing !== null}
+            onClick={() => void install()}
+          >
+            {t("updates.updateAndRestart")}
+          </Button>
+        </div>
+      )}
+      {lastCheck === "upToDate" && (
+        <p className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-emerald-300/90">
+          <CircleCheck size={13} className="shrink-0" />
+          {t("updates.upToDate")}
+          {checkedAt !== null && (
+            <span className="text-faint">· {t("updates.checkedAgo", { when: since(checkedAt, now) })}</span>
+          )}
+        </p>
+      )}
+      {lastCheck === "error" && (
+        <p className="selectable flex items-start gap-1.5 text-[12px] leading-relaxed text-red-300/90">
+          <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+          {/* The backend's sentence already says the check failed, and why. */}
+          {checkError}
+        </p>
+      )}
+    </>
   );
 }
 

@@ -22,6 +22,9 @@ import type {
   Task,
   Thread,
   ThreadEvent,
+  UpdateEvent,
+  UpdateInfo,
+  UpdateSettings,
 } from "./types";
 
 /** Typed wrappers around the Rust commands (`src-tauri/src/commands.rs`). */
@@ -78,6 +81,13 @@ export const api = {
 
   // Language of the backend's own messages (errors, task steps)
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
+
+  // LampixIA's own updates. `updateCheck` returns `null` when up to date and keeps what it
+  // found for `updateInstall`, which downloads, verifies, installs and restarts the app.
+  updateSettings: () => invoke<UpdateSettings>("update_settings"),
+  updateSetAutoCheck: (enabled: boolean) => invoke<void>("update_set_auto_check", { enabled }),
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
@@ -85,3 +95,6 @@ export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
 
 export const onTaskEvent = (handler: (task: Task) => void) =>
   listen<Task>("lampix:task", (event) => handler(event.payload));
+
+export const onUpdateEvent = (handler: (event: UpdateEvent) => void) =>
+  listen<UpdateEvent>("lampix:update", (event) => handler(event.payload));

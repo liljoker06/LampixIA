@@ -10,6 +10,7 @@ mod runner;
 mod secrets;
 mod state;
 mod tasks;
+mod updates;
 
 use lampix_core::Store;
 use tauri::{Manager, RunEvent};
@@ -18,6 +19,8 @@ fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             language::restore(&data_dir);
@@ -60,6 +63,10 @@ fn main() {
             models::tasks_list,
             models::task_cancel,
             language::set_language,
+            updates::update_settings,
+            updates::update_set_auto_check,
+            updates::update_check,
+            updates::update_install,
         ])
         .build(tauri::generate_context!())
         .expect("LampixIA failed to start");

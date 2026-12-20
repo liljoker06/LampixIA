@@ -56,6 +56,9 @@ The installers are not code-signed yet, so your system warns you the first time:
 Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
 model in **Models**, and start a thread.
 
+You only install LampixIA once: when a new version is out, the app offers it and updates
+itself in one click (you can turn the check off in **Settings**).
+
 ## Demo
 
 <p align="center">
@@ -148,10 +151,14 @@ only changes the app's own texts, since the model always follows the language yo
 ### 🔐 Private by design
 
 - Conversations only go to the model servers you run: LampixIA has no server of its own.
-- The app goes online for three things only:
+- The app goes online for four things only:
   - the model hub: the Hugging Face API, and model downloads from Hugging Face;
   - llama.cpp builds: the GitHub API;
-  - runtime installs, through your package manager.
+  - runtime installs, through your package manager;
+  - its own updates: it asks GitHub for the latest version number, and nothing else (you
+    can turn this off in **Settings**).
+- An update is installed only if it is signed with the project's key, for the version it
+  announces.
 - No account is needed. A Hugging Face token is only needed for gated models.
 
 ## Keeping models up to date
@@ -182,6 +189,7 @@ straight from Hugging Face, so the project hosts nothing heavy.
       estimate, CPU or GPU, built-in llama.cpp, plus Ollama, LM Studio and vLLM management.
 - [x] **Interface in English, French and Spanish.**
 - [x] **Installers** for Windows, macOS and Linux, built by GitHub Actions for each release.
+- [x] **In-app updates**, signed, in one click.
 - [ ] **M3: web search and tool calling.**
 - [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
 - [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
@@ -228,7 +236,9 @@ are `#[ignore]`d: run them with `cargo test -- --ignored`.
 
 Pushing a version tag such as `v0.1.0` builds the installers on the three systems and
 drafts a GitHub release with them ([`release.yml`](.github/workflows/release.yml)). The
-tag must match the version in `tauri.conf.json`, `package.json` and `Cargo.toml`.
+tag must match the version in `tauri.conf.json`, `package.json` and `Cargo.toml`. The
+last job signs the updates and writes the `latest.json` the app reads; the signing key
+is a secret of the `release` environment, which only `v*` tags can use.
 
 ### Where your data lives
 

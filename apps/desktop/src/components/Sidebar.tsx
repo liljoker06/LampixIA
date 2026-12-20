@@ -4,7 +4,9 @@ import type { MouseEvent, ReactNode } from "react";
 import { type Key, useT } from "../i18n";
 import { ago } from "../lib/format";
 import { type View, threadTitle, useApp } from "../lib/store";
+import { cardVisible, useUpdates } from "../lib/updates";
 import { TasksTray } from "./Tasks";
+import { UpdateCard } from "./UpdateCard";
 import type { Project, ThreadSummary } from "../lib/types";
 import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
 
@@ -16,6 +18,7 @@ export function Sidebar() {
   const newDraft = useApp((s) => s.newDraft);
   const pickProject = useApp((s) => s.pickProject);
   const now = useNow(30_000);
+  const updateCard = useUpdates(cardVisible);
   const { t } = useT();
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
@@ -91,6 +94,11 @@ export function Sidebar() {
         </div>
       )}
 
+      {updateCard && (
+        <div className="px-2 pb-2">
+          <UpdateCard />
+        </div>
+      )}
       <TasksTray />
       <ServerStatus />
     </aside>

@@ -304,3 +304,28 @@ export interface HfTokenStatus {
   /** e.g. the keychain is unavailable. */
   error: string | null;
 }
+
+// ── LampixIA's own updates (signed releases on GitHub) ─────────────────────
+
+export interface UpdateSettings {
+  /** Look for a new version at startup, then every few hours. */
+  autoCheck: boolean;
+  /** The running version, e.g. "0.1.2". */
+  currentVersion: string;
+}
+
+/** A newer release, found by `update_check` (which keeps it for `update_install`). */
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  /** Release date, in seconds since the epoch. */
+  date: number | null;
+  /** Release notes, when the release has some. */
+  notes: string | null;
+}
+
+export type UpdateEvent =
+  /** Bytes received so far; `total` is `null` when the server doesn't say. */
+  | { type: "progress"; downloaded: number; total: number | null }
+  /** Downloaded and verified: the installer is starting, the app will restart. */
+  | { type: "installing" };

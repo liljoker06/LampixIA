@@ -10,6 +10,7 @@ import runtimes from "./messages/runtimes";
 import settings from "./messages/settings";
 import sidebar from "./messages/sidebar";
 import tasks from "./messages/tasks";
+import updates from "./messages/updates";
 
 /** Every namespace of UI messages: a key reads "namespace.name". */
 export const catalog = {
@@ -25,4 +26,5 @@ export const catalog = {
   settings,
   sidebar,
   tasks,
+  updates,
 };

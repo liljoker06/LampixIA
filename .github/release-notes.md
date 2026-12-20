@@ -11,7 +11,8 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 | Linux: Debian, Ubuntu | `LampixIA-linux-amd64.deb` |
 | Linux: Fedora, openSUSE | `LampixIA-linux-x86_64.rpm` |
 
-`LampixIA-windows-x64.msi` is the same Windows app, for managed installs.
+`LampixIA-windows-x64.msi` is the same Windows app, for managed installs. You can ignore
+`latest.json` and `LampixIA-macos-universal.app.tar.gz`: the app uses them to update itself.
 
 ## The first launch
 
@@ -27,6 +28,13 @@ opens an app from an unknown publisher:
 Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
 model in **Models**, and start a thread. The interface speaks English, French and Spanish
 (**Settings**).
+
+## Updates
+
+You only install LampixIA once. When a new version is out, the app offers it: click
+**Update and restart**, and it downloads, checks and installs it by itself. The app only
+accepts an update signed with the project's key. You can turn the check off in
+**Settings**.
 
 ## Check your download
 
