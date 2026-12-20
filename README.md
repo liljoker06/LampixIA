@@ -160,4 +160,9 @@ or anything that comes from a user's sessions.
 
 ## License
 
-To be decided.
+LampixIA is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
+
+In short: anyone may use, study, share and change LampixIA, and every modified version
+that is distributed must stay open source under the same license.

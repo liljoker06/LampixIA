@@ -385,10 +385,10 @@ pub(crate) async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::{io::Write, sync::Mutex};
+    use std::io::Write;
 
     use super::*;
-    use crate::testutil::{FakeServer, machine, sha256_hex, temp_dir};
+    use crate::testutil::temp_dir;
 
     fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -400,104 +400,110 @@ mod tests {
     }
 
     /// Asset name of `variant` for this machine (Linux spells the CPU build without "cpu").
-    fn asset_name(tag: &str, variant: &str) -> String {
-        let p = builds::this_platform().expect("tests run on a supported platform");
-        if variant == "cpu" && p.os != "win" {
-            format!("llama-{tag}-bin-{}-{}.zip", p.os, p.arch)
-        } else {
-            format!("llama-{tag}-bin-{}-{variant}-{}.zip", p.os, p.arch)
-        }
-    }
-
-    /// A release with a CPU and a Vulkan build for this machine, served locally.
-    fn fake_release(server: &FakeServer, tag: &str) {
-        let mut assets = Vec::new();
-        for variant in ["cpu", "vulkan"] {
-            let name = asset_name(tag, variant);
-            let body = zip_bytes(&[(server_exe(), format!("{tag} {variant}").as_bytes()), ("ggml.dll", b"lib")]);
-            assets.push(serde_json::json!({
-                "name": name,
-                "size": body.len(),
-                "browser_download_url": server.url(&format!("/{name}")),
-                "digest": format!("sha256:{}", sha256_hex(&body)),
-            }));
-            server.add(&format!("/{name}"), body);
-        }
-        let releases = serde_json::json!([
-            { "tag_name": "v1.2.0", "published_at": null, "assets": [] },
-            { "tag_name": tag, "published_at": "2026-12-20T00:00:00Z", "assets": assets },
-        ]);
-        server.add("/releases", serde_json::to_vec(&releases).unwrap());
-    }
-
     // macOS has a single (Metal) build: these scenarios use the CPU and Vulkan builds.
     #[cfg(not(target_os = "macos"))]
-    #[tokio::test]
-    async fn installs_updates_and_uninstalls_a_build() {
-        let server = FakeServer::start([], false);
-        fake_release(&server, "b100");
-        let data = temp_dir("llamacpp-install");
-        let llama = LlamaCpp::new(reqwest::Client::new(), &data).with_releases_url(server.url("/releases"));
-        let hw = machine(None);
+    mod releases {
+        use std::sync::Mutex;
 
-        let builds = llama.variants(&hw).await.unwrap();
-        assert_eq!(builds.tag, "b100");
-        assert_eq!(builds.variants[0].id, "cpu");
-        assert!(builds.variants[0].recommended);
+        use super::*;
+        use crate::testutil::{FakeServer, machine, sha256_hex};
 
-        let messages = Mutex::new(Vec::new());
-        let progress = |p: Progress| messages.lock().unwrap().push(p.message);
-        let installed = llama.install(None, &hw, &progress, &Cancel::default()).await.unwrap();
-        assert_eq!((installed.tag.as_str(), installed.variant.as_str()), ("b100", "cpu"));
-        assert_eq!(std::fs::read_to_string(&installed.server).unwrap(), "b100 cpu");
-        assert_eq!(llama.installed(), Some(installed.clone()));
-        assert!(!llama.root().join(DOWNLOADS).read_dir().unwrap().any(|_| true), "archives removed");
-        assert!(messages.lock().unwrap().iter().any(|m| m.starts_with("Téléchargement")));
+        fn asset_name(tag: &str, variant: &str) -> String {
+            let p = builds::this_platform().expect("tests run on a supported platform");
+            if variant == "cpu" && p.os != "win" {
+                format!("llama-{tag}-bin-{}-{}.zip", p.os, p.arch)
+            } else {
+                format!("llama-{tag}-bin-{}-{variant}-{}.zip", p.os, p.arch)
+            }
+        }
 
-        let status = llama.status(false);
-        assert!(status.installed && status.managed && !status.can_start);
-        assert_eq!(status.version.as_deref(), Some("b100"));
-        assert_eq!(status.detail.as_deref(), Some("Processeur (CPU) · b100"));
-        assert_eq!(status.update_available, None);
+        /// A release with a CPU and a Vulkan build for this machine, served locally.
+        fn fake_release(server: &FakeServer, tag: &str) {
+            let mut assets = Vec::new();
+            for variant in ["cpu", "vulkan"] {
+                let name = asset_name(tag, variant);
+                let body = zip_bytes(&[(server_exe(), format!("{tag} {variant}").as_bytes()), ("ggml.dll", b"lib")]);
+                assets.push(serde_json::json!({
+                    "name": name,
+                    "size": body.len(),
+                    "browser_download_url": server.url(&format!("/{name}")),
+                    "digest": format!("sha256:{}", sha256_hex(&body)),
+                }));
+                server.add(&format!("/{name}"), body);
+            }
+            let releases = serde_json::json!([
+                { "tag_name": "v1.2.0", "published_at": null, "assets": [] },
+                { "tag_name": tag, "published_at": "2026-12-20T00:00:00Z", "assets": assets },
+            ]);
+            server.add("/releases", serde_json::to_vec(&releases).unwrap());
+        }
 
-        // Same build again: nothing downloaded.
-        let requests = server.requests();
-        llama.install(Some("cpu"), &hw, &progress, &Cancel::default()).await.unwrap();
-        assert_eq!(server.requests(), requests);
+        #[tokio::test]
+        async fn installs_updates_and_uninstalls_a_build() {
+            let server = FakeServer::start([], false);
+            fake_release(&server, "b100");
+            let data = temp_dir("llamacpp-install");
+            let llama = LlamaCpp::new(reqwest::Client::new(), &data).with_releases_url(server.url("/releases"));
+            let hw = machine(None);
 
-        // Switching variant replaces the old build.
-        let vulkan = llama.install(Some("vulkan"), &hw, &progress, &Cancel::default()).await.unwrap();
-        assert_eq!(std::fs::read_to_string(&vulkan.server).unwrap(), "b100 vulkan");
-        assert!(!installed.dir.exists(), "old build pruned");
+            let builds = llama.variants(&hw).await.unwrap();
+            assert_eq!(builds.tag, "b100");
+            assert_eq!(builds.variants[0].id, "cpu");
+            assert!(builds.variants[0].recommended);
 
-        // A newer release: update keeps the variant and removes the old tag.
-        fake_release(&server, "b101");
-        let updated = llama.update(&hw, &progress, &Cancel::default()).await.unwrap();
-        assert_eq!((updated.tag.as_str(), updated.variant.as_str()), ("b101", "vulkan"));
-        assert!(!vulkan.dir.exists());
+            let messages = Mutex::new(Vec::new());
+            let progress = |p: Progress| messages.lock().unwrap().push(p.message);
+            let installed = llama.install(None, &hw, &progress, &Cancel::default()).await.unwrap();
+            assert_eq!((installed.tag.as_str(), installed.variant.as_str()), ("b100", "cpu"));
+            assert_eq!(std::fs::read_to_string(&installed.server).unwrap(), "b100 cpu");
+            assert_eq!(llama.installed(), Some(installed.clone()));
+            assert!(!llama.root().join(DOWNLOADS).read_dir().unwrap().any(|_| true), "archives removed");
+            assert!(messages.lock().unwrap().iter().any(|m| m.starts_with("Téléchargement")));
 
-        let error = llama.install(Some("cuda-99"), &hw, &progress, &Cancel::default()).await.unwrap_err();
-        assert!(matches!(error, Error::UnknownVariant(_)), "{error}");
+            let status = llama.status(false);
+            assert!(status.installed && status.managed && !status.can_start);
+            assert_eq!(status.version.as_deref(), Some("b100"));
+            assert_eq!(status.detail.as_deref(), Some("Processeur (CPU) · b100"));
+            assert_eq!(status.update_available, None);
 
-        llama.uninstall().await.unwrap();
-        assert!(llama.installed().is_none());
-        assert!(!llama.root().exists());
-        llama.uninstall().await.unwrap(); // idempotent
-    }
+            // Same build again: nothing downloaded.
+            let requests = server.requests();
+            llama.install(Some("cpu"), &hw, &progress, &Cancel::default()).await.unwrap();
+            assert_eq!(server.requests(), requests);
 
-    #[cfg(not(target_os = "macos"))]
-    #[tokio::test]
-    async fn a_corrupt_download_installs_nothing() {
-        let server = FakeServer::start([], false);
-        fake_release(&server, "b100");
-        // Replace the CPU archive with other bytes: the published digest no longer matches.
-        server.add(&format!("/{}", asset_name("b100", "cpu")), vec![0u8; 10]);
-        let data = temp_dir("llamacpp-corrupt");
-        let llama = LlamaCpp::new(reqwest::Client::new(), &data).with_releases_url(server.url("/releases"));
-        let progress = |_: Progress| {};
-        let error = llama.install(Some("cpu"), &machine(None), &progress, &Cancel::default()).await.unwrap_err();
-        assert!(matches!(error, Error::Size { .. } | Error::Checksum { .. }), "{error}");
-        assert!(llama.installed().is_none());
+            // Switching variant replaces the old build.
+            let vulkan = llama.install(Some("vulkan"), &hw, &progress, &Cancel::default()).await.unwrap();
+            assert_eq!(std::fs::read_to_string(&vulkan.server).unwrap(), "b100 vulkan");
+            assert!(!installed.dir.exists(), "old build pruned");
+
+            // A newer release: update keeps the variant and removes the old tag.
+            fake_release(&server, "b101");
+            let updated = llama.update(&hw, &progress, &Cancel::default()).await.unwrap();
+            assert_eq!((updated.tag.as_str(), updated.variant.as_str()), ("b101", "vulkan"));
+            assert!(!vulkan.dir.exists());
+
+            let error = llama.install(Some("cuda-99"), &hw, &progress, &Cancel::default()).await.unwrap_err();
+            assert!(matches!(error, Error::UnknownVariant(_)), "{error}");
+
+            llama.uninstall().await.unwrap();
+            assert!(llama.installed().is_none());
+            assert!(!llama.root().exists());
+            llama.uninstall().await.unwrap(); // idempotent
+        }
+
+        #[tokio::test]
+        async fn a_corrupt_download_installs_nothing() {
+            let server = FakeServer::start([], false);
+            fake_release(&server, "b100");
+            // Replace the CPU archive with other bytes: the published digest no longer matches.
+            server.add(&format!("/{}", asset_name("b100", "cpu")), vec![0u8; 10]);
+            let data = temp_dir("llamacpp-corrupt");
+            let llama = LlamaCpp::new(reqwest::Client::new(), &data).with_releases_url(server.url("/releases"));
+            let progress = |_: Progress| {};
+            let error = llama.install(Some("cpu"), &machine(None), &progress, &Cancel::default()).await.unwrap_err();
+            assert!(matches!(error, Error::Size { .. } | Error::Checksum { .. }), "{error}");
+            assert!(llama.installed().is_none());
+        }
     }
 
     #[test]
