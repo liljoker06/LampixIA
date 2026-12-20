@@ -2130,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "lampix-i18n",
@@ -2142,7 +2142,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "keyring",
@@ -2165,7 +2165,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-git"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lampix-i18n",
  "serde",
@@ -2174,7 +2174,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-hardware"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "sysinfo",
@@ -2183,7 +2183,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-hub"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "lampix-hardware",
  "lampix-i18n",
@@ -2196,11 +2196,11 @@ dependencies = [
 
 [[package]]
 name = "lampix-i18n"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "lampix-inference"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "lampix-i18n",
@@ -2213,7 +2213,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-llama"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "futures-util",
@@ -2233,7 +2233,7 @@ dependencies = [
 
 [[package]]
 name = "lampix-runtime"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "lampix-core",

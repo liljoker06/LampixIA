@@ -29,7 +29,9 @@ pub fn restore(data_dir: &Path) {
 #[tauri::command]
 pub fn set_language(state: State<'_, AppState>, lang: String) {
     let lang = Lang::from_code(&lang).unwrap_or_default();
-    if let Err(error) = fs::write(file(&state.data_dir), lang.code()) {
+    // On the very first launch the data folder may not exist yet.
+    let saved = fs::create_dir_all(&state.data_dir).and_then(|()| fs::write(file(&state.data_dir), lang.code()));
+    if let Err(error) = saved {
         eprintln!("lampix: could not save the language: {error}");
     }
     if lang == lampix_i18n::lang() {
