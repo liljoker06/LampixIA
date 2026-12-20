@@ -9,13 +9,17 @@ repository.workspace = true
 anyhow = "1.0.105"
 lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
 lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
+lampix-hardware = { version = "0.1.0", path = "../../../crates/lampix-hardware" }
+lampix-hub = { version = "0.1.0", path = "../../../crates/lampix-hub" }
 lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
+lampix-llama = { version = "0.1.0", path = "../../../crates/lampix-llama" }
+lampix-runtime = { version = "0.1.0", path = "../../../crates/lampix-runtime" }
 reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.230", features = ["derive"] }
 tauri = "2.13.1"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"
-tokio = { version = "1.54.2", features = ["macros", "sync"] }
+tokio = { version = "1.54.2", features = ["macros", "sync", "time"] }
 
 [build-dependencies]
 tauri-build = "2.8.1"

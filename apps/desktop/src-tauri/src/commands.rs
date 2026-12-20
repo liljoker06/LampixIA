@@ -16,7 +16,7 @@ use tokio::sync::Notify;
 use crate::{
     error::CmdResult,
     events::{self, ThreadEvent},
-    runner,
+    models, runner,
     state::AppState,
 };
 
@@ -71,7 +71,9 @@ pub fn delete_thread(state: State<'_, AppState>, thread_id: String) -> CmdResult
 
 #[tauri::command]
 pub async fn discover_models(state: State<'_, AppState>) -> CmdResult<Vec<EndpointStatus>> {
-    Ok(lampix_inference::discover(&state.http, &lampix_inference::default_endpoints()).await)
+    let mut endpoints = lampix_inference::default_endpoints();
+    endpoints.extend(models::lampix_endpoint(&state));
+    Ok(lampix_inference::discover(&state.http, &endpoints).await)
 }
 
 #[derive(Serialize)]
@@ -96,7 +98,7 @@ pub fn send_message(
     if content.is_empty() {
         return Err(anyhow!("Le message est vide.").into());
     }
-    let endpoint = find_endpoint(&model.endpoint_id)?;
+    let endpoint = find_endpoint(&state, &model.endpoint_id)?;
 
     let mut runs = state.runs();
     if runs.contains_key(&thread_id) {
@@ -186,7 +188,12 @@ fn project_path(state: &AppState, project_id: &str) -> anyhow::Result<PathBuf> {
     Ok(project.path.clone())
 }
 
-fn find_endpoint(id: &str) -> anyhow::Result<Endpoint> {
+fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
+    if id == models::LAMPIX_ENDPOINT {
+        return models::lampix_endpoint(state).ok_or_else(|| {
+            anyhow!("Aucun modèle n'est chargé dans le moteur intégré : chargez-en un depuis la page Moteurs.")
+        });
+    }
     lampix_inference::default_endpoints()
         .into_iter()
         .find(|e| e.id == id)

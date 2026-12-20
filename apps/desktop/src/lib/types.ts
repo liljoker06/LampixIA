@@ -82,3 +82,216 @@ export type ThreadEvent =
   | { type: "progress"; threadId: string; messageId: string; content: string; reasoning: string }
   | { type: "messageDone"; threadId: string; message: Message }
   | { type: "updated"; thread: ThreadSummary };
+
+// ── Hardware, model hub, runtimes and tasks (milestone 2) ──────────────────
+
+export type Device = "auto" | "gpu" | "cpu";
+export type SortBy = "trending" | "downloads" | "recent" | "likes";
+export type Verdict = "gpu" | "hybrid" | "cpu" | "noGpu" | "tooBig";
+export type RuntimeId = "llama-cpp" | "ollama" | "lm-studio" | "vllm";
+/** Where a downloaded model goes: LampixIA's own library or Ollama. */
+export type Target = "lampix" | "ollama";
+
+export interface Gpu {
+  name: string;
+  vendor: "nvidia" | "amd" | "intel" | "apple" | "other";
+  memoryTotal: number;
+  memoryFree: number | null;
+  driver: string | null;
+  integrated: boolean;
+  unified: boolean;
+}
+
+export interface Hardware {
+  os: string;
+  arch: string;
+  cpu: { name: string; cores: number; threads: number; avx2: boolean; avx512: boolean };
+  ramTotal: number;
+  ramAvailable: number;
+  gpus: Gpu[];
+}
+
+export interface HardwareInfo {
+  hardware: Hardware;
+  /** Memory a model may use on the main GPU, in bytes. */
+  usableGpu: number;
+  usableRam: number;
+  mainGpu: Gpu | null;
+}
+
+export interface ModelSummary {
+  id: string;
+  author: string;
+  name: string;
+  downloads: number;
+  likes: number;
+  lastModified: string | null;
+  createdAt: string | null;
+  params: number | null;
+  /** Parameters used per token, for mixture-of-experts models. */
+  activeParams: number | null;
+  architecture: string | null;
+  contextLength: number | null;
+  license: string | null;
+  task: string | null;
+  baseModel: string | null;
+  gated: boolean;
+}
+
+export interface RemoteFile {
+  path: string;
+  size: number;
+  sha256: string | null;
+}
+
+export interface Variant {
+  quant: string;
+  files: RemoteFile[];
+  size: number;
+}
+
+export interface GgufMeta {
+  architecture: string | null;
+  kind: string | null;
+  name: string | null;
+  sizeLabel: string | null;
+  blockCount: number | null;
+  contextLength: number | null;
+  embeddingLength: number | null;
+  headCount: number | null;
+  headCountKv: number | null;
+  keyLength: number | null;
+  valueLength: number | null;
+  expertCount: number | null;
+  expertUsedCount: number | null;
+  /** Layers that keep a KV cache, for hybrid (attention + recurrent) models. */
+  attentionLayers: number | null;
+}
+
+export interface ModelDetail {
+  summary: ModelSummary;
+  variants: Variant[];
+  meta: GgufMeta | null;
+}
+
+export interface Fit {
+  verdict: Verdict;
+  needed: number;
+  weights: number;
+  kvCache: number;
+  /** Share of the model on the GPU, 0 to 1. */
+  gpuShare: number;
+  gpuLayers: number | null;
+  usableGpu: number;
+  usableRam: number;
+}
+
+export interface HubHit {
+  model: ModelSummary;
+  /** Size estimated from the parameter count (Q4), not read from the files. */
+  estimatedSize: number | null;
+  fit: Fit | null;
+}
+
+export interface HubModel {
+  detail: ModelDetail;
+  /** Same order as `detail.variants`. */
+  fits: Fit[];
+  /** Quants of this repository already installed, per target. */
+  installed: { lampix: string[]; ollama: string[] };
+}
+
+export interface RuntimeStatus {
+  id: RuntimeId;
+  name: string;
+  summary: string;
+  website: string;
+  supported: boolean;
+  unsupportedReason: string | null;
+  installed: boolean;
+  version: string | null;
+  updateAvailable: string | null;
+  running: boolean;
+  /** Installed inside LampixIA's own folder (no system install). */
+  managed: boolean;
+  canInstall: boolean;
+  installHint: string | null;
+  canStart: boolean;
+  detail: string | null;
+}
+
+export interface BuildVariant {
+  id: string;
+  label: string;
+  backend: string;
+  /** Download size, extra runtime archives included. */
+  size: number;
+  recommended: boolean;
+  note: string | null;
+}
+
+export interface LlamaVariants {
+  tag: string;
+  publishedAt: string | null;
+  variants: BuildVariant[];
+  installed: { tag: string; variant: string; backend: string } | null;
+}
+
+export interface LocalModel {
+  id: string;
+  repo: string;
+  quant: string;
+  size: number;
+  path: string;
+  files: string[];
+  meta: GgufMeta | null;
+  params: number | null;
+  installedAt: number;
+}
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  parameterSize: string | null;
+  quantization: string | null;
+  modifiedAt: string | null;
+}
+
+export interface LocalModels {
+  lampix: LocalModel[];
+  ollama: OllamaModel[];
+  ollamaReachable: boolean;
+}
+
+/** The model loaded in LampixIA's built-in llama.cpp server. */
+export interface ServerInfo {
+  modelId: string;
+  alias: string;
+  device: Device;
+  context: number;
+  gpuLayers: number;
+  port: number;
+}
+
+export type TaskKind = "runtime-install" | "runtime-uninstall" | "runtime-update" | "model-install";
+export type TaskState = "running" | "done" | "error" | "cancelled";
+
+export interface Progress {
+  message: string;
+  done: number;
+  /** `null` when the size is unknown: show a spinner. */
+  total: number | null;
+}
+
+export interface Task {
+  id: string;
+  kind: TaskKind;
+  title: string;
+  state: TaskState;
+  progress: Progress | null;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+  /** Runtime id, or "repo:quant" for a model download. */
+  subject: string;
+}

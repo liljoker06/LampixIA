@@ -27,8 +27,10 @@ llama.cpp or vLLM. Two problems remain:
 LampixIA brings these together in one app:
 
 - An **agent workspace**: projects, threads, git, worktrees and sub-agents.
-- A **model store**: browse open-weight models, see whether they fit your hardware,
-  then download and run them.
+- A **model hub**: search open-weight models live, see whether they fit your hardware,
+  then download and run them, on the GPU or on the CPU. The GPU is never required.
+- A **runtimes manager**: install, update, start and remove Ollama, LM Studio, vLLM and
+  a built-in llama.cpp from the app.
 - A **freshness layer** that keeps models aware of the present.
 
 ## Architecture
@@ -38,12 +40,43 @@ apps/desktop/             Tauri v2 app: React + TypeScript UI, Rust backend in s
 crates/lampix-core/       Domain: projects, threads, messages, persistence, prompt context
 crates/lampix-inference/  Client for OpenAI-compatible servers: discovery, streaming
 crates/lampix-git/        Repository state and worktrees, through the git CLI
+crates/lampix-hardware/   CPU, RAM and GPU detection (NVIDIA, AMD, Intel, Apple)
+crates/lampix-hub/        Hugging Face search, GGUF metadata, "does it fit?" estimate
+crates/lampix-llama/      Built-in llama.cpp: builds, local model library, server
+crates/lampix-runtime/    External runtimes: Ollama, LM Studio, vLLM
 mlops/  (planned)         Python + Dagster pipelines: fresh knowledge index, model catalog
 ```
 
 The app talks to any server that speaks the OpenAI-compatible API. The servers it
 finds on its own are Ollama on port 11434, LM Studio on 1234, llama.cpp on 8080 and
 vLLM on 8000.
+
+## Model hub and runtimes
+
+The **Modèles** page searches Hugging Face live for GGUF models (trending, most
+downloaded, most recent or most liked). For each quantization it reads the GGUF header
+(layers, attention heads, context length, experts) and estimates the memory it needs:
+weights plus KV cache for the chosen context. Then it compares that with the machine:
+
+| Verdict | Meaning |
+|---|---|
+| GPU | Everything fits in video memory: fastest. |
+| GPU + CPU | Some layers on the GPU, the rest in RAM: runs, slower. |
+| CPU | Runs from RAM only: slowest, but needs no GPU. |
+| Too big | Not enough memory for this context. |
+
+The device is a choice, **Auto**, **GPU** or **CPU**: a machine without a GPU, or a user
+who wants to keep the GPU free, runs models on the CPU.
+
+The **Moteurs** page manages the runtimes:
+
+- **llama.cpp (built in):** LampixIA downloads the official build that suits the
+  machine (CUDA, Vulkan, Metal or CPU) into its own folder, and runs the models of its
+  library with it. Nothing is installed system-wide.
+- **Ollama** and **LM Studio:** installed, updated and removed through winget on
+  Windows and Homebrew on macOS; on Linux the app shows the official command.
+- **vLLM:** Linux only, in a virtual environment managed by the app. It does not run
+  natively on Windows or macOS (WSL2 is needed), and the app says so.
 
 ## Keeping models up to date
 
@@ -63,7 +96,7 @@ Freshness works in three layers:
 
    Freshness policies and asset checks guarantee how old the index can be.
 
-Dagster also builds the **model store catalog**. It collects models from Hugging Face
+Dagster will also build a **curated catalog** for the hub. It collects models from Hugging Face
 with their licenses, quantizations, sizes and hardware requirements, and publishes them
 as a static index. Weights are downloaded straight from Hugging Face, so the project
 hosts nothing heavy.
@@ -72,9 +105,10 @@ hosts nothing heavy.
 
 - [x] **M1: foundation.** Desktop shell, local model discovery, streaming chat with
       reasoning display, stop, git panel, date and project context.
-- [ ] **M2: web search and tool calling.**
-- [ ] **M3: Dagster pipelines.** Fresh knowledge index and model catalog.
-- [ ] **M4: model store in the app,** with an integrated runtime (llama.cpp).
+- [x] **M2: model hub and runtimes.** Live Hugging Face search with a hardware fit
+      estimate, CPU or GPU, built-in llama.cpp, Ollama, LM Studio and vLLM management.
+- [ ] **M3: web search and tool calling.**
+- [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
 - [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
 
 ## Getting started
@@ -84,8 +118,8 @@ Prerequisites:
 - Rust 1.88 or later.
 - Node.js 20.19 or later.
 - On Windows, WebView2 (included with Windows 11).
-- A local model server, for example [Ollama](https://ollama.com) with at least one
-  model pulled.
+- Nothing else: the app can download llama.cpp and a model by itself. An existing
+  Ollama or LM Studio is picked up too.
 
 ```sh
 cd apps/desktop
@@ -102,8 +136,13 @@ cd apps/desktop && npm run typecheck
 ```
 
 The app keeps its state in a single JSON file in the OS app data folder. On Windows
-that is `%APPDATA%\io.github.lampixia\state.json`. Nothing leaves your machine: the app
-only talks to the model servers you run.
+that is `%APPDATA%\io.github.lampixia\state.json`; downloaded models and runtimes sit
+next to it, in `models/` and `runtimes/`.
+
+Your conversations never leave your machine: they only go to the model servers you
+run. The app goes online for the model hub (the Hugging Face API, and file downloads
+from Hugging Face) and for llama.cpp builds (the GitHub API), without an account or a
+token.
 
 ## Contributing
 

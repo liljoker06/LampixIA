@@ -1,0 +1,566 @@
+//! Commands for the model hub ("Modèles"), the runtimes ("Moteurs") and the
+//! built-in llama.cpp server.
+
+use std::{fmt, time::Duration};
+
+use anyhow::{Context, anyhow, bail};
+use lampix_core::{RuntimeId, RuntimeStatus};
+use lampix_hardware::{Device, Gpu, Hardware};
+use lampix_hub::{
+    Fit, FitInput, ModelDetail, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
+    estimated_q4_size,
+};
+use lampix_inference::{Endpoint, RuntimeKind};
+use lampix_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
+use lampix_runtime::ollama::{self, OllamaModel};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, State};
+
+use crate::{
+    error::CmdResult,
+    state::{AppState, ServerInfo},
+    tasks::{Task, TaskKind},
+};
+
+/// Id of the built-in server in the model picker.
+pub const LAMPIX_ENDPOINT: &str = "lampix";
+
+const SEARCH_LIMIT: u32 = 40;
+
+// ---------------------------------------------------------------- hardware
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareInfo {
+    hardware: Hardware,
+    usable_gpu: u64,
+    usable_ram: u64,
+    main_gpu: Option<Gpu>,
+}
+
+#[tauri::command]
+pub async fn hardware_info(state: State<'_, AppState>, refresh: Option<bool>) -> CmdResult<HardwareInfo> {
+    let hardware = state.hardware(refresh.unwrap_or(false)).await?;
+    Ok(HardwareInfo {
+        usable_gpu: hardware.usable_gpu_memory(),
+        usable_ram: hardware.usable_ram(),
+        main_gpu: hardware.main_gpu().cloned(),
+        hardware,
+    })
+}
+
+// ---------------------------------------------------------------- hub
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubHit {
+    model: ModelSummary,
+    /// Q4 size estimated from the parameter count: search results carry no file sizes.
+    estimated_size: Option<u64>,
+    fit: Option<Fit>,
+}
+
+#[tauri::command]
+pub async fn hub_search(
+    state: State<'_, AppState>,
+    text: String,
+    sort: SortBy,
+    context: u64,
+    device: Device,
+) -> CmdResult<Vec<HubHit>> {
+    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT };
+    let (models, hardware) = tokio::join!(lampix_hub::search(&state.http, &query), state.hardware(false));
+    let (models, hardware) = (models?, hardware?);
+    Ok(models
+        .into_iter()
+        .map(|model| {
+            let estimated_size = model.params.map(estimated_q4_size);
+            let fit = estimated_size.map(|weights| {
+                estimate(&hardware, &FitInput { weights, meta: None, params: model.params, context, device })
+            });
+            HubHit { model, estimated_size, fit }
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubModel {
+    detail: ModelDetail,
+    /// One per variant, same order.
+    fits: Vec<Fit>,
+    installed: Installed,
+}
+
+#[derive(Serialize)]
+pub struct Installed {
+    /// Quants of this repo in LampixIA's library.
+    lampix: Vec<String>,
+    /// Quants of this repo pulled into Ollama.
+    ollama: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn hub_model(
+    state: State<'_, AppState>,
+    repo_id: String,
+    context: u64,
+    device: Device,
+) -> CmdResult<HubModel> {
+    let (detail, hardware, ollama_models) = tokio::join!(
+        state.model_detail(&repo_id),
+        state.hardware(false),
+        ollama_models(&state),
+    );
+    let (detail, hardware) = (detail?, hardware?);
+
+    let fits = detail
+        .variants
+        .iter()
+        .map(|variant| {
+            let input = FitInput {
+                weights: variant.size,
+                meta: detail.meta.as_ref(),
+                params: detail.summary.params,
+                context,
+                device,
+            };
+            estimate(&hardware, &input)
+        })
+        .collect();
+
+    let lampix = state
+        .library
+        .list()?
+        .into_iter()
+        .filter(|m| m.repo.eq_ignore_ascii_case(&repo_id))
+        .map(|m| m.quant)
+        .collect();
+    let pulled: Vec<String> =
+        ollama_models.unwrap_or_default().into_iter().map(|m| m.name.to_lowercase()).collect();
+    let ollama = detail
+        .variants
+        .iter()
+        .filter(|v| pulled.contains(&ollama::hf_model_name(&repo_id, &v.quant).to_lowercase()))
+        .map(|v| v.quant.clone())
+        .collect();
+
+    Ok(HubModel { detail, fits, installed: Installed { lampix, ollama } })
+}
+
+// ---------------------------------------------------------------- runtimes
+
+#[tauri::command]
+pub async fn runtimes_status(state: State<'_, AppState>) -> CmdResult<Vec<RuntimeStatus>> {
+    let running = state.loaded().is_some();
+    let mut all = vec![state.llama.status(running)];
+    all.extend(state.engines.status_all().await);
+    Ok(all)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LlamaVariants {
+    #[serde(flatten)]
+    builds: Builds,
+    installed: Option<InstalledBuildRef>,
+}
+
+#[derive(Serialize)]
+pub struct InstalledBuildRef {
+    tag: String,
+    variant: String,
+    backend: String,
+}
+
+#[tauri::command]
+pub async fn llama_variants(state: State<'_, AppState>) -> CmdResult<LlamaVariants> {
+    let hardware = state.hardware(false).await?;
+    let builds = state.llama_builds(&hardware).await?;
+    let installed = state.llama.installed().map(|b| InstalledBuildRef {
+        tag: b.tag,
+        variant: b.variant,
+        backend: b.backend,
+    });
+    Ok(LlamaVariants { builds, installed })
+}
+
+#[tauri::command]
+pub async fn runtime_install(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: RuntimeId,
+    variant: Option<String>,
+) -> CmdResult<String> {
+    ensure_idle(&state, id)?;
+    if id == RuntimeId::LlamaCpp && state.llama.installed().is_some() {
+        // Switching to another build replaces the one the server may be running.
+        unload(&state).await;
+    }
+    let hardware = state.hardware(false).await?;
+    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    let title = format!("Installation de {}", runtime_name(id));
+    let task = state.tasks.spawn(&app, TaskKind::RuntimeInstall, title, runtime_subject(id), move |progress, cancel| async move {
+        match id {
+            RuntimeId::LlamaCpp => {
+                llama.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
+            }
+            other => engines.install(other, &*progress, &cancel).await?,
+        }
+        Ok(())
+    })?;
+    state.forget_builds();
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn runtime_uninstall(app: AppHandle, state: State<'_, AppState>, id: RuntimeId) -> CmdResult<String> {
+    ensure_idle(&state, id)?;
+    if id == RuntimeId::LlamaCpp {
+        // The server's binary cannot be deleted while it runs (Windows).
+        unload(&state).await;
+    }
+    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    let title = format!("Désinstallation de {}", runtime_name(id));
+    let task = state.tasks.spawn(&app, TaskKind::RuntimeUninstall, title, runtime_subject(id), move |progress, cancel| async move {
+        match id {
+            RuntimeId::LlamaCpp => llama.uninstall().await?,
+            other => engines.uninstall(other, &*progress, &cancel).await?,
+        }
+        Ok(())
+    })?;
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: RuntimeId) -> CmdResult<String> {
+    ensure_idle(&state, id)?;
+    if id == RuntimeId::LlamaCpp {
+        unload(&state).await;
+    }
+    let hardware = state.hardware(false).await?;
+    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    let title = format!("Mise à jour de {}", runtime_name(id));
+    let task = state.tasks.spawn(&app, TaskKind::RuntimeUpdate, title, runtime_subject(id), move |progress, cancel| async move {
+        match id {
+            RuntimeId::LlamaCpp => {
+                llama.update(&hardware, &*progress, &cancel).await?;
+            }
+            other => engines.update(other, &*progress, &cancel).await?,
+        }
+        Ok(())
+    })?;
+    state.forget_builds();
+    Ok(task)
+}
+
+#[tauri::command]
+pub async fn runtime_start(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<()> {
+    if id == RuntimeId::LlamaCpp {
+        return Err(anyhow!("Le moteur intégré démarre quand vous chargez un modèle installé (page Moteurs).").into());
+    }
+    Ok(state.engines.start(id).await?)
+}
+
+#[tauri::command]
+pub async fn runtime_stop(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<()> {
+    if id == RuntimeId::LlamaCpp {
+        unload(&state).await;
+        return Ok(());
+    }
+    Ok(state.engines.stop(id).await?)
+}
+
+// ---------------------------------------------------------------- local models
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Target {
+    Lampix,
+    Ollama,
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Target::Lampix => "lampix",
+            Target::Ollama => "ollama",
+        })
+    }
+}
+
+#[tauri::command]
+pub async fn model_install(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    repo_id: String,
+    quant: String,
+    target: Target,
+) -> CmdResult<String> {
+    let subject = format!("model:{target}:{repo_id}:{quant}");
+    let http = state.http.clone();
+    let task = match target {
+        Target::Lampix => {
+            let detail = state.model_detail(&repo_id).await?;
+            let variant = detail
+                .variants
+                .iter()
+                .find(|v| v.quant == quant)
+                .cloned()
+                .ok_or_else(|| anyhow!("Variante {quant} introuvable pour {repo_id}"))?;
+            let library = state.library.clone();
+            let title = format!("Téléchargement de {} ({quant})", detail.summary.name);
+            state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
+                library
+                    .install(&http, &detail.summary, &variant, detail.meta.as_ref(), &*progress, &cancel)
+                    .await?;
+                Ok(())
+            })?
+        }
+        Target::Ollama => {
+            let name = ollama::hf_model_name(&repo_id, &quant);
+            let title = format!("Téléchargement dans Ollama de {} ({quant})", short_name(&repo_id));
+            state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
+                ollama::pull(&http, ollama::DEFAULT_URL, &name, &*progress, &cancel).await?;
+                Ok(())
+            })?
+        }
+    };
+    Ok(task)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModels {
+    lampix: Vec<LocalModel>,
+    ollama: Vec<OllamaModel>,
+    ollama_reachable: bool,
+}
+
+#[tauri::command]
+pub async fn local_models(state: State<'_, AppState>) -> CmdResult<LocalModels> {
+    let lampix = state.library.list()?;
+    let (ollama, ollama_reachable) = match ollama_models(&state).await {
+        Some(models) => (models, true),
+        None => (Vec::new(), false),
+    };
+    Ok(LocalModels { lampix, ollama, ollama_reachable })
+}
+
+#[tauri::command]
+pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String) -> CmdResult<()> {
+    match target {
+        Target::Lampix => {
+            if state.tasks.list().iter().any(|t| t.subject.starts_with("model:lampix:") && is_running(t)) {
+                return Err(anyhow!("Attendez la fin des téléchargements en cours avant de supprimer un modèle.").into());
+            }
+            let served = state.loaded().as_ref().is_some_and(|(info, _)| info.model_id == id);
+            if served {
+                unload(&state).await;
+            }
+            state.library.delete(&id)?;
+        }
+        Target::Ollama => ollama::delete(&state.http, ollama::DEFAULT_URL, &id).await?,
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------- built-in server
+
+#[tauri::command]
+pub async fn server_status(state: State<'_, AppState>) -> CmdResult<Option<ServerInfo>> {
+    // While a model loads the lock is taken: report what is known.
+    if let Ok(mut server) = state.server.try_lock()
+        && let Some(running) = server.as_mut()
+        && !running.is_alive()
+    {
+        *server = None;
+        *state.loaded() = None;
+    }
+    Ok(state.loaded().as_ref().map(|(info, _)| info.clone()))
+}
+
+#[tauri::command]
+pub async fn server_load(
+    state: State<'_, AppState>,
+    model_id: String,
+    device: Device,
+    context: u32,
+) -> CmdResult<ServerInfo> {
+    Ok(load(&state, model_id, device, context).await?)
+}
+
+async fn load(state: &AppState, model_id: String, device: Device, context: u32) -> anyhow::Result<ServerInfo> {
+    let build = state
+        .llama
+        .installed()
+        .ok_or_else(|| anyhow!("Installez d'abord le moteur intégré llama.cpp (page Moteurs)."))?;
+    let model = state.library.get(&model_id)?.ok_or_else(|| anyhow!("Modèle introuvable : {model_id}"))?;
+    let context = match model.meta.as_ref().and_then(|m| m.context_length) {
+        Some(max) if max > 0 => context.min(u32::try_from(max).unwrap_or(u32::MAX)),
+        _ => context,
+    };
+
+    let mut server = state.server.lock().await;
+    if let Some(old) = server.take() {
+        *state.loaded() = None;
+        if let Err(error) = old.stop().await {
+            eprintln!("lampix: llama-server did not stop cleanly: {error:#}");
+        }
+        // Let the driver release the memory before measuring it again.
+        tokio::time::sleep(Duration::from_millis(400)).await;
+    }
+
+    // Free memory is measured now, not when the app started.
+    let hardware = state.hardware(true).await?;
+    let fit = estimate(
+        &hardware,
+        &FitInput {
+            weights: model.size,
+            meta: model.meta.as_ref(),
+            params: model.params,
+            context: u64::from(context),
+            device,
+        },
+    );
+    let gpu_layers = match (device, fit.verdict) {
+        (Device::Cpu, _) | (_, Verdict::Cpu) => Some(0),
+        (_, Verdict::NoGpu) => bail!("Aucun GPU utilisable n'a été détecté : choisissez Auto ou CPU."),
+        (_, Verdict::TooBig) => bail!(
+            "Mémoire insuffisante : ce modèle demande environ {} avec un contexte de {context} jetons. \
+             Essayez un contexte plus court ou une quantification plus légère.",
+            gib(fit.needed)
+        ),
+        (_, Verdict::Gpu | Verdict::Hybrid) => fit.gpu_layers,
+    };
+
+    let logs = state.data_dir.join("logs");
+    std::fs::create_dir_all(&logs).context("Impossible de créer le dossier des journaux")?;
+    let alias = format!("{}:{}", short_name(&model.repo), model.quant);
+    let options = ServerOptions {
+        model_path: model.path.clone(),
+        alias: alias.clone(),
+        context,
+        device,
+        gpu_layers,
+        threads: None,
+    };
+    let started = LlamaServer::start(&build, options, &logs.join("llama-server.log")).await?;
+
+    let info = ServerInfo {
+        model_id,
+        alias,
+        device,
+        context,
+        gpu_layers: started.gpu_layers(),
+        port: started.port(),
+    };
+    let endpoint = Endpoint::new(LAMPIX_ENDPOINT, RuntimeKind::LlamaCpp, "LampixIA (llama.cpp)", started.base_url());
+    *state.loaded() = Some((info.clone(), endpoint));
+    *server = Some(started);
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn server_unload(state: State<'_, AppState>) -> CmdResult<()> {
+    unload(&state).await;
+    Ok(())
+}
+
+/// Stops the built-in server, if any. Never fails: a server that will not stop
+/// cleanly is killed when dropped.
+pub async fn unload(state: &AppState) {
+    let mut server = state.server.lock().await;
+    *state.loaded() = None;
+    if let Some(running) = server.take()
+        && let Err(error) = running.stop().await
+    {
+        eprintln!("lampix: llama-server did not stop cleanly: {error:#}");
+    }
+}
+
+/// The built-in endpoint, when a model is loaded.
+pub fn lampix_endpoint(state: &AppState) -> Option<Endpoint> {
+    state.loaded().as_ref().map(|(_, endpoint)| endpoint.clone())
+}
+
+// ---------------------------------------------------------------- tasks
+
+#[tauri::command]
+pub fn tasks_list(state: State<'_, AppState>) -> Vec<Task> {
+    state.tasks.list()
+}
+
+#[tauri::command]
+pub fn task_cancel(state: State<'_, AppState>, task_id: String) {
+    state.tasks.cancel(&task_id);
+}
+
+// ---------------------------------------------------------------- helpers
+
+fn runtime_name(id: RuntimeId) -> &'static str {
+    match id {
+        RuntimeId::LlamaCpp => "llama.cpp",
+        RuntimeId::Ollama => "Ollama",
+        RuntimeId::LmStudio => "LM Studio",
+        RuntimeId::Vllm => "vLLM",
+    }
+}
+
+/// Same ids as the IPC (`RuntimeId`'s serde names).
+fn runtime_subject(id: RuntimeId) -> String {
+    let id = match id {
+        RuntimeId::LlamaCpp => "llama-cpp",
+        RuntimeId::Ollama => "ollama",
+        RuntimeId::LmStudio => "lm-studio",
+        RuntimeId::Vllm => "vllm",
+    };
+    format!("runtime:{id}")
+}
+
+/// Refuses to remove or update a runtime while another task works on it.
+fn ensure_idle(state: &AppState, id: RuntimeId) -> anyhow::Result<()> {
+    if state.tasks.is_running(&runtime_subject(id)) {
+        bail!("Une opération est déjà en cours sur {}.", runtime_name(id));
+    }
+    Ok(())
+}
+
+fn is_running(task: &Task) -> bool {
+    task.state == crate::tasks::TaskState::Running
+}
+
+/// The models pulled into Ollama, or `None` when it does not answer. A running
+/// Ollama answers in milliseconds, while on Windows a refused connection to
+/// localhost takes about 2 s: the short timeout keeps pages fast.
+async fn ollama_models(state: &AppState) -> Option<Vec<OllamaModel>> {
+    let list = ollama::list(&state.http, ollama::DEFAULT_URL);
+    tokio::time::timeout(Duration::from_millis(500), list).await.ok()?.ok()
+}
+
+/// "unsloth/Qwen3-0.6B-GGUF" → "Qwen3-0.6B-GGUF".
+fn short_name(repo: &str) -> &str {
+    repo.rsplit('/').next().unwrap_or(repo)
+}
+
+fn gib(bytes: u64) -> String {
+    format!("{:.1} Go", bytes as f64 / (1u64 << 30) as f64).replace('.', ",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subjects_use_the_ipc_ids() {
+        assert_eq!(runtime_subject(RuntimeId::LmStudio), "runtime:lm-studio");
+        assert_eq!(runtime_subject(RuntimeId::LlamaCpp), "runtime:llama-cpp");
+    }
+
+    #[test]
+    fn helpers() {
+        assert_eq!(short_name("unsloth/Qwen3-0.6B-GGUF"), "Qwen3-0.6B-GGUF");
+        assert_eq!(short_name("no-author"), "no-author");
+        assert_eq!(gib(3 << 29), "1,5 Go");
+    }
+}

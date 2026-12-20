@@ -1,37 +1,137 @@
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lampix_core::Store;
+use lampix_hardware::{Device, Hardware};
+use lampix_hub::ModelDetail;
+use lampix_inference::Endpoint;
+use lampix_llama::{Builds, LlamaCpp, LlamaServer, Library};
+use lampix_runtime::Engines;
+use serde::Serialize;
 use tokio::sync::Notify;
+
+use crate::tasks::Tasks;
+
+/// How long a model page or the llama.cpp release list stays cached.
+const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+
+/// The model the built-in llama.cpp server is serving.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerInfo {
+    pub model_id: String,
+    pub alias: String,
+    pub device: Device,
+    pub context: u32,
+    pub gpu_layers: u32,
+    pub port: u16,
+}
 
 /// Shared application state, managed by Tauri.
 ///
-/// Locks are never held across an `.await`, and never nested store-then-runs.
+/// Std locks are never held across an `.await`, and never nested store-then-runs.
+/// `server` is an async lock: loading a model holds it while the server starts.
 pub struct AppState {
     store: Mutex<Store>,
     /// Generations in progress, by thread id. Notifying the handle stops the run.
     runs: Mutex<HashMap<String, Arc<Notify>>>,
     pub http: reqwest::Client,
+    pub data_dir: PathBuf,
+    hardware: Mutex<Option<Hardware>>,
+    details: Mutex<HashMap<String, (Instant, ModelDetail)>>,
+    builds: Mutex<Option<(Instant, Builds)>>,
+    pub tasks: Tasks,
+    pub engines: Engines,
+    pub llama: LlamaCpp,
+    pub library: Library,
+    pub server: tokio::sync::Mutex<Option<LlamaServer>>,
+    /// What `server` serves, readable without waiting for a model to load.
+    loaded: Mutex<Option<(ServerInfo, Endpoint)>>,
 }
 
 impl AppState {
-    pub fn new(store: Store) -> reqwest::Result<Self> {
+    pub fn new(store: Store, data_dir: PathBuf) -> reqwest::Result<Self> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .user_agent(concat!("LampixIA/", env!("CARGO_PKG_VERSION")))
             .build()?;
-        Ok(Self { store: Mutex::new(store), runs: Mutex::default(), http })
+        Ok(Self {
+            store: Mutex::new(store),
+            runs: Mutex::default(),
+            engines: Engines::new(http.clone(), data_dir.clone()),
+            llama: LlamaCpp::new(http.clone(), &data_dir),
+            library: Library::new(&data_dir),
+            http,
+            data_dir,
+            hardware: Mutex::default(),
+            details: Mutex::default(),
+            builds: Mutex::default(),
+            tasks: Tasks::default(),
+            server: tokio::sync::Mutex::default(),
+            loaded: Mutex::default(),
+        })
     }
 
     /// A poisoned lock is recovered: the data itself is still consistent.
     pub fn store(&self) -> MutexGuard<'_, Store> {
-        self.store.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.store)
     }
 
     pub fn runs(&self) -> MutexGuard<'_, HashMap<String, Arc<Notify>>> {
-        self.runs.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.runs)
     }
+
+    pub fn loaded(&self) -> MutexGuard<'_, Option<(ServerInfo, Endpoint)>> {
+        lock(&self.loaded)
+    }
+
+    /// The machine's hardware, detected once; `refresh` measures free memory again.
+    pub async fn hardware(&self, refresh: bool) -> anyhow::Result<Hardware> {
+        if !refresh && let Some(hw) = lock(&self.hardware).clone() {
+            return Ok(hw);
+        }
+        let hw = tauri::async_runtime::spawn_blocking(Hardware::detect).await?;
+        *lock(&self.hardware) = Some(hw.clone());
+        Ok(hw)
+    }
+
+    /// A model page from Hugging Face, cached a few minutes.
+    pub async fn model_detail(&self, repo: &str) -> anyhow::Result<ModelDetail> {
+        if let Some((at, detail)) = lock(&self.details).get(repo)
+            && at.elapsed() < CACHE_TTL
+        {
+            return Ok(detail.clone());
+        }
+        let detail = lampix_hub::model_detail(&self.http, repo).await?;
+        let mut details = lock(&self.details);
+        details.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
+        details.insert(repo.to_owned(), (Instant::now(), detail.clone()));
+        Ok(detail)
+    }
+
+    /// The llama.cpp builds of the latest release, cached a few minutes
+    /// (the GitHub API allows 60 anonymous calls an hour).
+    pub async fn llama_builds(&self, hw: &Hardware) -> anyhow::Result<Builds> {
+        if let Some((at, builds)) = lock(&self.builds).as_ref()
+            && at.elapsed() < CACHE_TTL
+        {
+            return Ok(builds.clone());
+        }
+        let builds = self.llama.variants(hw).await?;
+        *lock(&self.builds) = Some((Instant::now(), builds.clone()));
+        Ok(builds)
+    }
+
+    /// Forgets the cached release list, after an install or an update.
+    pub fn forget_builds(&self) {
+        *lock(&self.builds) = None;
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }

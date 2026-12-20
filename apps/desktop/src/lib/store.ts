@@ -16,10 +16,15 @@ import type {
 export interface Toast {
   id: number;
   text: string;
+  kind: "error" | "success";
 }
+
+/** Main area: the chat, the model hub or the runtimes manager. */
+export type View = "threads" | "hub" | "runtimes";
 
 interface AppState {
   ready: boolean;
+  view: View;
   projects: Project[];
   threads: ThreadSummary[];
   /** Threads with their messages, loaded when opened. */
@@ -44,9 +49,12 @@ interface AppState {
   send(content: string): Promise<boolean>;
   stop(): Promise<void>;
   deleteThread(threadId: string): Promise<void>;
+  setView(view: View): void;
   togglePanel(): void;
   setSearch(search: string): void;
   notify(error: unknown): void;
+  /** A success toast (a task finished). */
+  inform(text: string): void;
   dismiss(id: number): void;
 }
 
@@ -137,6 +145,7 @@ function handleEvent(event: ThreadEvent) {
 
 export const useApp = create<AppState>((set, get) => ({
   ready: false,
+  view: "threads",
   projects: [],
   threads: [],
   details: {},
@@ -190,7 +199,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   async select(threadId) {
-    set({ selectedId: threadId });
+    set({ selectedId: threadId, view: "threads" });
     try {
       const thread = await api.getThread(threadId);
       set((s) => ({
@@ -207,6 +216,7 @@ export const useApp = create<AppState>((set, get) => ({
       const current = s.threads.find((t) => t.id === s.selectedId);
       return {
         selectedId: null,
+        view: "threads",
         draftProjectId:
           projectId !== undefined ? projectId : (current?.projectId ?? s.draftProjectId),
       };
@@ -223,6 +233,7 @@ export const useApp = create<AppState>((set, get) => ({
           ? s.projects
           : [...s.projects, project],
         selectedId: null,
+        view: "threads",
         draftProjectId: project.id,
       }));
     } catch (error) {
@@ -306,6 +317,10 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  setView(view) {
+    set({ view });
+  },
+
   togglePanel() {
     set((s) => ({ showPanel: !s.showPanel }));
   },
@@ -315,9 +330,15 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   notify(error) {
-    const toast = { id: ++toastId, text: errorText(error) };
+    const toast: Toast = { id: ++toastId, text: errorText(error), kind: "error" };
     set((s) => ({ toasts: [...s.toasts, toast] }));
     setTimeout(() => get().dismiss(toast.id), 7000);
+  },
+
+  inform(text) {
+    const toast: Toast = { id: ++toastId, text, kind: "success" };
+    set((s) => ({ toasts: [...s.toasts, toast] }));
+    setTimeout(() => get().dismiss(toast.id), 4000);
   },
 
   dismiss(id) {

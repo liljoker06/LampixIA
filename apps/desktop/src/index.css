@@ -147,3 +147,13 @@ input,
   border: 0;
   border-top: 1px solid var(--color-line);
 }
+
+/* Indeterminate progress bar (unknown total) */
+@keyframes lampix-slide {
+  from {
+    left: -33%;
+  }
+  to {
+    left: 100%;
+  }
+}

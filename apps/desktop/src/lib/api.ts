@@ -1,12 +1,24 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  Device,
   EndpointStatus,
+  HardwareInfo,
+  HubHit,
+  HubModel,
+  LlamaVariants,
+  LocalModels,
   ModelRef,
   Project,
   RepoInfo,
+  RuntimeId,
+  RuntimeStatus,
   SendResult,
+  ServerInfo,
   Snapshot,
+  SortBy,
+  Target,
+  Task,
   Thread,
   ThreadEvent,
 } from "./types";
@@ -26,7 +38,41 @@ export const api = {
   stopThread: (threadId: string) => invoke<void>("stop_thread", { threadId }),
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
+
+  // Hardware and model hub
+  hardwareInfo: (refresh = false) => invoke<HardwareInfo>("hardware_info", { refresh }),
+  hubSearch: (text: string, sort: SortBy, context: number, device: Device) =>
+    invoke<HubHit[]>("hub_search", { text, sort, context, device }),
+  hubModel: (repoId: string, context: number, device: Device) =>
+    invoke<HubModel>("hub_model", { repoId, context, device }),
+
+  // Runtimes ("moteurs"); long operations return a task id
+  runtimesStatus: () => invoke<RuntimeStatus[]>("runtimes_status"),
+  llamaVariants: () => invoke<LlamaVariants>("llama_variants"),
+  runtimeInstall: (id: RuntimeId, variant?: string) =>
+    invoke<string>("runtime_install", { id, variant: variant ?? null }),
+  runtimeUninstall: (id: RuntimeId) => invoke<string>("runtime_uninstall", { id }),
+  runtimeUpdate: (id: RuntimeId) => invoke<string>("runtime_update", { id }),
+  runtimeStart: (id: RuntimeId) => invoke<void>("runtime_start", { id }),
+  runtimeStop: (id: RuntimeId) => invoke<void>("runtime_stop", { id }),
+
+  // Installed models and the built-in server
+  modelInstall: (repoId: string, quant: string, target: Target) =>
+    invoke<string>("model_install", { repoId, quant, target }),
+  localModels: () => invoke<LocalModels>("local_models"),
+  modelDelete: (target: Target, id: string) => invoke<void>("model_delete", { target, id }),
+  serverStatus: () => invoke<ServerInfo | null>("server_status"),
+  serverLoad: (modelId: string, device: Device, context: number) =>
+    invoke<ServerInfo>("server_load", { modelId, device, context }),
+  serverUnload: () => invoke<void>("server_unload"),
+
+  // Background tasks
+  tasksList: () => invoke<Task[]>("tasks_list"),
+  taskCancel: (taskId: string) => invoke<void>("task_cancel", { taskId }),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
   listen<ThreadEvent>("lampix:thread", (event) => handler(event.payload));
+
+export const onTaskEvent = (handler: (task: Task) => void) =>
+  listen<Task>("lampix:task", (event) => handler(event.payload));

@@ -4,20 +4,23 @@
 mod commands;
 mod error;
 mod events;
+mod models;
 mod runner;
 mod state;
+mod tasks;
 
 use lampix_core::Store;
-use tauri::Manager;
+use tauri::{Manager, RunEvent};
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let mut store = Store::open(app.path().app_data_dir()?.join("state.json"))?;
+            let data_dir = app.path().app_data_dir()?;
+            let mut store = Store::open(data_dir.join("state.json"))?;
             store.recover_interrupted()?;
-            app.manage(state::AppState::new(store)?);
+            app.manage(state::AppState::new(store, data_dir)?);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -32,7 +35,33 @@ fn main() {
             commands::stop_thread,
             commands::repo_info,
             commands::open_in_editor,
+            models::hardware_info,
+            models::hub_search,
+            models::hub_model,
+            models::runtimes_status,
+            models::llama_variants,
+            models::runtime_install,
+            models::runtime_uninstall,
+            models::runtime_update,
+            models::runtime_start,
+            models::runtime_stop,
+            models::model_install,
+            models::local_models,
+            models::model_delete,
+            models::server_status,
+            models::server_load,
+            models::server_unload,
+            models::tasks_list,
+            models::task_cancel,
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("LampixIA failed to start");
+
+    app.run(|app, event| {
+        if let RunEvent::Exit = event {
+            // The built-in llama.cpp server must not outlive the app.
+            let state = app.state::<state::AppState>();
+            drop(state.server.blocking_lock().take());
+        }
+    });
 }

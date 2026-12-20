@@ -1,8 +1,9 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { FolderPlus, RefreshCw, Search, SquarePen, Trash2 } from "lucide-react";
-import type { MouseEvent } from "react";
+import { Boxes, FolderPlus, MessagesSquare, RefreshCw, Search, Server, SquarePen, Trash2 } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 import { ago } from "../lib/format";
-import { useApp } from "../lib/store";
+import { type View, useApp } from "../lib/store";
+import { TasksTray } from "./Tasks";
 import type { Project, ThreadSummary } from "../lib/types";
 import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
 
@@ -41,6 +42,8 @@ export function Sidebar() {
         <img src="/logo.svg" alt="" className="size-5" />
         <span className="text-[13.5px] font-semibold tracking-tight">LampixIA</span>
       </div>
+
+      <Nav />
 
       <div className="flex items-center gap-0.5 px-2.5 pb-2">
         <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-muted focus-within:bg-hover hover:bg-hover">
@@ -84,8 +87,39 @@ export function Sidebar() {
         </div>
       )}
 
+      <TasksTray />
       <ServerStatus />
     </aside>
+  );
+}
+
+const NAV: { view: View; label: string; icon: ReactNode }[] = [
+  { view: "threads", label: "Fils", icon: <MessagesSquare size={14} /> },
+  { view: "hub", label: "Modèles", icon: <Boxes size={14} /> },
+  { view: "runtimes", label: "Moteurs", icon: <Server size={14} /> },
+];
+
+function Nav() {
+  const view = useApp((s) => s.view);
+  const setView = useApp((s) => s.setView);
+  return (
+    <nav className="space-y-0.5 px-2 pb-2">
+      {NAV.map((item) => (
+        <button
+          key={item.view}
+          type="button"
+          aria-current={view === item.view ? "page" : undefined}
+          onClick={() => setView(item.view)}
+          className={cx(
+            "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors",
+            view === item.view ? "bg-elev text-text" : "text-muted hover:bg-hover/70 hover:text-text",
+          )}
+        >
+          <span className={view === item.view ? "text-accent" : undefined}>{item.icon}</span>
+          {item.label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -98,7 +132,7 @@ function ThreadRow({
   project?: Project;
   now: number;
 }) {
-  const active = useApp((s) => s.selectedId === thread.id);
+  const active = useApp((s) => s.view === "threads" && s.selectedId === thread.id);
   const select = useApp((s) => s.select);
   const deleteThread = useApp((s) => s.deleteThread);
 

@@ -1,0 +1,368 @@
+//! The local model library: one folder per model and quantization in
+//! `data_dir/models/<id>/`, holding the GGUF files (repository paths kept, so split
+//! models load from their first part) and a `lampix.json` manifest written last.
+//! A folder without a valid manifest is an unfinished download and is not listed.
+
+use std::path::{Component, Path, PathBuf};
+
+use lampix_core::{Cancel, Progress};
+use lampix_hub::{GgufMeta, ModelSummary, Variant, file_url};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    Error, Result,
+    download::{self, FileSpec, Meter},
+    io_err,
+    llamacpp::write_atomic,
+};
+
+const MANIFEST: &str = "lampix.json";
+const MANIFEST_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalModel {
+    pub id: String,
+    /// Hugging Face repository, "org/name".
+    pub repo: String,
+    pub quant: String,
+    pub size: u64,
+    /// What `-m` gets: the first (or only) GGUF file.
+    pub path: PathBuf,
+    /// Repository paths of the files, first part first.
+    pub files: Vec<String>,
+    pub meta: Option<GgufMeta>,
+    pub params: Option<u64>,
+    /// Milliseconds since the Unix epoch.
+    pub installed_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Manifest {
+    version: u32,
+    id: String,
+    repo: String,
+    quant: String,
+    size: u64,
+    files: Vec<ManifestFile>,
+    meta: Option<Meta>,
+    params: Option<u64>,
+    installed_at: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ManifestFile {
+    path: String,
+    size: u64,
+    sha256: Option<String>,
+}
+
+/// `GgufMeta` as stored in the manifest (the hub type is serialize-only).
+#[derive(Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct Meta {
+    architecture: Option<String>,
+    kind: Option<String>,
+    name: Option<String>,
+    size_label: Option<String>,
+    block_count: Option<u32>,
+    context_length: Option<u64>,
+    embedding_length: Option<u64>,
+    head_count: Option<u32>,
+    head_count_kv: Option<u32>,
+    key_length: Option<u32>,
+    value_length: Option<u32>,
+    expert_count: Option<u32>,
+    expert_used_count: Option<u32>,
+    attention_layers: Option<u32>,
+}
+
+impl From<&GgufMeta> for Meta {
+    fn from(m: &GgufMeta) -> Self {
+        Self {
+            architecture: m.architecture.clone(),
+            kind: m.kind.clone(),
+            name: m.name.clone(),
+            size_label: m.size_label.clone(),
+            block_count: m.block_count,
+            context_length: m.context_length,
+            embedding_length: m.embedding_length,
+            head_count: m.head_count,
+            head_count_kv: m.head_count_kv,
+            key_length: m.key_length,
+            value_length: m.value_length,
+            expert_count: m.expert_count,
+            expert_used_count: m.expert_used_count,
+            attention_layers: m.attention_layers,
+        }
+    }
+}
+
+impl From<Meta> for GgufMeta {
+    fn from(m: Meta) -> Self {
+        Self {
+            architecture: m.architecture,
+            kind: m.kind,
+            name: m.name,
+            size_label: m.size_label,
+            block_count: m.block_count,
+            context_length: m.context_length,
+            embedding_length: m.embedding_length,
+            head_count: m.head_count,
+            head_count_kv: m.head_count_kv,
+            key_length: m.key_length,
+            value_length: m.value_length,
+            expert_count: m.expert_count,
+            expert_used_count: m.expert_used_count,
+            attention_layers: m.attention_layers,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Library {
+    root: PathBuf,
+}
+
+impl Library {
+    pub fn new(data_dir: &Path) -> Self {
+        Self { root: data_dir.join("models") }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Installed models, most recent first.
+    pub fn list(&self) -> Result<Vec<LocalModel>> {
+        let entries = match std::fs::read_dir(&self.root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(Error::Io { context: "lecture de la bibliothèque de modèles".into(), source: e }),
+        };
+        let mut models: Vec<LocalModel> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter_map(|e| self.load(&e.path()))
+            .collect();
+        models.sort_by_key(|m| std::cmp::Reverse(m.installed_at));
+        Ok(models)
+    }
+
+    pub fn get(&self, id: &str) -> Result<Option<LocalModel>> {
+        check_id(id)?;
+        Ok(self.load(&self.root.join(id)))
+    }
+
+    /// Folder name for a repository and quantization: stable and filesystem-safe,
+    /// e.g. `unsloth--Qwen3-0.6B-GGUF--Q4_K_M`.
+    pub fn id_for(repo: &str, quant: &str) -> String {
+        let clean = |s: &str| -> String {
+            s.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '-' }).collect()
+        };
+        let repo = repo.split('/').map(clean).collect::<Vec<_>>().join("--");
+        format!("{repo}--{}", clean(quant)).trim_matches(['.', '-', ' ']).to_owned()
+    }
+
+    /// Downloads `variant` of `summary` (resumable, checked against the published
+    /// SHA-256) and records it. Installing a model already there does nothing.
+    pub async fn install(
+        &self,
+        client: &reqwest::Client,
+        summary: &ModelSummary,
+        variant: &Variant,
+        meta: Option<&GgufMeta>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
+        if variant.files.is_empty() {
+            return Err(Error::Invalid(format!("{} {} n'a aucun fichier", summary.id, variant.quant)));
+        }
+        let id = Self::id_for(&summary.id, &variant.quant);
+        check_id(&id)?;
+        let dir = self.root.join(&id);
+        if let Some(existing) = self.load(&dir) {
+            return Ok(existing);
+        }
+        let mut targets = Vec::with_capacity(variant.files.len());
+        for file in &variant.files {
+            targets.push(dir.join(relative_path(&file.path)?));
+        }
+
+        let total: u64 = variant.files.iter().map(|f| f.size).sum();
+        let mut meter = Meter::new(
+            progress,
+            format!("Téléchargement de {} {}…", summary.name, variant.quant),
+            (total > 0).then_some(total),
+        );
+        for (file, target) in variant.files.iter().zip(&targets) {
+            if let Some(parent) = target.parent() {
+                tokio::fs::create_dir_all(parent).await.map_err(io_err(format!("création de {}", parent.display())))?;
+            }
+            let spec = FileSpec {
+                url: file_url(&summary.id, &file.path),
+                dest: target,
+                size: Some(file.size),
+                sha256: file.sha256.as_deref(),
+            };
+            download::fetch(client, &spec, &mut meter, cancel).await?;
+        }
+
+        let manifest = Manifest {
+            version: MANIFEST_VERSION,
+            id: id.clone(),
+            repo: summary.id.clone(),
+            quant: variant.quant.clone(),
+            size: if total > 0 { total } else { variant.size },
+            files: variant
+                .files
+                .iter()
+                .map(|f| ManifestFile { path: f.path.clone(), size: f.size, sha256: f.sha256.clone() })
+                .collect(),
+            meta: meta.map(Meta::from),
+            params: summary.params,
+            installed_at: lampix_core::now_ms(),
+        };
+        let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
+        write_atomic(&dir.join(MANIFEST), &bytes).await?;
+        self.load(&dir).ok_or_else(|| Error::Invalid(format!("installation de {id} incomplète")))
+    }
+
+    /// Removes a model, or what an unfinished download left. Unknown ids are fine.
+    pub fn delete(&self, id: &str) -> Result<()> {
+        check_id(id)?;
+        match std::fs::remove_dir_all(self.root.join(id)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Error::Io {
+                context: format!("suppression de {id} (le modèle est-il chargé ?)"),
+                source: e,
+            }),
+        }
+    }
+
+    fn load(&self, dir: &Path) -> Option<LocalModel> {
+        let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
+        let manifest: Manifest = serde_json::from_str(&text).ok()?;
+        let first = manifest.files.first()?;
+        let path = dir.join(relative_path(&first.path).ok()?);
+        if !path.is_file() {
+            return None;
+        }
+        Some(LocalModel {
+            id: dir.file_name()?.to_string_lossy().into_owned(),
+            repo: manifest.repo,
+            quant: manifest.quant,
+            size: manifest.size,
+            path,
+            files: manifest.files.into_iter().map(|f| f.path).collect(),
+            meta: manifest.meta.map(GgufMeta::from),
+            params: manifest.params,
+            installed_at: manifest.installed_at,
+        })
+    }
+}
+
+fn check_id(id: &str) -> Result<()> {
+    let valid = !id.is_empty()
+        && !id.starts_with('.')
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    if valid { Ok(()) } else { Err(Error::Invalid(format!("identifiant de modèle invalide : {id}"))) }
+}
+
+/// A repository path as a relative path that stays inside the model folder.
+fn relative_path(repo_path: &str) -> Result<PathBuf> {
+    let path = Path::new(repo_path);
+    let safe = !repo_path.is_empty()
+        && !repo_path.contains('\\')
+        && path.components().all(|c| matches!(c, Component::Normal(_)));
+    if safe { Ok(path.to_path_buf()) } else { Err(Error::Invalid(format!("chemin de fichier refusé : {repo_path}"))) }
+}
+
+#[cfg(test)]
+mod tests {
+    use lampix_hub::RemoteFile;
+
+    use super::*;
+    use crate::testutil::{sample_summary, temp_dir};
+
+    #[test]
+    fn ids_are_stable_and_safe() {
+        assert_eq!(Library::id_for("unsloth/Qwen3-0.6B-GGUF", "Q4_K_M"), "unsloth--Qwen3-0.6B-GGUF--Q4_K_M");
+        assert_eq!(Library::id_for("org/name with space", "UD-Q4_K_XL"), "org--name-with-space--UD-Q4_K_XL");
+        assert!(check_id("..").is_err());
+        assert!(check_id("a/b").is_err());
+        assert!(check_id("a\\b").is_err());
+        assert!(check_id("").is_err());
+        assert!(relative_path("../x.gguf").is_err());
+        assert!(relative_path("/abs.gguf").is_err());
+        assert!(relative_path("Q4_K_M/model-00001-of-00002.gguf").is_ok());
+    }
+
+    #[test]
+    fn manifest_roundtrip_and_unfinished_downloads() {
+        let data = temp_dir("library-manifest");
+        let library = Library::new(&data);
+        assert!(library.list().unwrap().is_empty(), "missing folder = empty library");
+
+        let id = Library::id_for("org/Tiny-GGUF", "Q4_K_M");
+        let dir = library.root().join(&id);
+        std::fs::create_dir_all(dir.join("Q4_K_M")).unwrap();
+        std::fs::write(dir.join("Q4_K_M").join("tiny-00001-of-00002.gguf"), b"gguf").unwrap();
+        std::fs::write(dir.join("Q4_K_M").join("tiny-00002-of-00002.gguf"), b"gguf").unwrap();
+        // An unfinished download (no manifest) is not listed.
+        std::fs::create_dir_all(library.root().join("org--Other--Q8_0")).unwrap();
+        assert!(library.list().unwrap().is_empty());
+
+        let meta = GgufMeta { architecture: Some("llama".into()), block_count: Some(30), ..Default::default() };
+        let manifest = Manifest {
+            version: 1,
+            id: id.clone(),
+            repo: "org/Tiny-GGUF".into(),
+            quant: "Q4_K_M".into(),
+            size: 8,
+            files: ["Q4_K_M/tiny-00001-of-00002.gguf", "Q4_K_M/tiny-00002-of-00002.gguf"]
+                .map(|p| ManifestFile { path: p.into(), size: 4, sha256: None })
+                .into(),
+            meta: Some(Meta::from(&meta)),
+            params: Some(135_000_000),
+            installed_at: 42,
+        };
+        std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+
+        let models = library.list().unwrap();
+        assert_eq!(models.len(), 1);
+        let model = &models[0];
+        assert_eq!(model.id, id);
+        assert_eq!(model.path, dir.join("Q4_K_M").join("tiny-00001-of-00002.gguf"));
+        assert_eq!(model.files.len(), 2);
+        assert_eq!(model.meta.as_ref(), Some(&meta));
+        assert_eq!(library.get(&id).unwrap().as_ref(), Some(model));
+
+        library.delete(&id).unwrap();
+        assert!(library.get(&id).unwrap().is_none());
+        library.delete(&id).unwrap(); // already gone
+        library.delete("org--Other--Q8_0").unwrap(); // unfinished download
+        assert!(library.delete("../escape").is_err());
+    }
+
+    #[tokio::test]
+    async fn rejects_unsafe_file_paths() {
+        let data = temp_dir("library-unsafe");
+        let library = Library::new(&data);
+        let variant = Variant {
+            quant: "Q4_K_M".into(),
+            files: vec![RemoteFile { path: "../evil.gguf".into(), size: 1, sha256: None }],
+            size: 1,
+        };
+        let progress = |_: Progress| {};
+        let error = library
+            .install(&reqwest::Client::new(), &sample_summary(), &variant, None, &progress, &Cancel::default())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, Error::Invalid(_)), "{error}");
+        assert!(!data.join("evil.gguf").exists());
+    }
+}
