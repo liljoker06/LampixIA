@@ -5,13 +5,13 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 
 | Your computer | File |
 |---|---|
-| **Windows** 10 or 11 (64-bit) | `LampixIA_…_x64-setup.exe` |
-| **macOS**, Apple silicon or Intel | `LampixIA_…_universal.dmg` |
-| **Linux**, any distribution | `LampixIA_…_amd64.AppImage` |
-| Linux: Debian, Ubuntu | `LampixIA_…_amd64.deb` |
-| Linux: Fedora, openSUSE | `LampixIA-…x86_64.rpm` |
+| **Windows** 10 or 11 (64-bit) | `LampixIA-windows-x64-setup.exe` |
+| **macOS**, Apple silicon or Intel | `LampixIA-macos-universal.dmg` |
+| **Linux**, any distribution | `LampixIA-linux-x86_64.AppImage` |
+| Linux: Debian, Ubuntu | `LampixIA-linux-amd64.deb` |
+| Linux: Fedora, openSUSE | `LampixIA-linux-x86_64.rpm` |
 
-The `.msi` is the same Windows app, for managed installs.
+`LampixIA-windows-x64.msi` is the same Windows app, for managed installs.
 
 ## The first launch
 
@@ -21,8 +21,8 @@ opens an app from an unknown publisher:
 - **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
 - **macOS:** open LampixIA once. When macOS refuses, go to **System Settings → Privacy &
   Security** and click **Open Anyway**.
-- **Linux (AppImage):** make the file executable (`chmod +x LampixIA_*.AppImage`), then
-  run it.
+- **Linux (AppImage):** make the file executable
+  (`chmod +x LampixIA-linux-x86_64.AppImage`), then run it.
 
 Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
 model in **Models**, and start a thread. The interface speaks English, French and Spanish
@@ -31,4 +31,4 @@ model in **Models**, and start a thread. The interface speaks English, French an
 ## Check your download
 
 `SHA256SUMS.txt` lists the SHA-256 of every file. For example, on Windows:
-`Get-FileHash LampixIA_…_x64-setup.exe`; on macOS and Linux: `shasum -a 256 <file>`.
+`Get-FileHash LampixIA-windows-x64-setup.exe`; on macOS and Linux: `shasum -a 256 <file>`.

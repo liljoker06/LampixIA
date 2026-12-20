@@ -14,11 +14,12 @@ built in Rust with Tauri.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
 ![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri)
-[![Latest release](https://img.shields.io/github/v/release/liljoker06/LampixIA?include_prereleases&label=download)](https://github.com/liljoker06/LampixIA/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/liljoker06/LampixIA?label=download)](https://github.com/liljoker06/LampixIA/releases/latest)
+[![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/liljoker)
 
 English · Français · Español
 
-[Download](#download) · [Demo](#demo) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture)
+[Download](#download) · [Demo](#demo) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture) · [Support](#support)
 
 </div>
 
@@ -32,22 +33,25 @@ English · Français · Español
 
 ## Download
 
-Get the installer for your system from the
-[**latest release**](https://github.com/liljoker06/LampixIA/releases/latest):
+Click the file for your system: it downloads the latest version.
 
 | Your computer | File |
 |---|---|
-| **Windows** 10 or 11 (64-bit) | `LampixIA_…_x64-setup.exe` |
-| **macOS**, Apple silicon or Intel | `LampixIA_…_universal.dmg` |
-| **Linux**, any distribution | `LampixIA_…_amd64.AppImage` |
-| Linux: Debian, Ubuntu / Fedora, openSUSE | `.deb` / `.rpm` |
+| **Windows** 10 or 11 (64-bit) | [LampixIA-windows-x64-setup.exe](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-windows-x64-setup.exe) |
+| **macOS**, Apple silicon or Intel | [LampixIA-macos-universal.dmg](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-macos-universal.dmg) |
+| **Linux**, any distribution | [LampixIA-linux-x86_64.AppImage](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-x86_64.AppImage) |
+| Linux: Debian, Ubuntu | [LampixIA-linux-amd64.deb](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-amd64.deb) |
+| Linux: Fedora, openSUSE | [LampixIA-linux-x86_64.rpm](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-x86_64.rpm) |
+
+The [latest release](https://github.com/liljoker06/LampixIA/releases/latest) also has the
+Windows `.msi` (the same app, for managed installs), the notes and `SHA256SUMS.txt`.
 
 The installers are not code-signed yet, so your system warns you the first time:
 
 - **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
 - **macOS:** open LampixIA once, then go to **System Settings → Privacy & Security** and
   click **Open Anyway**.
-- **Linux (AppImage):** `chmod +x LampixIA_*.AppImage`, then run it.
+- **Linux (AppImage):** `chmod +x LampixIA-linux-x86_64.AppImage`, then run it.
 
 Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
 model in **Models**, and start a thread.
@@ -266,6 +270,13 @@ change.
 
 This repository is public: never commit secrets, `.env` files, model weights, datasets,
 or anything that comes from a user's sessions.
+
+## Support
+
+LampixIA is free and has no ads. If it is useful to you, you can buy me a coffee: it
+helps me keep working on it.
+
+<a href="https://buymeacoffee.com/liljoker"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee" /></a>
 
 ## License
 

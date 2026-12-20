@@ -136,25 +136,41 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Checksums
+      - name: Stable names and checksums
         working-directory: dist
         run: |
           # Artifacts keep their bundle folders (nsis/, msi/, deb/…): put every file side by side.
           find . -mindepth 2 -type f -exec mv -t . {} +
           find . -mindepth 1 -type d -empty -delete
+          # Names without the version, so the README can link to
+          # releases/latest/download/<name> and the links never change.
+          for f in *; do
+            case "$f" in
+              *-setup.exe) to=LampixIA-windows-x64-setup.exe ;;
+              *.msi) to=LampixIA-windows-x64.msi ;;
+              *.dmg) to=LampixIA-macos-universal.dmg ;;
+              *.AppImage) to=LampixIA-linux-x86_64.AppImage ;;
+              *.deb) to=LampixIA-linux-amd64.deb ;;
+              *.rpm) to=LampixIA-linux-x86_64.rpm ;;
+              *) echo "unexpected file: $f" >&2; exit 1 ;;
+            esac
+            mv -- "$f" "$to"
+          done
+          count=$(ls | wc -l)
+          [ "$count" -eq 6 ] || { echo "expected 6 installers, got $count" >&2; exit 1; }
           sha256sum -- * > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       # A draft: the owner checks the files and the notes, then publishes it by hand.
+      # Not a pre-release, even for 0.x: releases/latest, which the README's download
+      # links use, skips pre-releases.
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          prerelease=""
-          case "$TAG" in v0.*) prerelease="--prerelease" ;; esac
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
-            --draft $prerelease --verify-tag \
+            --draft --verify-tag \
             --title "LampixIA $TAG" \
             --notes-file .github/release-notes.md
