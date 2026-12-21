@@ -122,11 +122,16 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   | **Plan** | Reads the project and presents a plan. It changes and runs nothing until you have the plan carried out. |
   | **Auto** | Makes ordinary edits, and asks before the risky ones: scripts, build and CI files, replacing a whole file, removing many lines. Still asks before commands. |
 
+<img src="docs/media/commands.webp" alt="A command the model ran, with its output, and a second one that waits: git clean, with a warning that it can delete files" width="100%" />
+
 - **It runs your tests, builds and linters, once you say yes.** You see the exact command and
   its output as it comes. A command that deletes, installs, sends something out or leaves the
   project says so. You can allow a command you trust for good in a project, and take it back in
   **Settings → Conversations**; one that looks dangerous always asks. **Stop** ends the command and
   every program it started.
+
+<img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one that asks to run the tests, one writing; the map on the right shows the same family" width="100%" />
+
 - **Sub-agents** share out a big task: each one works on its part in its own conversation, then
   reports to the thread that started it. Follow them from the answer or on the map, open one,
   answer its questions, or stop them all with their thread. They take turns when the model's
