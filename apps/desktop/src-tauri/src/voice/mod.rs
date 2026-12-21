@@ -7,7 +7,7 @@ mod session;
 use std::{
     fs,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant},
 };
 
@@ -34,11 +34,11 @@ const VOICE_EVENT: &str = "djinio:voice";
 /// How long the engine stays in memory once nobody dictates.
 const KEEP: Duration = Duration::from_secs(5 * 60);
 /// What the engine takes on the graphics card, besides the model itself.
-const GPU_EXTRA: u64 = 700 << 20;
+const GPU_EXTRA: u64 = 750 << 20;
 /// More threads than this hardly help.
 const THREADS: usize = 8;
 /// What Whisper is told of the text before: the end of it is enough.
-const BEFORE: usize = 400;
+const BEFORE: usize = 250;
 const WORDS: usize = 400;
 
 // ---------------------------------------------------------------- settings
@@ -120,9 +120,13 @@ struct Kept {
     used: Instant,
 }
 
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Voice {
     fn session(&self) -> MutexGuard<'_, Option<Session>> {
-        self.session.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.session)
     }
 
     fn order(&self, order: Order) {
@@ -421,12 +425,22 @@ pub async fn voice_start(app: AppHandle, state: State<'_, AppState>, session: St
     tauri::async_runtime::spawn(async move {
         let state = handle.state::<AppState>();
         let language = settings.language();
+        // The last one heard, when Whisper has to find out.
+        let heard = Arc::new(Mutex::new(language.clone()));
+        let text_before = before.clone();
         let engine = async {
             let scribe = engine(&state).await?;
             Ok(move |job: djinio_voice::Job| {
-                let (scribe, language) = (scribe.clone(), language.clone());
-                let hint = hint(&settings.words, &before, &job.after);
-                async move { Ok(scribe.write(&job.audio, language.as_deref(), &hint).await?) }
+                let (scribe, language, heard) = (scribe.clone(), language.clone(), heard.clone());
+                let example = example(lock(&heard).as_deref());
+                let hint = hint(example, &settings.words, &text_before, &job.after);
+                async move {
+                    let written = scribe.write(&job.audio, language.as_deref(), &hint).await?;
+                    if written.language.is_some() {
+                        *lock(&heard) = written.language;
+                    }
+                    Ok(written.text)
+                }
             })
         };
         let tell = |said: Said| {
@@ -439,7 +453,7 @@ pub async fn voice_start(app: AppHandle, state: State<'_, AppState>, session: St
             }
         };
         let ears = Ears { microphone: Some(microphone), sounds, orders: ordered };
-        session::follow(ears, engine, tell).await;
+        session::follow(ears, &before, engine, tell).await;
         rest_later(&handle).await;
     });
     Ok(())
@@ -457,16 +471,36 @@ pub fn voice_cancel(state: State<'_, AppState>) {
     state.voice.order(Order::Cancel);
 }
 
-/// What Whisper follows on: the words to expect, then the end of the text.
-fn hint(words: &str, before: &str, after: &str) -> String {
+/// A model that hears someone read or think aloud may write without any capital or comma: it
+/// writes the way the text before is written, so it gets one with everything in it. One in another
+/// language than the speech does more harm than good. `language`: its code, or its name as Whisper
+/// tells it.
+fn example(language: Option<&str>) -> &'static str {
+    match language.unwrap_or_default() {
+        "en" | "english" => "Hello, how are you? Very well, thank you. Here is what I would like: a clear text, with sentences and punctuation.",
+        "fr" | "french" => "Bonjour, comment allez-vous ? Très bien, merci. Voici ce que je voudrais : un texte clair, avec des phrases et de la ponctuation.",
+        "es" | "spanish" => "Hola, ¿cómo está? Muy bien, gracias. Esto es lo que quiero: un texto claro, con frases y puntuación.",
+        "de" | "german" => "Guten Tag, wie geht es Ihnen? Sehr gut, danke. Ich möchte Folgendes: einen klaren Text, mit Sätzen und Satzzeichen.",
+        "it" | "italian" => "Buongiorno, come sta? Molto bene, grazie. Ecco che cosa vorrei: un testo chiaro, con frasi e punteggiatura.",
+        "pt" | "portuguese" => "Bom dia, como vai? Muito bem, e você? Eis o que eu queria: um texto claro, com frases e pontuação.",
+        "nl" | "dutch" => "Goedendag, hoe gaat het met u? Heel goed, dank u. Dit is wat ik wil: een duidelijke tekst, met zinnen en leestekens.",
+        "pl" | "polish" => "Dzień dobry, co słychać? Bardzo dobrze, dziękuję. Oto, czego chcę: jasny tekst, ze zdaniami i interpunkcją.",
+        "ru" | "russian" => "Здравствуйте, как дела? Очень хорошо, спасибо. Вот что мне нужно: ясный текст, с предложениями и знаками препинания.",
+        "uk" | "ukrainian" => "Добрий день, як справи? Дуже добре, дякую. Ось що мені потрібно: зрозумілий текст, з реченнями та розділовими знаками.",
+        "zh" | "chinese" => "您好，最近怎么样？很好，谢谢。我想要的是：一段清楚的文字，有完整的句子和标点。",
+        "ja" | "japanese" => "こんにちは、お元気ですか？はい、元気です。お願いしたいのは、句読点のある、わかりやすい文章です。",
+        _ => "",
+    }
+}
+
+/// What Whisper should think was said just before: `example`, the words to expect, then the end of
+/// the text it follows.
+fn hint(example: &str, words: &str, before: &str, after: &str) -> String {
     let text = format!("{before} {after}").split_whitespace().collect::<Vec<_>>().join(" ");
     let skipped = text.chars().count().saturating_sub(BEFORE);
     let end: String = text.chars().skip(skipped).collect();
-    match (words, end.as_str()) {
-        ("", _) => end,
-        (_, "") => format!("{words}."),
-        _ => format!("{words}. {end}"),
-    }
+    let words = if words.is_empty() { String::new() } else { format!("{words}.") };
+    [example, &words, &end].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -511,13 +545,16 @@ mod tests {
 
     #[test]
     fn whisper_is_told_what_comes_before() {
-        assert_eq!(hint("", "", ""), "");
-        assert_eq!(hint("Djinio, Tauri", "", ""), "Djinio, Tauri.");
-        assert_eq!(hint("", "Bonjour,\n\nvoici", "la suite."), "Bonjour, voici la suite.");
-        assert_eq!(hint("Djinio", "Une phrase.", ""), "Djinio. Une phrase.");
-        let long = hint("", &"é".repeat(3 * BEFORE), "fin");
+        assert_eq!(hint("Oui.", "", "", ""), "Oui.");
+        assert_eq!(hint("Oui.", "Djinio, Tauri", "", ""), "Oui. Djinio, Tauri.");
+        assert_eq!(hint("Oui.", "", "Bonjour,\n\nvoici", "la suite."), "Oui. Bonjour, voici la suite.");
+        assert_eq!(hint("Oui.", "Djinio", "Une phrase.", ""), "Oui. Djinio. Une phrase.");
+        let long = hint("", "", &"é".repeat(3 * BEFORE), "fin");
         assert_eq!(long.chars().count(), BEFORE);
         assert!(long.ends_with("é fin"));
+        assert!(example(Some("fr")).contains("Très bien"));
+        assert_eq!(example(Some("french")), example(Some("fr")));
+        assert_eq!((example(None), example(Some("latin"))), ("", ""), "none is better than one in another language");
     }
 
     #[test]

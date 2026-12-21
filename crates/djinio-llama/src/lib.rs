@@ -38,7 +38,7 @@ pub use pictures::{Canvas, Painter, PictureServer, PictureSetup, Sketch, Stage};
 pub use pinned::PinnedEngine;
 pub use server::{Eyes, LlamaServer, ServerOptions};
 pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
-pub use voice::{Scribe, VoiceServer, VoiceSetup};
+pub use voice::{Scribe, VoiceServer, VoiceSetup, Written};
 pub use whisper::{VOICE_MODELS, VoiceModel};
 
 /// Errors shown to the user as-is, with their cause, in the language of the

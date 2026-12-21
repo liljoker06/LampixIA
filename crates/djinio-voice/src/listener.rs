@@ -78,14 +78,18 @@ pub struct Listener {
     /// When the last word was heard.
     last_word: usize,
     loudest: f32,
+    /// The last character of the text all this follows.
+    follows: Option<char>,
     settled: String,
     live: String,
     over: bool,
 }
 
 impl Listener {
-    pub fn new() -> Self {
-        Self { loudest: f32::NEG_INFINITY, ..Self::default() }
+    /// `before`: the text that the words will follow.
+    pub fn new(before: &str) -> Self {
+        let follows = before.trim_end_matches([' ', '\t']).chars().last();
+        Self { loudest: f32::NEG_INFINITY, follows, ..Self::default() }
     }
 
     /// The text that stays.
@@ -274,14 +278,25 @@ impl Listener {
         self.not_before = self.heard + took.as_millis() as usize * RATE / 1000 / FRAME;
         match self.at_work.take() {
             Some(Work::Glance { end }) => {
-                self.live = tidy(text);
+                self.live = self.dressed(text);
                 self.seen = end;
             }
             Some(Work::Settle) => {
-                self.live = tidy(text);
+                self.live = self.dressed(text);
                 self.keep_live();
             }
             None => {}
+        }
+    }
+
+    /// The words as they will read, with a capital where a sentence starts: Whisper forgets some.
+    fn dressed(&self, text: &str) -> String {
+        let words = tidy(text);
+        let last = self.settled.chars().last().or(self.follows);
+        let mut letters = words.chars();
+        match letters.next() {
+            Some(first) if last.is_none_or(|c| "\n.!?…。！？".contains(c)) => first.to_uppercase().chain(letters).collect(),
+            _ => words,
         }
     }
 
@@ -332,6 +347,23 @@ const CREDITS: [&str; 9] = [
     "subtítulos por",
 ];
 
+/// This much of the same thing again is no longer someone who insists.
+const LOOP: usize = 40;
+
+/// Whisper sometimes writes the same words over and over, until it runs out of room: once is
+/// enough. It may stop in the middle of one.
+fn without_loop(text: &str) -> &str {
+    let letters: Vec<(usize, char)> = text.char_indices().collect();
+    let count = letters.len();
+    for period in 1..=count / 2 {
+        let again = (period..count).rev().take_while(|&i| letters[i].1 == letters[i - period].1).count();
+        if again >= period.max(LOOP) {
+            return text[..letters[count - again].0].trim_end_matches([' ', ',']);
+        }
+    }
+    text
+}
+
 /// The words alone: no line breaks (they may fall within a word), no "[music]", no credits.
 fn tidy(text: &str) -> String {
     let mut words = String::with_capacity(text.len());
@@ -351,7 +383,7 @@ fn tidy(text: &str) -> String {
     if sung || !words.chars().any(char::is_alphanumeric) || CREDITS.iter().any(|credit| plain.contains(credit) && plain.len() < 120) {
         return String::new();
     }
-    words
+    without_loop(&words).to_owned()
 }
 
 #[cfg(test)]
@@ -395,7 +427,7 @@ mod tests {
 
     #[test]
     fn the_text_follows_the_voice_then_a_pause_settles_it() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         play(&mut listener, &room(1.0), |_| panic!("nothing was said"));
         let jobs = play(&mut listener, &voice(3.0), |job| format!(" {:.0} seconds", seconds(job)));
         assert!((4..=7).contains(&jobs.len()), "{} looks", jobs.len());
@@ -420,12 +452,12 @@ mod tests {
 
     #[test]
     fn noise_clicks_and_silence_are_not_words() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         let loud: Vec<f32> = room(6.0).iter().map(|s| s * 12.0).collect();
         // A noisy place, from the start: known as such within a second or two.
         play(&mut listener, &loud, |_| " [Musique]\n".into());
         assert_eq!((listener.settled(), listener.live()), ("", ""));
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         let mut clicks = room(4.0);
         for at in [SECOND, 2 * SECOND, 3 * SECOND] {
             clicks[at..at + 300].fill(0.5);
@@ -435,7 +467,7 @@ mod tests {
         listener.finish();
         assert!(listener.is_done() && listener.settled().is_empty());
 
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         play(&mut listener, &vec![0.0; 6 * SECOND], |_| panic!("silence"));
         assert!(listener.is_deaf());
         play(&mut listener, &voice(0.5), |_| String::new());
@@ -444,7 +476,7 @@ mod tests {
 
     #[test]
     fn a_slow_machine_catches_up() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         listener.hear(&voice(1.0));
         assert!(listener.next_job().is_some());
         // Three sentences more while it works on the first look.
@@ -467,7 +499,7 @@ mod tests {
 
     #[test]
     fn an_answer_under_way_settles_what_it_covers() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         listener.hear(&voice(2.0));
         listener.hear(&room(0.5));
         let job = listener.next_job().unwrap();
@@ -480,7 +512,7 @@ mod tests {
 
     #[test]
     fn someone_who_never_pauses_is_cut_where_they_are_quietest() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         let mut speech = voice(40.0);
         let breath = 22 * SECOND..22 * SECOND + SECOND / 5;
         speech[breath.clone()].iter_mut().for_each(|s| *s *= 0.01);
@@ -492,18 +524,18 @@ mod tests {
         while let Some(_job) = listener.next_job() {
             listener.written(" words", Duration::ZERO);
         }
-        assert_eq!(listener.settled(), "words words");
+        assert_eq!(listener.settled(), "Words words");
     }
 
     #[test]
     fn long_speech_settles_at_a_shorter_pause() {
-        let mut listener = Listener::new();
+        let mut listener = Listener::new("");
         play(&mut listener, &voice(5.0), |_| " a".into());
         play(&mut listener, &room(0.6), |_| " a".into());
         assert_eq!(listener.settled(), "", "too short a pause for a short clip");
         play(&mut listener, &voice(12.0), |_| " b".into());
         play(&mut listener, &room(0.6), |_| " b".into());
-        assert_eq!(listener.settled(), "b");
+        assert_eq!(listener.settled(), "B");
     }
 
     #[test]
@@ -514,5 +546,35 @@ mod tests {
             assert_eq!(tidy(nothing), "", "{nothing}");
         }
         assert_eq!(tidy(" Un appel (urgent) [bruit] à passer"), "Un appel (urgent) à passer");
+    }
+
+    #[test]
+    fn what_whisper_repeats_without_end_is_written_once() {
+        let base = format!(" Utilise PostgreSQL pour la base{}", " de la base".repeat(40));
+        assert_eq!(tidy(&base), "Utilise PostgreSQL pour la base de");
+        assert_eq!(tidy(&format!(" En fichiers {}Exc", "Excel, ".repeat(30))), "En fichiers Excel");
+        assert_eq!(tidy(&"最後に".repeat(30)), "最後に");
+        let sentence = "je trouve que c'est devenu compliqué et que personne ne sait plus où se trouvent les choses";
+        assert_eq!(tidy(&format!("{sentence} {sentence} je trouve")), sentence);
+        for said in ["Non, non, non, non !", "Oui oui oui oui oui", "Ha ha ha ha ha ha ha"] {
+            assert_eq!(tidy(said), said);
+        }
+    }
+
+    #[test]
+    fn a_sentence_starts_with_a_capital() {
+        let written = |before: &str, text: &str| {
+            let mut listener = Listener::new(before);
+            listener.hear(&voice(1.0));
+            listener.next_job().unwrap();
+            listener.written(text, Duration::ZERO);
+            listener.live().to_owned()
+        };
+        for before in ["", "Bonjour ! ", "Une liste :\n", "Oui."] {
+            assert_eq!(written(before, " écris un test."), "Écris un test.", "{before:?}");
+        }
+        for before in ["Peux-tu ", "Alors,"] {
+            assert_eq!(written(before, " écris un test ?"), "écris un test ?", "{before:?}");
+        }
     }
 }

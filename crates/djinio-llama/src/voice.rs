@@ -120,17 +120,23 @@ pub struct Scribe {
     slow: bool,
 }
 
-#[derive(Deserialize)]
-struct Answer {
-    text: String,
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Written {
+    pub text: String,
+    /// The language it heard, when it was not told: "french".
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl Scribe {
     /// What is said in `sound` (one channel, 16 kHz). `language`: its code ("fr"), or `None`
     /// for Whisper to find out. `hint`: what was written just before, and words to expect.
     /// Dropped before its end, it stops the work too.
-    pub async fn write(&self, sound: &[f32], language: Option<&str>, hint: &str) -> Result<String> {
-        self.ask(sound, &[("language", language.unwrap_or("auto")), ("prompt", hint)]).await
+    pub async fn write(&self, sound: &[f32], language: Option<&str>, hint: &str) -> Result<Written> {
+        // Only the long answer says which language it was.
+        let format = if language.is_some() { "json" } else { "verbose_json" };
+        let fields = [("response_format", format), ("language", language.unwrap_or("auto")), ("prompt", hint)];
+        self.ask(sound, &fields).await
     }
 
     /// Gets the engine ready, which can take a minute the first time: better now than when the
@@ -138,15 +144,22 @@ impl Scribe {
     pub async fn warm_up(&self) -> Result<()> {
         // A hum, and nothing to tell that nobody speaks: it has to listen to it.
         let hum: Vec<f32> = (0..RATE * 2).map(|i| 0.05 * (i as f32 * 0.07).sin()).collect();
-        self.ask(&hum, &[("language", "en"), ("vad", "false")]).await.map(|_| ())
+        self.ask(&hum, &[("response_format", "json"), ("language", "en"), ("vad", "false")]).await.map(|_| ())
     }
 
-    async fn ask(&self, sound: &[f32], fields: &[(&str, &str)]) -> Result<String> {
+    async fn ask(&self, sound: &[f32], fields: &[(&str, &str)]) -> Result<Written> {
         let context = context(sound.len(), self.slow).to_string();
         let mut all = vec![
-            ("response_format", "json"),
             ("temperature", "0"),
+            ("no_language_probabilities", "true"),
             ("suppress_nst", "true"),
+            // When in doubt it would try up to five more times, with words drawn at random: slow,
+            // and it makes things up.
+            ("temperature_inc", "0"),
+            // Not needed, and it writes sooner without them.
+            ("no_timestamps", "true"),
+            // Around each piece of voice it finds: with less, the first word goes missing.
+            ("vad_speech_pad_ms", "200"),
             ("audio_ctx", context.as_str()),
         ];
         all.extend(fields);
@@ -166,8 +179,7 @@ impl Scribe {
         if !status.is_success() {
             return Err(failed(format!("{status} {}", text.trim())));
         }
-        let answer: Answer = serde_json::from_str(&text).map_err(|error| failed(error.to_string()))?;
-        Ok(answer.text)
+        serde_json::from_str(&text).map_err(|error| failed(error.to_string()))
     }
 }
 
@@ -254,6 +266,14 @@ mod tests {
         assert_eq!(context(2 * RATE, true), 512);
         assert_eq!(context(15 * RATE, true), 896);
         assert_eq!(context(28 * RATE, true), 0);
+    }
+
+    #[test]
+    fn the_language_is_only_told_when_it_was_asked() {
+        let read = |text: &str| serde_json::from_str::<Written>(text).unwrap();
+        assert_eq!(read(r#"{"text":" Oui.\n"}"#), Written { text: " Oui.\n".into(), language: None });
+        let long = r#"{"task":"transcribe","language":"french","duration":1.1,"text":" Oui.","segments":[{"id":0}]}"#;
+        assert_eq!(read(long).language.as_deref(), Some("french"));
     }
 
     #[test]

@@ -58,17 +58,18 @@ pub struct Ears {
 
 type Writing = Pin<Box<dyn Future<Output = (anyhow::Result<String>, Duration)> + Send>>;
 
-/// Follows a dictation to its end. `engine` gives what writes a job down, once it is ready: the
-/// voice is heard, and kept, in the meantime.
+/// Follows a dictation to its end. `before`: the text it follows. `engine` gives what writes a job
+/// down, once it is ready: the voice is heard, and kept, in the meantime.
 pub async fn follow<W, A>(
     mut ears: Ears,
+    before: &str,
     engine: impl Future<Output = anyhow::Result<W>> + Send,
     tell: impl Fn(Said) + Send,
 ) where
     W: Fn(Job) -> A + Send,
     A: Future<Output = anyhow::Result<String>> + Send + 'static,
 {
-    let mut listener = Listener::new();
+    let mut listener = Listener::new(before);
     let mut engine = pin!(engine);
     let mut write: Option<W> = None;
     let mut writing: Option<Writing> = None;
@@ -188,7 +189,7 @@ mod tests {
                 Ok(["One.", "Two.", "Three."][count].to_owned())
             })
         };
-        let follow = tauri::async_runtime::spawn(follow(ears, engine, tell));
+        let follow = tauri::async_runtime::spawn(follow(ears, "", engine, tell));
         (sounds, orders, told, follow)
     }
 
@@ -252,7 +253,7 @@ mod tests {
         };
         sounds.send(sound(500, true)).unwrap();
         let engine = async { Err::<fn(Job) -> std::future::Ready<anyhow::Result<String>>, _>(anyhow::anyhow!("no luck")) };
-        follow(Ears { microphone: None, sounds: heard, orders: ordered }, engine, tell).await;
+        follow(Ears { microphone: None, sounds: heard, orders: ordered }, "", engine, tell).await;
         assert_eq!(end(&told), (String::new(), Some("no luck".into())));
     }
 }
