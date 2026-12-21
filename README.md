@@ -1,10 +1,13 @@
 <div align="center">
 
-<img src="apps/desktop/public/logo.svg" width="96" height="96" alt="LampixIA logo" />
+<img src="docs/media/logo.svg" width="260" alt="The Djinio logo: a magic lamp, with pixels rising from its spout" />
 
-# LampixIA
+# Djinio
 
 **Open-weight models on your own machine, CPU or GPU, and aware of today's date.**
+
+<sub>From <i>djinn</i>, the genie of Aladdin's lamp: you ask, and it answers. This one lives on your computer.<br/>
+Created by <a href="https://github.com/liljoker06">liljoker06</a>.</sub>
 
 An open-source desktop workspace to find, run and talk to open-weight models,
 built in Rust with Tauri.
@@ -19,17 +22,21 @@ built in Rust with Tauri.
 
 English · Français · Español
 
-[Download](#download) · [Demo](#demo) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture) · [Support](#support)
+[Download](#download) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture) · [Support](#support) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 </div>
 
 <p align="center">
-  <img src="docs/media/chat.webp" alt="A thread in LampixIA: Qwen3 4B, running locally, knows today's date" width="100%" />
+  <a href="docs/media/demo.mp4">
+    <img src="docs/media/demo.webp" alt="Demo: the lamp lights up, a model proposes a fix that the user accepts, the conversation is summarised, two agents work side by side on the map, then the model hub, the settings search and the themes" width="100%" />
+  </a>
 </p>
 
+<p align="center"><sub>The app is real; the model's answers are scripted for the demo. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
+
 > [!NOTE]
-> LampixIA is in early development: milestones 1 (foundation) and 2 (model hub and
-> runtimes) are done. Expect rough edges, and please report them.
+> Djinio is in early development, and the coding tools are its newest part. Expect rough
+> edges, and please report them.
 
 ## Download
 
@@ -45,31 +52,25 @@ Click the file for your system: it downloads the latest version.
 
 The [latest release](https://github.com/liljoker06/LampixIA/releases/latest) also has the
 Windows `.msi` (the same app, for managed installs), the notes and `SHA256SUMS.txt`.
+The app is called **Djinio**; its files, and its entry in your system's list of apps, keep
+the project's first name, LampixIA.
 
-The installers are not code-signed yet, so your system warns you the first time:
+The installers are not code-signed yet (Windows signing is planned: see the
+[code signing policy](CODE_SIGNING_POLICY.md)), so your system warns you the first time:
 
 - **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
-- **macOS:** open LampixIA once, then go to **System Settings → Privacy & Security** and
+- **macOS:** open Djinio once, then go to **System Settings → Privacy & Security** and
   click **Open Anyway**.
 - **Linux (AppImage):** `chmod +x LampixIA-linux-x86_64.AppImage`, then run it.
 
-Then, in the app: install the built-in llama.cpp from **Runtimes** (one click), pick a
-model in **Models**, and start a thread.
+On the first launch, a screen asks what may go online and which drive your models go to.
+Then install the built-in llama.cpp from **Runtimes** (one click), pick a model in
+**Models**, and start a thread.
 
-You only install LampixIA once: when a new version is out, the app offers it and updates
+You only install Djinio once: when a new version is out, the app offers it and updates
 itself in one click (you can turn the check off in **Settings**).
 
-## Demo
-
-<p align="center">
-  <a href="docs/media/demo.mp4">
-    <img src="docs/media/demo.webp" alt="Demo: search the hub, open a model, then chat with a local model" width="100%" />
-  </a>
-</p>
-
-<p align="center"><sub>Search the hub, check that a model fits, then chat with it, all on the local machine. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
-
-## Why LampixIA
+## Why Djinio
 
 Open-weight models now run well on a personal computer. Two problems remain:
 
@@ -78,7 +79,7 @@ Open-weight models now run well on a personal computer. Two problems remain:
 - **The tooling is scattered.** Finding a model that fits your hardware, downloading it,
   serving it and plugging it into your work are all separate chores.
 
-LampixIA brings these together in one app, and keeps your conversations on your machine.
+Djinio brings these together in one app, and keeps your conversations on your machine.
 
 ## Features
 
@@ -90,7 +91,46 @@ LampixIA brings these together in one app, and keeps your conversations on your 
   model is told to say plainly when something is past its training cutoff instead of
   guessing.
 - The model answers in the language you write in, and switches when you do.
-- A git panel shows the project's branch and changes.
+- **Straight to the answer, or after some thought.** Reasoning models skip their long
+  monologue by default. An **Effort** slider lets them think first, a little or a lot, for
+  tricky problems.
+- **Long conversations keep going.** A gauge shows how full the model's context is. Just
+  before it overflows, the model summarises the beginning of the conversation and goes on
+  from there. You can do it yourself with the gauge or by typing `/compact`, and say what to
+  keep: `/compact keep the SQL schema`. You still have every message; only the model reads
+  the summary.
+- **Your projects on the left, the work on the right.** The sidebar lists each project's
+  threads and folds away with one click or `Ctrl+B`. The right panel shows the project's
+  branch and changes, or the preview of what the model wrote.
+- **A map of your agents.** Send a message in one thread, then another elsewhere: they work
+  side by side. The **Agents** tab of the right panel shows them all under their project, and
+  what each is doing right now. Click one to see its request, its latest steps and words, then
+  open it or stop it. The ones that need you come first.
+
+### 🛠️ Work on your code, with the say you want
+
+<img src="docs/media/agents.webp" alt="The mode menu with its effort slider, and on the right the Agents tab: each project, its threads at work, and what the selected one is doing" width="100%" />
+
+<img src="docs/media/edit.webp" alt="A proposed change in a thread: the diff, with Accept and Reject" width="100%" />
+
+- In a project, with **Files** on, the model can list, search and read the project's files,
+  and edit them. **By default, nothing is written before you accept it**: each change shows
+  its diff, and you accept it, reject it, or accept the rest of that answer.
+- **Four modes** say how much it may do alone. Switch with `Shift+Tab` in the message box:
+
+  | Mode | What the model does |
+  |---|---|
+  | **Manual** (the default) | Asks before every change. |
+  | **Accept edits** | Changes the project's files without asking. |
+  | **Plan** | Reads the project and presents a plan. It changes nothing until you have the plan carried out. |
+  | **Auto** | Makes ordinary edits, and asks before the risky ones: scripts, build and CI files, replacing a whole file, removing many lines. |
+
+- The model stays inside the project folder. Secret files (`.env`, keys, credentials) and
+  `.git` are off-limits, even for reading, whatever the mode.
+- **A git worktree per thread**, if you want one: the thread works on its own branch, in its
+  own folder, and your checkout stays as it is. Review the diff, commit, then merge or drop
+  the whole thing from the side panel.
+- Works with models that support tool calling. Small models make mistakes: read the diffs.
 
 ### 🌐 Web search and page reading
 
@@ -101,7 +141,7 @@ LampixIA brings these together in one app, and keeps your conversations on your 
   engines (Mwmbl, Wikipedia, DuckDuckGo when it accepts the request), and pages are read
   with plain HTTP, without a browser.
 - The built-in engines give modest results. For results as good as the big engines, point
-  LampixIA to your own [SearXNG](https://docs.searxng.org/) in **Settings → Web search**.
+  Djinio to your own [SearXNG](https://docs.searxng.org/) in **Settings → Web search**.
 - Search results and pages are treated as data, never as instructions. Addresses on your
   local network are refused, so a page cannot make the app reach your router or your
   other machines.
@@ -110,8 +150,9 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 
 ### 🧩 Artifacts: run the code the model writes
 
-- Every code block has a **Copy** button. HTML and SVG blocks also get **Preview**: the
-  page runs in a panel next to the thread, with a version for each answer that rewrites it.
+- Every code block has a **Copy** button, and a long one stays folded until you open it.
+  HTML and SVG blocks also get **Preview**: the page runs in a panel next to the thread,
+  with a version for each answer that rewrites it.
 - The preview is sandboxed. It cannot reach the app, your files or your conversations;
   it can load libraries from HTTPS CDNs and call HTTPS APIs, like a page in a browser.
 - Open it in your browser, or save it into the project as an `.html` or `.svg` file.
@@ -122,7 +163,9 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 
 - A live search of open-weight GGUF models on Hugging Face: trending, most downloaded,
   most recent or most liked.
-- For each quantization, LampixIA reads the GGUF header (layers, attention heads, context
+- A **Recommended** list of about 50 models by use, with their license and whether they
+  support tools, images and reasoning.
+- For each quantization, Djinio reads the GGUF header (layers, attention heads, context
   length, experts) and estimates the memory needed: weights plus the KV cache for the
   context you choose.
 - It then gives a verdict against your machine:
@@ -136,6 +179,9 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 
 - **Auto, GPU or CPU: your choice.** The GPU is never required. A machine without one,
   or a user who wants to keep it free, runs models on the CPU.
+- **Your models, on the drive you choose.** See the free space of each drive, move the
+  models to another one, and clear unfinished downloads in **Settings → Storage**. A
+  download that would not fit is refused before it starts.
 - Gated models (Llama, Gemma…) work with a free Hugging Face token. It is kept in your
   OS keychain and sent only to huggingface.co.
 
@@ -145,7 +191,7 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 
 <img src="docs/media/runtimes.webp" alt="The Runtimes page: built-in llama.cpp, Ollama, LM Studio and vLLM" width="100%" />
 
-- **Built-in llama.cpp.** LampixIA downloads the official build that suits your machine
+- **Built-in llama.cpp.** Djinio downloads the official build that suits your machine
   (CUDA, Vulkan, Metal or CPU) into its own folder, then loads models from its library
   with it. Nothing is installed system-wide.
 - **Ollama and LM Studio.** Install, update, start, stop and remove them from the app,
@@ -156,29 +202,38 @@ LampixIA brings these together in one app, and keeps your conversations on your 
 - Any server that speaks the OpenAI-compatible API works. The app finds Ollama
   (port 11434), LM Studio (1234), llama.cpp (8080) and vLLM (8000) on its own.
 
-### 🌍 In your language
+### 🎨 Your colours, your language
 
-The interface speaks **English**, **French** and **Spanish**: pick one in Settings. This
-only changes the app's own texts, since the model always follows the language you write in.
+- **Four themes**: Night (the default), Day, Genie and Desert.
+- The interface speaks **English**, **French** and **Spanish**. This only changes the app's
+  own texts, since the model always follows the language you write in.
+- **Settings you can search.** They are sorted by category, and one search box finds any of
+  them, in the words you would use: "dark", "disk", "token"…
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/settings.webp" alt="Settings: language and Hugging Face token" /></td>
-    <td width="50%"><img src="docs/media/chat-table.webp" alt="A Markdown table in an answer" /></td>
+    <td width="50%"><img src="docs/media/theme-day.webp" alt="The Day theme: a thread with an accepted change" /></td>
+    <td width="50%"><img src="docs/media/theme-genie.webp" alt="The Genie theme: a thread, with the map of agents on the right" /></td>
   </tr>
   <tr>
-    <td align="center"><sub>Settings: language and Hugging Face token</sub></td>
-    <td align="center"><sub>Markdown, tables and code in answers</sub></td>
+    <td width="50%"><img src="docs/media/theme-desert.webp" alt="The Desert theme: a long conversation, summarised" /></td>
+    <td width="50%"><img src="docs/media/settings.webp" alt="Settings, sorted by category, with a search box" /></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2"><sub>Day, Genie and Desert, then Settings in the default Night theme</sub></td>
   </tr>
 </table>
 
 ### 🔐 Private by design
 
-- Conversations only go to the model servers you run: LampixIA has no server of its own.
-- The app goes online for five things only:
+- Conversations only go to the model servers you run: Djinio has no server of its own.
+- On the first launch, nothing goes online before you choose what may.
+- The app goes online for six things only:
   - the model hub: the Hugging Face API, and model downloads from Hugging Face;
   - llama.cpp builds: the GitHub API;
   - runtime installs, through your package manager;
+  - the recommended models and the table of software versions, two public files on this
+    project's GitHub Pages;
   - its own updates: it asks GitHub for the latest version number, and nothing else (you
     can turn this off in **Settings**);
   - web search, only while the **🌐 Web** button is on: the model's queries go to public
@@ -187,6 +242,8 @@ only changes the app's own texts, since the model always follows the language yo
 - An update is installed only if it is signed with the project's key, for the version it
   announces.
 - No account is needed. A Hugging Face token is only needed for gated models.
+- The [privacy policy](PRIVACY.md) lists every connection the app makes, and how to turn
+  each one off.
 
 ## Keeping models up to date
 
@@ -197,16 +254,16 @@ Freshness works in three layers:
 2. **Live web search**, done. The model gets `web_search` and `fetch_url` tools through
    tool calling, and cites its sources. Searches use a built-in metasearch engine or your
    own SearXNG. See [`crates/lampix-web`](crates/lampix-web).
-3. **A fresh knowledge base**, built by Dagster pipelines:
-   - they ingest documentation, changelogs, releases and security advisories;
-   - they chunk and embed them with an open-weight embedding model;
-   - they publish a versioned index that the app downloads and queries locally.
+3. **A table of software versions**, for models to check offline: the latest version,
+   release dates and end of support of about 500 products (languages, frameworks,
+   databases, systems…), from [endoflife.date](https://endoflife.date). Download it in
+   **Settings → Software versions**; the model looks versions up on your machine. See
+   [`crates/lampix-knowledge`](crates/lampix-knowledge).
 
-   Freshness policies and asset checks bound how old the index can get.
-
-Dagster will also build a **curated catalog** for the hub: models with their licenses,
-quantizations, sizes and hardware needs, published as a static index. Weights still come
-straight from Hugging Face, so the project hosts nothing heavy.
+A [Dagster](https://dagster.io) pipeline in [`mlops/`](mlops) rebuilds that table every day,
+along with the **recommended models** of the hub (licenses, quantizations, sizes, hardware
+needs). Its checks stop the publication of a table that is stale or incomplete. Weights
+still come straight from Hugging Face, so the project hosts nothing heavy.
 
 ## Roadmap
 
@@ -220,8 +277,14 @@ straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **M3: web search and tool calling.** Built-in metasearch or SearXNG, page reading,
       steps and sources in the answer.
 - [x] **Artifacts.** Sandboxed preview of the HTML and SVG the model writes.
-- [ ] **M4: Dagster pipelines.** Fresh knowledge index and curated model catalog.
-- [ ] **M5: coding agent.** File tools, a worktree per thread, sub-agents and their lineage.
+- [x] **M4: Dagster pipeline.** Daily table of software versions and recommended models.
+- [x] **M5: work on your code.** File tools with your approval, a git worktree per thread.
+- [x] **Modes** (Manual, Accept edits, Plan, Auto), an effort slider, and a map of the agents
+      at work.
+- [x] **Long conversations.** Automatic or manual summaries when the context fills up.
+- [x] **Themes**, and settings sorted by category with one search.
+- [ ] **Run commands**, with your approval (tests, builds, linters).
+- [ ] **Sub-agents** and their lineage.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
 
 ## Build from source
@@ -272,8 +335,8 @@ is a secret of the `release` environment, which only `v*` tags can use.
 ### Where your data lives
 
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
-`%APPDATA%\io.github.lampixia\state.json`. Downloaded models and runtimes sit next to
-it, in `models/` and `runtimes/`.
+`%APPDATA%\io.github.lampixia\state.json`. Runtimes sit next to it in `runtimes/`, and
+so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
 
 ## Architecture
 
@@ -286,9 +349,12 @@ flowchart LR
   App --> Runtime["lampix-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["lampix-inference<br/>OpenAI-compatible client"]
   App --> WebCrate["lampix-web<br/>search, page reading"]
+  App --> Knowledge["lampix-knowledge<br/>software versions, catalog"]
   Hub --> HF[("Hugging Face")]
   Inference --> Servers[("Local model servers")]
   WebCrate --> Engines[("Search engines, web pages")]
+  Dagster["mlops<br/>daily Dagster build"] --> Pages[("GitHub Pages")]
+  Knowledge --> Pages
 ```
 
 | Path | Role |
@@ -298,12 +364,13 @@ flowchart LR
 | `crates/lampix-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
 | `crates/lampix-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/lampix-git/` | Repository state and worktrees, through the git CLI |
-| `crates/lampix-hardware/` | CPU, RAM and GPU detection (NVIDIA, AMD, Intel, Apple) |
+| `crates/lampix-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
 | `crates/lampix-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
 | `crates/lampix-llama/` | Built-in llama.cpp: builds, local model library, server |
 | `crates/lampix-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
+| `crates/lampix-knowledge/` | Software versions and recommended models: download, checks, look-ups |
 | `crates/lampix-i18n/` | The language of the backend's messages |
-| `mlops/` (planned) | Python and Dagster pipelines: knowledge index, model catalog |
+| `mlops/` | Python and Dagster pipeline: builds and checks the software versions and the catalog |
 
 ## Contributing
 
@@ -315,16 +382,16 @@ or anything that comes from a user's sessions.
 
 ## Support
 
-LampixIA is free and has no ads. If it is useful to you, you can buy me a coffee: it
+Djinio is free and has no ads. If it is useful to you, you can buy me a coffee: it
 helps me keep working on it.
 
 <a href="https://buymeacoffee.com/liljoker"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee" /></a>
 
 ## License
 
-LampixIA is free software: you can redistribute it and/or modify it under the terms of
+Djinio is free software: you can redistribute it and/or modify it under the terms of
 the GNU General Public License as published by the Free Software Foundation, either
 version 3 of the License, or (at your option) any later version. See [LICENSE](LICENSE).
 
-In short: anyone may use, study, share and change LampixIA, and every modified version
+In short: anyone may use, study, share and change Djinio, and every modified version
 that is distributed must stay open source under the same license.

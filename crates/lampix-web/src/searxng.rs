@@ -58,7 +58,7 @@ fn search_url(base: &Url, query: &str, language: Option<&Language>) -> Result<Ur
 }
 
 impl Web {
-    /// Checks that `base` is a SearXNG instance LampixIA can use (the "Test" button of
+    /// Checks that `base` is a SearXNG instance Djinio can use (the "Test" button of
     /// the settings): it answers a small search in JSON. The error says what to fix,
     /// such as enabling the JSON format in `settings.yml`.
     pub async fn check_searxng(&self, base: &Url) -> Result<()> {
@@ -263,7 +263,7 @@ mod tests {
     async fn the_users_searxng_may_be_local_without_the_test_exception() {
         let server = Server::start();
         server.page("/search", "application/json", r#"{"results": []}"#);
-        let web = Web::new("LampixIA-tests").unwrap();
+        let web = Web::new("Djinio-tests").unwrap();
         web.check_searxng(&Url::parse(&server.url("/")).unwrap()).await.unwrap();
         let host = format!("http://localhost:{}/", server.port());
         web.check_searxng(&Url::parse(&host).unwrap()).await.unwrap();

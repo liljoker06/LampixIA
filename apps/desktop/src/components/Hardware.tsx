@@ -1,5 +1,5 @@
 import { Cpu, MemoryStick, Microchip, RefreshCw } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { bytes, shortCpu, shortGpu } from "../lib/format";
 import { useHub } from "../lib/hub";
@@ -7,7 +7,7 @@ import type { Gpu } from "../lib/types";
 import { Slotted, Spinner } from "./controls";
 import { IconButton } from "./ui";
 
-/** This machine at a glance (CPU, RAM, main GPU); hover for every GPU and the usable memory. */
+/** This machine at a glance (CPU, RAM, main GPU); click for every GPU and the usable memory. */
 export function HardwareChip() {
   const { t } = useT();
   const info = useHub((s) => s.hardware);
@@ -15,10 +15,29 @@ export function HardwareChip() {
   const error = useHub((s) => s.hardwareError);
   const loadHardware = useHub((s) => s.loadHardware);
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void loadHardware();
   }, [loadHardware]);
+
+  // Opens on click and stays open until a click elsewhere or Escape: a hover panel
+  // closed as soon as the pointer crossed the gap between the chip and the panel.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
 
   if (!info) {
     return (
@@ -42,15 +61,12 @@ export function HardwareChip() {
   );
 
   return (
-    <div
-      className="relative"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
-    >
+    <div ref={root} className="relative">
       <button
         type="button"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((value) => !value)}
         className="flex h-7 items-center gap-2.5 rounded-full border border-line bg-panel px-3 text-[11.5px] text-muted hover:text-text"
       >
         <span className="flex items-center gap-1.5">
@@ -70,7 +86,7 @@ export function HardwareChip() {
       </button>
 
       {open && (
-        <div className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-line bg-elev p-3 text-[12px] shadow-2xl shadow-black/60">
+        <div role="dialog" className="absolute top-full right-0 z-30 mt-2 w-80 rounded-xl border border-line bg-elev p-3 text-[12px] shadow-2xl shadow-shade">
           <div className="flex items-center text-[11px] text-faint">
             {t("hardware.detected")}
             <IconButton

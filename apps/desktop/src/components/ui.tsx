@@ -44,7 +44,7 @@ export function ProjectBadge({ name, large = false }: { name: string; large?: bo
         "inline-flex shrink-0 items-center justify-center rounded font-bold",
         large ? "size-5 text-[9px]" : "size-4 text-[8px]",
       )}
-      style={{ backgroundColor: `${color}26`, color }}
+      style={{ backgroundColor: `${color}26`, color: `color-mix(in oklab, ${color} var(--badge-ink), black)` }}
     >
       {initials(name)}
     </span>

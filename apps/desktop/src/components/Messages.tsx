@@ -1,9 +1,11 @@
-import { Brain, Check, ChevronRight, Copy, LoaderCircle } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle } from "lucide-react";
+import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import type { Message, Thread } from "../lib/types";
+import { CompactionMark } from "./Compaction";
 import { Markdown } from "./Markdown";
+import { PlanActions } from "./ModeMenu";
 import { cx } from "./ui";
 import { WebNotice, WebSteps } from "./WebSteps";
 
@@ -12,7 +14,9 @@ export function MessageList({ thread }: { thread: Thread }) {
   const stickToBottom = useRef(true);
   const shownThread = useRef<string | null>(null);
   const last = thread.messages.at(-1);
-  const running = thread.status === "working";
+  // While `/compact` runs, the last answer is over: only one without a duration is being written.
+  const running = thread.status === "working" && last?.durationMs === undefined;
+  const compactions = thread.compactions ?? [];
 
   // Follow the answer as it streams, unless the user scrolled up to read.
   useLayoutEffect(() => {
@@ -23,7 +27,7 @@ export function MessageList({ thread }: { thread: Thread }) {
       stickToBottom.current = true;
     }
     if (stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [thread.id, thread.messages.length, last?.content, last?.reasoning, last?.steps, last?.notice]);
+  }, [thread.id, thread.messages.length, last?.content, last?.reasoning, last?.steps, last?.notice, compactions.length]);
 
   function onScroll() {
     const el = scroller.current!;
@@ -33,32 +37,74 @@ export function MessageList({ thread }: { thread: Thread }) {
   return (
     <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-7 px-6 pt-4 pb-8">
-        {thread.messages.map((m) =>
-          m.role === "user" ? (
-            <UserMessage key={m.id} message={m} />
-          ) : (
-            <AssistantMessage key={m.id} message={m} running={running && m.id === last?.id} />
-          ),
-        )}
+        {thread.messages.map((m) => (
+          <Fragment key={m.id}>
+            {m.role === "user" ? (
+              <UserMessage message={m} />
+            ) : (
+              <AssistantMessage
+                message={m}
+                running={running && m.id === last?.id}
+                compacting={!!thread.compacting && m.id === last?.id}
+                last={m.id === last?.id}
+              />
+            )}
+            {compactions
+              .filter((c) => c.through === m.id)
+              .map((c) => (
+                <CompactionMark key={c.id} compaction={c} />
+              ))}
+          </Fragment>
+        ))}
       </div>
     </div>
   );
 }
 
+/** A message with more than this (code or logs pasted in) starts folded. */
+const LONG_MESSAGE = { lines: 14, chars: 1200 };
+
 function UserMessage({ message }: { message: Message }) {
+  const [open, setOpen] = useState(false);
+  const { t } = useT();
+  const text = message.content;
+  const long = text.length > LONG_MESSAGE.chars || text.split("\n").length > LONG_MESSAGE.lines;
   return (
-    <div className="selectable ml-auto max-w-[80%] rounded-2xl bg-elev px-4 py-2.5 leading-relaxed whitespace-pre-wrap">
-      {message.content}
+    <div className="ml-auto max-w-[80%] rounded-2xl bg-elev px-4 py-2.5 leading-relaxed">
+      <div className={cx("selectable break-words whitespace-pre-wrap", long && !open && "line-clamp-[8]")}>{text}</div>
+      {long && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+          className="mt-1.5 flex items-center gap-1 text-[12px] text-muted hover:text-text"
+        >
+          <ChevronDown size={13} className={cx("transition-transform", open && "rotate-180")} />
+          {t(open ? "chat.showLess" : "chat.showMore")}
+        </button>
+      )}
     </div>
   );
 }
 
-function AssistantMessage({ message, running }: { message: Message; running: boolean }) {
+function AssistantMessage({
+  message,
+  running,
+  compacting,
+  last,
+}: {
+  message: Message;
+  running: boolean;
+  /** The conversation is being summarised first, to make room for this answer. */
+  compacting: boolean;
+  /** The end of the conversation: a plan can still be carried out. */
+  last: boolean;
+}) {
   const [showReasoning, setShowReasoning] = useState(false);
   const { t } = useT();
   const steps = message.steps;
-  // While a web step runs, its own line shows the activity.
-  const stepRunning = running && !!steps?.some((s) => s.status === "running");
+  // While a step runs (or a change waits for the user), its own line shows the activity.
+  const stepRunning = running && !!steps?.some((s) => s.status === "running" || s.status === "waiting");
   const waiting = running && !message.content && !stepRunning;
   const hasReasoning = !!message.reasoning;
 
@@ -76,7 +122,9 @@ function AssistantMessage({ message, running }: { message: Message; running: boo
             {waiting
               ? hasReasoning
                 ? t("chat.thinking")
-                : t("chat.waiting")
+                : compacting
+                  ? t("compact.running")
+                  : t("chat.waiting")
               : t("chat.reasoning")}
           </span>
           {hasReasoning && (
@@ -104,6 +152,7 @@ function AssistantMessage({ message, running }: { message: Message; running: boo
         </div>
       )}
 
+      {!running && last && message.plan && message.content && !message.error && <PlanActions />}
       {!running && <MessageMeta message={message} />}
     </div>
   );

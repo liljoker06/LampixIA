@@ -12,6 +12,7 @@ use lampix_hub::{
 };
 use lampix_i18n::{pick, tr};
 use lampix_inference::{Endpoint, RuntimeKind};
+use lampix_knowledge::{Capabilities, CatalogLicense, CatalogModel};
 use lampix_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
 use lampix_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
@@ -19,8 +20,10 @@ use tauri::{AppHandle, State};
 
 use crate::{
     error::CmdResult,
+    knowledge::{self, KnowledgeState},
     secrets,
     state::{AppState, ServerInfo},
+    storage,
     tasks::{Task, TaskKind},
 };
 
@@ -94,11 +97,36 @@ pub struct HubModel {
     /// One per variant, same order.
     fits: Vec<Fit>,
     installed: Installed,
+    /// What the curated catalog says of it, when it is listed there.
+    catalog: Option<CatalogInfo>,
+}
+
+/// The catalog's own words on a model: what the hub search can't know.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogInfo {
+    family: Option<String>,
+    capabilities: Capabilities,
+    uses: Vec<String>,
+    note: Option<String>,
+    license: Option<CatalogLicense>,
+}
+
+impl CatalogInfo {
+    fn of(entry: &CatalogModel) -> Self {
+        Self {
+            family: entry.family.clone(),
+            capabilities: entry.capabilities,
+            uses: entry.uses.clone(),
+            note: entry.note.clone(),
+            license: entry.license.clone(),
+        }
+    }
 }
 
 #[derive(Serialize)]
 pub struct Installed {
-    /// Quants of this repo in LampixIA's library.
+    /// Quants of this repo in Djinio's library.
     lampix: Vec<String>,
     /// Quants of this repo pulled into Ollama.
     ollama: Vec<String>,
@@ -107,15 +135,20 @@ pub struct Installed {
 #[tauri::command]
 pub async fn hub_model(
     state: State<'_, AppState>,
+    knowledge: State<'_, KnowledgeState>,
     repo_id: String,
     context: u64,
     device: Device,
 ) -> CmdResult<HubModel> {
-    let (detail, hardware, ollama_models) = tokio::join!(
-        state.model_detail(&repo_id),
-        state.hardware(false),
-        ollama_models(&state),
-    );
+    // A model of the catalog comes with its files and shape: no need to ask Hugging Face.
+    let listed = knowledge.data.catalog().and_then(|c| c.model(&repo_id).cloned());
+    let detail = async {
+        match listed.as_ref().filter(|entry| !entry.variants.is_empty()) {
+            Some(entry) => Ok(catalog_detail(entry)),
+            None => state.model_detail(&repo_id).await,
+        }
+    };
+    let (detail, hardware, ollama_models) = tokio::join!(detail, state.hardware(false), ollama_models(&state));
     let (detail, hardware) = (detail?, hardware?);
 
     let fits = detail
@@ -149,7 +182,124 @@ pub async fn hub_model(
         .map(|v| v.quant.clone())
         .collect();
 
-    Ok(HubModel { detail, fits, installed: Installed { lampix, ollama } })
+    let catalog = listed.as_ref().map(CatalogInfo::of);
+    Ok(HubModel { detail, fits, installed: Installed { lampix, ollama }, catalog })
+}
+
+/// One model of the curated catalog, as its card shows it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogHit {
+    model: ModelSummary,
+    #[serde(flatten)]
+    info: CatalogInfo,
+    /// The variant the card speaks for: the one the model page recommends here.
+    quant: Option<String>,
+    /// Its size, or an estimate from the parameter count when the catalog lists no files.
+    size: Option<u64>,
+    estimated: bool,
+    fit: Option<Fit>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogView {
+    generated_at: String,
+    models: Vec<CatalogHit>,
+}
+
+/// The hub's recommendations: the curated catalog, each model with whether it runs
+/// here, computed from the catalog alone (nothing is asked of Hugging Face). `None`
+/// when there is no catalog: the hub then shows its live search.
+#[tauri::command]
+pub async fn hub_catalog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    context: u64,
+    device: Device,
+) -> CmdResult<Option<CatalogView>> {
+    let Some(catalog) = knowledge::catalog(&app).await else { return Ok(None) };
+    let hardware = state.hardware(false).await?;
+    let models = catalog.models.iter().map(|entry| catalog_hit(&hardware, entry, context, device)).collect();
+    Ok(Some(CatalogView { generated_at: catalog.generated_at.clone(), models }))
+}
+
+fn catalog_hit(hardware: &Hardware, entry: &CatalogModel, context: u64, device: Device) -> CatalogHit {
+    let detail = catalog_detail(entry);
+    let fit_of = |weights| {
+        estimate(hardware, &FitInput { weights, meta: entry.meta.as_ref(), params: entry.summary.params, context, device })
+    };
+    let fits: Vec<Fit> = detail.variants.iter().map(|v| fit_of(v.size)).collect();
+    let (quant, size, estimated, fit) = match recommended_variant(&detail.variants, &fits) {
+        Some(i) => (Some(detail.variants[i].quant.clone()), Some(detail.variants[i].size), false, fits.get(i).cloned()),
+        None => {
+            let size = entry.summary.params.map(estimated_q4_size);
+            (None, size, true, size.map(fit_of))
+        }
+    };
+    CatalogHit { model: detail.summary, info: CatalogInfo::of(entry), quant, size, estimated, fit }
+}
+
+/// The model page of a catalog entry. Its id is the catalog's (the one cards open),
+/// and a summary that leaves out the author or the name gets them from the id.
+fn catalog_detail(entry: &CatalogModel) -> ModelDetail {
+    let mut summary = entry.summary.clone();
+    summary.id.clone_from(&entry.id);
+    let (author, name) = entry.id.split_once('/').unwrap_or(("", entry.id.as_str()));
+    if summary.author.is_empty() {
+        summary.author = author.to_owned();
+    }
+    if summary.name.is_empty() {
+        summary.name = name.to_owned();
+    }
+    ModelDetail { summary, variants: entry.variants.clone(), meta: entry.meta.clone() }
+}
+
+/// The variant to show on a card, chosen as the model page does: the largest that fits
+/// on the GPU (Q8 at most), else a usual 4-bit one that runs, else the smallest that
+/// runs. When none runs, the smallest, so the card says it is too big.
+fn recommended_variant(variants: &[lampix_hub::Variant], fits: &[Fit]) -> Option<usize> {
+    const PREFERRED: [&str; 4] = ["q4_k_m", "q4_k_s", "iq4_xs", "q4_0"];
+    let indexed: Vec<usize> = (0..variants.len().min(fits.len())).collect();
+    let smallest = |pool: &[usize]| pool.iter().copied().min_by_key(|&i| variants[i].size);
+    let on_gpu: Vec<usize> = indexed.iter().copied().filter(|&i| fits[i].verdict == Verdict::Gpu).collect();
+    if !on_gpu.is_empty() {
+        let full = |i: &usize| matches!(variants[*i].quant.to_ascii_lowercase().as_str(), "f16" | "bf16" | "f32");
+        let sensible: Vec<usize> = on_gpu.iter().copied().filter(|i| !full(i)).collect();
+        let pool = if sensible.is_empty() { on_gpu } else { sensible };
+        return pool.into_iter().max_by_key(|&i| variants[i].size);
+    }
+    let runs: Vec<usize> =
+        indexed.iter().copied().filter(|&i| matches!(fits[i].verdict, Verdict::Hybrid | Verdict::Cpu)).collect();
+    if runs.is_empty() {
+        return smallest(&indexed);
+    }
+    PREFERRED
+        .iter()
+        .find_map(|quant| {
+            runs.iter().copied().find(|&i| {
+                let name = variants[i].quant.to_ascii_lowercase();
+                name.strip_prefix("ud-").unwrap_or(&name) == *quant
+            })
+        })
+        .or_else(|| smallest(&runs))
+}
+
+/// What the catalog says each model can do, for the model picker: read from the
+/// catalog kept on this computer, never from the network.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCapabilities {
+    id: String,
+    #[serde(flatten)]
+    capabilities: Capabilities,
+}
+
+#[tauri::command]
+pub fn catalog_capabilities(knowledge: State<'_, KnowledgeState>) -> Vec<ModelCapabilities> {
+    knowledge.data.catalog().map_or_else(Vec::new, |catalog| {
+        catalog.models.iter().map(|m| ModelCapabilities { id: m.id.clone(), capabilities: m.capabilities }).collect()
+    })
 }
 
 // ---------------------------------------------------------------- runtimes
@@ -335,6 +485,8 @@ pub async fn model_install(
                 "Téléchargement {of_name} ({quant})",
                 "Descarga de {name} ({quant})",
             );
+            // Checked last: the move may have started while the model page was read.
+            storage::refuse_while_moving(&state)?;
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
                 let token = token.as_deref();
                 library
@@ -383,6 +535,7 @@ pub async fn local_models(state: State<'_, AppState>) -> CmdResult<LocalModels> 
 pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String) -> CmdResult<()> {
     match target {
         Target::Lampix => {
+            storage::refuse_while_moving(&state)?;
             if state.tasks.list().iter().any(|t| t.subject.starts_with("model:lampix:") && is_running(t)) {
                 return Err(anyhow!(pick(
                     "Wait for the current downloads to finish before deleting a model.",
@@ -428,6 +581,7 @@ pub async fn server_load(
 }
 
 async fn load(state: &AppState, model_id: String, device: Device, context: u32) -> anyhow::Result<ServerInfo> {
+    storage::refuse_while_moving(state)?;
     let build = state
         .llama
         .installed()
@@ -520,7 +674,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
         gpu_layers: all_layers.map_or(started.gpu_layers(), |n| started.gpu_layers().min(n)),
         port: started.port(),
     };
-    let endpoint = Endpoint::new(LAMPIX_ENDPOINT, RuntimeKind::LlamaCpp, "LampixIA (llama.cpp)", started.base_url());
+    let endpoint = Endpoint::new(LAMPIX_ENDPOINT, RuntimeKind::LlamaCpp, "Djinio (llama.cpp)", started.base_url());
     *state.loaded() = Some((info.clone(), endpoint));
     *server = Some(started);
     Ok(info)
@@ -722,6 +876,41 @@ mod tests {
         assert_eq!(gib(3 << 29), "1.5 GB");
         assert_eq!(with_lang(Lang::Fr, || gib(3 << 29)), "1,5 Go");
         assert_eq!(with_lang(Lang::Es, || gib(3 << 29)), "1,5 GB");
+    }
+
+    #[test]
+    fn cards_show_the_variant_the_model_page_recommends() {
+        use lampix_hub::{RemoteFile, Variant};
+        let variant = |quant: &str, size: u64| Variant {
+            quant: quant.into(),
+            files: vec![RemoteFile { path: format!("m-{quant}.gguf"), size, sha256: None }],
+            size,
+        };
+        let fit = |verdict| Fit {
+            verdict,
+            needed: 0,
+            weights: 0,
+            kv_cache: 0,
+            gpu_share: 0.0,
+            gpu_layers: None,
+            usable_gpu: 0,
+            usable_ram: 0,
+        };
+        let variants = [variant("Q3_K_M", 3), variant("Q4_K_M", 4), variant("Q8_0", 8), variant("F16", 16)];
+        let all = |v| vec![fit(v); 4];
+        let gpu = vec![fit(Verdict::Gpu), fit(Verdict::Gpu), fit(Verdict::Gpu), fit(Verdict::Gpu)];
+        assert_eq!(recommended_variant(&variants, &gpu), Some(2), "the largest below full precision");
+        assert_eq!(recommended_variant(&variants, &all(Verdict::Cpu)), Some(1), "a usual 4-bit one");
+        assert_eq!(recommended_variant(&variants, &all(Verdict::TooBig)), Some(0), "the smallest, too big");
+        assert_eq!(recommended_variant(&[], &[]), None);
+    }
+
+    #[test]
+    fn catalog_entries_fill_in_their_names_from_the_id() {
+        let entry: CatalogModel =
+            serde_json::from_str(r#"{ "id": "org/Tiny-GGUF", "summary": { "id": "something-else" } }"#).unwrap();
+        let detail = catalog_detail(&entry);
+        assert_eq!((detail.summary.id.as_str(), detail.summary.author.as_str(), detail.summary.name.as_str()), ("org/Tiny-GGUF", "org", "Tiny-GGUF"));
     }
 
     #[test]

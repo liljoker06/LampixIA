@@ -18,8 +18,8 @@ export function Toasts() {
             key={toast.id}
             role={error ? "alert" : "status"}
             className={cx(
-              "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12.5px] shadow-2xl shadow-black/60",
-              error ? "border-red-500/30 bg-[#1c1214]" : "border-emerald-500/30 bg-[#111a16]",
+              "flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12.5px] shadow-2xl shadow-shade",
+              error ? "border-red-500/30 bg-elev" : "border-emerald-500/30 bg-elev",
             )}
           >
             {error ? (

@@ -14,7 +14,11 @@ import type {
   ThreadSummary,
   ToolStep,
 } from "./types";
+import { useCompact } from "./compact";
+import { useFiles } from "./files";
+import { useMode } from "./mode";
 import { useWeb } from "./web";
+import { startInWorktree } from "./worktrees";
 
 export interface Toast {
   id: number;
@@ -46,12 +50,17 @@ interface AppState {
   discover(): Promise<void>;
   setModel(model: ModelRef): void;
   select(threadId: string): Promise<void>;
+  /** Reads a thread without opening it: its progress is then followed (the agents map). */
+  peek(threadId: string): Promise<void>;
   newDraft(projectId?: string | null): void;
   pickProject(): Promise<void>;
   removeProject(projectId: string): Promise<void>;
   send(content: string): Promise<boolean>;
   stop(): Promise<void>;
-  deleteThread(threadId: string): Promise<void>;
+  /** Compacts the open conversation; `focus`: what the summary must keep above all. */
+  compact(focus: string | null): Promise<void>;
+  /** `removeWorktree`: the thread's worktree goes too (else its folder and branch stay). */
+  deleteThread(threadId: string, removeWorktree?: boolean): Promise<void>;
   setView(view: View): void;
   togglePanel(): void;
   setSearch(search: string): void;
@@ -91,11 +100,11 @@ function upsertSummary(list: ThreadSummary[], next: ThreadSummary): ThreadSummar
 
 function applySummary(thread: Thread, summary: ThreadSummary): Thread {
   if (thread.updatedAt > summary.updatedAt) return thread;
-  const { title, status, model, projectId, updatedAt } = summary;
-  return { ...thread, title, status, model, projectId, updatedAt };
+  const { title, status, model, projectId, updatedAt, worktree, compacting } = summary;
+  return { ...thread, title, status, model, projectId, updatedAt, worktree, compacting };
 }
 
-const summaryOf = ({ messages, ...rest }: Thread): ThreadSummary => ({
+const summaryOf = ({ messages, compactions: _, ...rest }: Thread): ThreadSummary => ({
   ...rest,
   messageCount: messages.length,
 });
@@ -108,16 +117,17 @@ function upsertMessage(thread: Thread, message: Message): Thread {
   return { ...thread, messages };
 }
 
-/** Adds the two messages of a send. Events may have outrun the command's reply:
- *  an answer already present is newer than the reply's empty one, so it is kept. */
+/** Adds the two messages of a send. Events may have outrun the command's reply: an answer
+ *  already present is newer than the reply's empty one, and only lacks what events don't say. */
 function mergeSent(thread: Thread, sent: SendResult): Thread {
   const { userMessage, assistantMessage } = sent;
   const known = thread.messages.find((m) => m.id === assistantMessage.id);
   const others = thread.messages.filter(
     (m) => m.id !== userMessage.id && m.id !== assistantMessage.id,
   );
+  const answer = { ...assistantMessage, ...known, createdAt: assistantMessage.createdAt };
   return applySummary(
-    { ...thread, messages: [...others, userMessage, known ?? assistantMessage] },
+    { ...thread, messages: [...others, userMessage, answer] },
     sent.thread,
   );
 }
@@ -135,10 +145,28 @@ function sameSteps(a: ToolStep[], b: ToolStep[]): boolean {
       step.input === other.input &&
       step.status === other.status &&
       step.error === other.error &&
+      step.diff === other.diff &&
+      step.reason === other.reason &&
+      sameFacts(step.files, other.files) &&
       sources.length === otherSources.length &&
       sources.every((s, j) => s.url === otherSources[j].url && s.title === otherSources[j].title)
     );
   });
+}
+
+/** Whether a file tool saw the same thing in two versions of a step. */
+function sameFacts(a: ToolStep["files"], b: ToolStep["files"]): boolean {
+  if (!a || !b) return a === b;
+  const paths = a.paths ?? [];
+  const otherPaths = b.paths ?? [];
+  return (
+    a.count === b.count &&
+    a.more === b.more &&
+    a.lines?.[0] === b.lines?.[0] &&
+    a.lines?.[1] === b.lines?.[1] &&
+    paths.length === otherPaths.length &&
+    paths.every((path, i) => path === otherPaths[i])
+  );
 }
 
 /**
@@ -181,8 +209,37 @@ function handleEvent(event: ThreadEvent) {
         if (!detail) return {};
         return { details: { ...s.details, [detail.id]: upsertMessage(detail, event.message) } };
       }
+      case "compacted": {
+        const detail = s.details[event.threadId];
+        if (!detail) return {};
+        const others = (detail.compactions ?? []).filter((c) => c.id !== event.compaction.id);
+        return {
+          details: { ...s.details, [detail.id]: { ...detail, compactions: [...others, event.compaction] } },
+        };
+      }
     }
   });
+  if (event.type === "updated" && event.thread.waiting) void catchUp(event.thread.id);
+}
+
+/**
+ * A change waits for the user, and no other event comes until they decide. If the thread was
+ * being opened at that moment, what was read just before may have replaced the waiting step:
+ * the buttons would never show. Then it is read again.
+ */
+async function catchUp(threadId: string) {
+  const shown = () => {
+    const detail = useApp.getState().details[threadId];
+    return !detail || detail.messages.at(-1)?.steps?.some((step) => step.status === "waiting");
+  };
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  if (shown()) return;
+  try {
+    const thread = await api.getThread(threadId);
+    if (!shown()) useApp.setState((s) => ({ details: { ...s.details, [threadId]: thread } }));
+  } catch {
+    // The thread was deleted meanwhile.
+  }
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -238,6 +295,16 @@ export const useApp = create<AppState>((set, get) => ({
 
   setModel(model) {
     set({ model });
+  },
+
+  async peek(threadId) {
+    if (get().details[threadId]) return;
+    try {
+      const thread = await api.getThread(threadId);
+      set((s) => (s.details[threadId] ? {} : { details: { ...s.details, [threadId]: thread } }));
+    } catch {
+      // Deleted meanwhile: it leaves the list too.
+    }
   },
 
   async select(threadId) {
@@ -318,9 +385,32 @@ export const useApp = create<AppState>((set, get) => ({
           threads: upsertSummary(s.threads, summaryOf(thread)),
           selectedId: thread.id,
         }));
+        // "New threads in a git project start in a worktree" (Settings). If that fails, the
+        // message isn't sent where the user didn't expect: sending again works in the project.
+        if (draftProjectId) {
+          try {
+            await startInWorktree(thread.id, draftProjectId, content);
+          } catch (error) {
+            get().notify(i18n().t("worktree.autoFailed", { error: errorText(error) }));
+            return false;
+          }
+        }
       }
-      // The 🌐 toggle of the message box: whether the model may use the web for this answer.
-      const sent = await api.sendMessage(threadId, content, model, useWeb.getState().enabled);
+      // The 🌐 and Files toggles of the message box: whether the model may use the web, and the
+      // project's files, for this answer (the backend ignores Files for a thread without a project).
+      // The mode says what it may do to them.
+      const sent = await api.sendMessage(
+        threadId,
+        content,
+        model,
+        {
+          web: useWeb.getState().enabled,
+          files: useFiles.getState().enabled,
+          mode: useMode.getState().mode,
+          effort: useMode.getState().effort,
+          autoCompact: useCompact.getState().auto,
+        },
+      );
       const id = threadId;
       set((s) => ({
         details: s.details[id] ? { ...s.details, [id]: mergeSent(s.details[id], sent) } : s.details,
@@ -343,9 +433,22 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async deleteThread(threadId) {
+  async compact(focus) {
+    const { model, selectedId } = get();
+    if (!selectedId || !model) {
+      get().notify(i18n().t(model ? "compact.needsThread" : "chat.noModelChosen"));
+      return;
+    }
     try {
-      await api.deleteThread(threadId);
+      await api.compactThread(selectedId, model, focus);
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
+  async deleteThread(threadId, removeWorktree = false) {
+    try {
+      await api.deleteThread(threadId, removeWorktree);
       set((s) => {
         const details = { ...s.details };
         delete details[threadId];

@@ -1,0 +1,47 @@
+# Privacy policy
+
+Djinio runs on your computer. It has **no server of its own, no account, no analytics
+and no telemetry**. Your conversations, projects and files stay on your computer: they only
+go to the model servers you run (Ollama, LM Studio, vLLM or the built-in llama.cpp, usually
+on this same computer).
+
+## When Djinio goes online
+
+On the first launch, before anything goes online, a screen asks whether Djinio may check
+for updates and whether the model may search the web, and where the models go. Until you
+answer it, the app makes no connection of its own.
+
+The app connects to other systems only in the cases below. Each service sees your IP
+address and the app's name and version (its user agent), as a website sees your browser;
+their own privacy policies apply.
+
+| What | Who it contacts | When | What is sent | How to turn it off |
+|---|---|---|---|---|
+| Update check | GitHub ([privacy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) | Once allowed on the first-launch screen: shortly after the app starts, then every 6 hours | A request for the latest version number | **Settings → Updates** |
+| Model hub and downloads | Hugging Face ([privacy](https://huggingface.co/privacy)) | When you open **Models**, search, open a model or download one | Your search words and the model names. Your Hugging Face token, if you set one, goes to huggingface.co only | Don't use the hub |
+| Hugging Face token | Hugging Face | Only if you set a token: when you save it, then once each time the app starts, to show whose account it is | The token | Remove the token in **Settings** |
+| Built-in llama.cpp | GitHub | When you open **Runtimes**, and when you install or update it | A request for the list of builds, then the download | Don't open **Runtimes** |
+| Ollama, LM Studio | Your package manager (winget, Homebrew) | When you install, update or remove them in **Runtimes**. **Models**, **Runtimes** and the start screen also ask winget or Homebrew whether they are installed; winget may then refresh its own list of packages | What your package manager sends | Don't use these buttons. The question itself has no switch |
+| Web search and page reading | Search engines: Mwmbl, [Wikipedia](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy), [DuckDuckGo](https://duckduckgo.com/privacy), or your own SearXNG; the websites the model reads | Only while the **🌐 Web** button is on, when the model decides to search or to read a page | The model's search words, the addresses of the pages it reads | The **🌐 Web** button, for each message |
+| Software versions table | The project's GitHub Pages site ([privacy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) | When you click **Download** or **Check for update** in **Settings**. While **Update automatically** is on: a small index when you open that page of Settings and the table is not downloaded, to show its size; once it is, a check when the app starts and every 12 hours | A request for the files | **Settings → Software versions → Update automatically** |
+| Recommended models | The same site | When you open **Models**, at most every 6 hours (every 5 minutes after a failure) | A request for the files | The same setting |
+| Artifact previews | Whatever the previewed page loads (libraries from HTTPS sites, for example) | When you open the preview of a page written by the model | What that page requests, like any web page | Don't open previews |
+
+Addresses on your local network are refused when the model reads pages, so a web page
+cannot make the app reach your other devices.
+
+## What stays on your computer
+
+- The app's state (projects, threads, settings) is one JSON file in the app data folder
+  (on Windows, `%APPDATA%\io.github.lampixia`). Runtimes sit next to it, and so do the
+  models unless you chose another folder or drive for them (**Settings → Storage**).
+- Your Hugging Face token, if you set one, is kept in your system's keychain (Windows
+  Credential Manager, macOS Keychain, Secret Service on Linux).
+- To remove everything, uninstall the app and delete that folder; also the models folder if
+  you chose another one, and the Hugging Face token if you set one (**Settings**, before you
+  uninstall, or your system's keychain).
+
+## Changes
+
+This policy lives in the [repository](https://github.com/liljoker06/LampixIA/blob/main/PRIVACY.md);
+its history shows every change.

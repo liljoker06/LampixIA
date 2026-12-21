@@ -1,0 +1,40 @@
+# Software versions published in data/v1/versions-<version>.json.
+#
+# Everything comes from endoflife.date (MIT license), in one request to its API v1:
+# every product it tracks, every release cycle. This file only adds what the source
+# lacks, and the bar the data must pass before it is published.
+
+endoflife:
+  url: https://endoflife.date/api/v1/products/full
+
+# Words people use for a product, added to endoflife.date's own aliases.
+# Lowercase, one word each, and unambiguous: the app looks for them in questions, so
+# a common word ("next", "es") would match everywhere.
+aliases:
+  python: [py, cpython, python3]
+  nodejs: [node.js]
+  nextjs: [next.js]
+  react: [reactjs, react.js]
+  vue: [vue.js]
+  nuxt: [nuxtjs, nuxt.js]
+  svelte: [sveltejs]
+  docker-engine: [docker, moby]
+  dotnet: [.net, net-core]
+  ruby: [cruby]
+  bun: [bun.js, bunjs]
+  electron: [electronjs]
+  windows: [microsoft-windows]
+  macos: [osx, mac-os]
+  debian: [debian-linux]
+
+checks:
+  # endoflife.date tracks about 490 products: far fewer means a broken answer.
+  min_products: 300
+  # The newest cycle of these products must be younger than this many days, or the
+  # source has stopped moving. Python ships a cycle every October; Node.js one major a
+  # year since 26 (the alpha channel replaced the odd releases); Rust one every six
+  # weeks. Each bound leaves a margin.
+  fresh_cycles:
+    python: 400
+    nodejs: 400
+    rust: 60

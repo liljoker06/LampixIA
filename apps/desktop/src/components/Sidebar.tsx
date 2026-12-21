@@ -1,199 +1,418 @@
-import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, FolderPlus, MessagesSquare, RefreshCw, Search, Server, Settings, SquarePen, Trash2 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import {
+  Boxes,
+  Check,
+  ChevronRight,
+  CircleArrowUp,
+  CircleCheck,
+  CircleDashed,
+  FolderGit2,
+  FolderPlus,
+  ListFilter,
+  type LucideIcon,
+  PanelLeft,
+  RefreshCw,
+  Search,
+  Server,
+  Settings,
+  SquareDashed,
+  SquarePen,
+  Trash2,
+} from "lucide-react";
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Key, useT } from "../i18n";
-import { ago } from "../lib/format";
+import { ago, duration } from "../lib/format";
+import { SETTLED_DAYS, SIDEBAR_SHORTCUT, isSettled, useSidebar } from "../lib/sidebar";
 import { type View, threadTitle, useApp } from "../lib/store";
+import type { Project, ThreadSummary } from "../lib/types";
 import { cardVisible, useUpdates } from "../lib/updates";
+import { confirmThreadDelete } from "../lib/worktrees";
+import { ModelIcon } from "./panel";
 import { TasksTray } from "./Tasks";
 import { UpdateCard } from "./UpdateCard";
-import type { Project, ThreadSummary } from "../lib/types";
 import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
 
 export function Sidebar() {
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
   const search = useApp((s) => s.search);
-  const setSearch = useApp((s) => s.setSearch);
-  const newDraft = useApp((s) => s.newDraft);
-  const pickProject = useApp((s) => s.pickProject);
+  const filter = useSidebar((s) => s.project);
   const now = useNow(30_000);
   const updateCard = useUpdates(cardVisible);
+  const [workingOpen, setWorkingOpen] = useState(true);
+  const [settledOpen, setSettledOpen] = useState(false);
   const { t } = useT();
 
   const projectById = new Map(projects.map((p) => [p.id, p]));
+  const projectOf = (thread: ThreadSummary) =>
+    thread.projectId ? projectById.get(thread.projectId) : undefined;
+  // A project removed from the app no longer filters anything.
+  const project = filter && !projectById.has(filter) ? undefined : filter;
   const query = search.trim().toLowerCase();
-  // Matches the title as shown, so "New thread" finds untitled threads.
+
+  // Everything a row shows can be searched: "New thread" finds the untitled ones.
   const visible = threads.filter((thread) => {
+    // A thread that waits for the user is never hidden by the filter.
+    if (project !== undefined && !thread.waiting && (projectOf(thread)?.id ?? null) !== project) return false;
     if (!query) return true;
-    const projectName = thread.projectId ? projectById.get(thread.projectId)?.name : undefined;
-    return (
-      threadTitle(thread.title, t).toLowerCase().includes(query) ||
-      !!projectName?.toLowerCase().includes(query)
-    );
+    const texts = [threadTitle(thread.title, t), projectOf(thread)?.name, thread.worktree?.branch, thread.model?.model];
+    return texts.some((text) => text?.toLowerCase().includes(query));
   });
-  const working = visible.filter((t) => t.status === "working");
-  const settled = visible.filter((t) => t.status !== "working");
+  const working = visible.filter((thread) => thread.status === "working");
+  const others = visible.filter((thread) => thread.status !== "working");
+  // A search looks through the settled threads too, in one list.
+  const settled = query ? [] : others.filter((thread) => isSettled(thread, now));
+  const recent = query ? others : others.filter((thread) => !isSettled(thread, now));
+
   const row = (thread: ThreadSummary) => (
-    <ThreadRow
-      key={thread.id}
-      thread={thread}
-      project={thread.projectId ? projectById.get(thread.projectId) : undefined}
-      now={now}
-    />
+    <ThreadRow key={thread.id} thread={thread} project={projectOf(thread)} now={now} />
   );
 
   return (
-    <aside className="flex w-[268px] shrink-0 flex-col border-r border-line bg-panel">
-      <div className="flex h-12 shrink-0 items-center gap-2.5 px-4">
+    <aside className="flex flex-col border-r border-line bg-bg">
+      <div className="flex h-12 shrink-0 items-center gap-2 pr-3 pl-2.5">
+        <IconButton
+          title={t("sidebar.hide", { shortcut: SIDEBAR_SHORTCUT })}
+          onClick={() => useSidebar.getState().toggle()}
+        >
+          <PanelLeft size={15} />
+        </IconButton>
         <img src="/logo.svg" alt="" className="size-5" />
-        <span className="text-[13.5px] font-semibold tracking-tight">LampixIA</span>
+        <span className="text-[13.5px] font-semibold tracking-tight">Djinio</span>
       </div>
 
-      <Nav />
+      <Tools projects={projects} project={project} />
 
-      <div className="flex items-center gap-0.5 px-2.5 pb-2">
-        <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-muted focus-within:bg-hover hover:bg-hover">
-          <Search size={14} className="shrink-0" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t("sidebar.search")}
-            className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-muted"
-          />
-        </label>
-        <IconButton title={t("chat.addProject")} onClick={() => void pickProject()}>
-          <FolderPlus size={15} />
-        </IconButton>
-        <IconButton title={t("sidebar.newThread")} onClick={() => newDraft()}>
-          <SquarePen size={15} />
-        </IconButton>
-      </div>
-
-      <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
-        {settled.map(row)}
-        {threads.length === 0 && (
-          <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-2">
+        {recent.map(row)}
+        {threads.length === 0 ? (
+          <Hint>
             {t("sidebar.empty")}
             <br />
             {t("sidebar.emptyHint")}
-          </p>
-        )}
-        {threads.length > 0 && visible.length === 0 && (
-          <p className="px-3 py-6 text-center text-[12px] text-faint">{t("sidebar.noResults")}</p>
+          </Hint>
+        ) : visible.length === 0 ? (
+          <Hint>{t("sidebar.noResults")}</Hint>
+        ) : (
+          recent.length === 0 && working.length === 0 && <Hint>{t("sidebar.noRecent")}</Hint>
         )}
       </div>
 
       {working.length > 0 && (
-        <div className="border-t border-line px-2 py-2">
-          <div className="flex items-center justify-between px-2.5 pb-1 text-[11px] text-muted">
-            <span>{t("chat.statusWorking")}</span>
-            <span>{working.length}</span>
-          </div>
-          <div className="space-y-0.5">{working.map(row)}</div>
-        </div>
+        <Group
+          label={t("sidebar.working")}
+          count={working.length}
+          open={workingOpen}
+          onToggle={() => setWorkingOpen((open) => !open)}
+          className="max-h-[40%]"
+        >
+          {working.map(row)}
+        </Group>
+      )}
+      {settled.length > 0 && (
+        <Group
+          label={t("sidebar.settled")}
+          hint={t("sidebar.settledHint", { days: SETTLED_DAYS })}
+          count={settled.length}
+          open={settledOpen}
+          onToggle={() => setSettledOpen((open) => !open)}
+          className="max-h-[50%]"
+        >
+          {settled.map(row)}
+        </Group>
       )}
 
       {updateCard && (
-        <div className="px-2 pb-2">
+        <div className="shrink-0 px-2 pt-1 pb-2">
           <UpdateCard />
         </div>
       )}
       <TasksTray />
-      <ServerStatus />
+      <Footer />
     </aside>
   );
 }
 
-const NAV: { view: View; label: Key; icon: ReactNode }[] = [
-  { view: "threads", label: "sidebar.threads", icon: <MessagesSquare size={14} /> },
-  { view: "hub", label: "sidebar.models", icon: <Boxes size={14} /> },
-  { view: "runtimes", label: "sidebar.runtimes", icon: <Server size={14} /> },
-  { view: "settings", label: "sidebar.settings", icon: <Settings size={14} /> },
-];
+function Hint({ children }: { children: ReactNode }) {
+  return <p className="px-3 py-6 text-center text-[12px] leading-relaxed text-faint">{children}</p>;
+}
 
-function Nav() {
-  const view = useApp((s) => s.view);
-  const setView = useApp((s) => s.setView);
+/** The search, then the filter, a new project and a new thread. */
+function Tools({ projects, project }: { projects: Project[]; project: string | null | undefined }) {
+  const search = useApp((s) => s.search);
+  const setSearch = useApp((s) => s.setSearch);
+  const newDraft = useApp((s) => s.newDraft);
+  const pickProject = useApp((s) => s.pickProject);
   const { t } = useT();
+
   return (
-    <nav className="space-y-0.5 px-2 pb-2">
-      {NAV.map((item) => (
-        <button
-          key={item.view}
-          type="button"
-          aria-current={view === item.view ? "page" : undefined}
-          onClick={() => setView(item.view)}
-          className={cx(
-            "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-colors",
-            view === item.view ? "bg-elev text-text" : "text-muted hover:bg-hover/70 hover:text-text",
-          )}
-        >
-          <span className={view === item.view ? "text-accent" : undefined}>{item.icon}</span>
-          {t(item.label)}
-        </button>
-      ))}
-    </nav>
+    <div className="relative flex shrink-0 items-center px-2 pt-0.5 pb-2">
+      <label className="mr-0.5 flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-muted focus-within:bg-hover hover:bg-hover">
+        <Search size={14} className="shrink-0" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setSearch("")}
+          placeholder={t("sidebar.search")}
+          aria-label={t("sidebar.search")}
+          spellCheck={false}
+          className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-text/85"
+        />
+      </label>
+      <ProjectFilter projects={projects} project={project} />
+      <IconButton title={t("chat.addProject")} onClick={() => void pickProject()}>
+        <FolderPlus size={15} />
+      </IconButton>
+      {/* In the project being listed, if there is one. */}
+      <IconButton title={t("sidebar.newThread")} onClick={() => newDraft(project)}>
+        <SquarePen size={15} />
+      </IconButton>
+    </div>
   );
 }
 
-function ThreadRow({
-  thread,
-  project,
-  now,
+/** Which threads the list shows: opens on a click, until a choice, a click elsewhere or Escape. */
+function ProjectFilter({ projects, project }: { projects: Project[]; project: string | null | undefined }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const { t } = useT();
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  const options: { value: string | null | undefined; label: string; icon: ReactNode }[] = [
+    { value: undefined, label: t("sidebar.allProjects"), icon: <ListFilter size={13} /> },
+    { value: null, label: t("chat.noProject"), icon: <SquareDashed size={13} /> },
+    ...projects.map((p) => ({ value: p.id, label: p.name, icon: <ProjectBadge name={p.name} /> })),
+  ];
+  const chosen = options.find((o) => o.value === project);
+  const title = t("sidebar.filter");
+
+  return (
+    <div ref={root}>
+      <IconButton
+        title={project === undefined ? title : `${title} · ${chosen?.label}`}
+        aria-expanded={open}
+        className={open ? "bg-hover" : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ListFilter size={15} className={project === undefined ? undefined : "text-accent"} />
+      </IconButton>
+      {open && (
+        <div
+          role="radiogroup"
+          aria-label={title}
+          className="absolute inset-x-2 top-full z-20 -mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-lg shadow-shade"
+        >
+          {options.map((o) => (
+            <button
+              key={String(o.value)}
+              type="button"
+              role="radio"
+              aria-checked={o.value === project}
+              onClick={() => {
+                useSidebar.getState().setProject(o.value);
+                setOpen(false);
+              }}
+              className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px] text-text hover:bg-hover"
+            >
+              <span className="flex w-4 shrink-0 justify-center text-muted">{o.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{o.label}</span>
+              {o.value === project && <Check size={13} className="shrink-0 text-accent" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Threads at the bottom of the list, under a line with their number that opens and closes them. */
+function Group({
+  label,
+  hint,
+  count,
+  open,
+  onToggle,
+  className,
+  children,
 }: {
-  thread: ThreadSummary;
-  project?: Project;
-  now: number;
+  label: string;
+  hint?: string;
+  count: number;
+  open: boolean;
+  onToggle: () => void;
+  className: string;
+  children: ReactNode;
 }) {
+  return (
+    <section className={cx("flex min-h-8 flex-col pb-1", className)}>
+      <button
+        type="button"
+        title={hint}
+        aria-expanded={open}
+        onClick={onToggle}
+        className="mx-2 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11.5px] text-muted hover:text-text"
+      >
+        <span className="mr-auto">{label}</span>
+        <span className="tabular-nums">{count}</span>
+        <ChevronRight size={12} className={cx("transition-transform", open && "rotate-90")} />
+      </button>
+      {open && <div className="min-h-0 space-y-1 overflow-y-auto px-2">{children}</div>}
+    </section>
+  );
+}
+
+function ThreadRow({ thread, project, now }: { thread: ThreadSummary; project?: Project; now: number }) {
   const active = useApp((s) => s.view === "threads" && s.selectedId === thread.id);
+  const fresh = useSidebar((s) => s.fresh.includes(thread.id));
   const select = useApp((s) => s.select);
   const deleteThread = useApp((s) => s.deleteThread);
   const { t } = useT();
   const title = threadTitle(thread.title, t);
+  const { worktree, model, status } = thread;
 
   async function remove(event: MouseEvent) {
     event.stopPropagation();
-    const confirmed = await ask(t("sidebar.deleteConfirm", { title }), {
-      title: "LampixIA",
-      kind: "warning",
-      okLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-    });
-    if (confirmed) await deleteThread(thread.id);
+    // Also asks whether the thread's worktree goes with it.
+    const choice = await confirmThreadDelete(thread, title);
+    if (choice) await deleteThread(thread.id, choice.removeWorktree);
   }
 
   return (
     <div
       role="button"
       tabIndex={0}
+      aria-current={active || undefined}
       onClick={() => void select(thread.id)}
-      onKeyDown={(e) => e.key === "Enter" && void select(thread.id)}
+      // Not the Enter that presses the delete button, inside.
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && void select(thread.id)}
       className={cx(
-        "group cursor-default rounded-lg px-2.5 py-2 outline-none focus-visible:ring-1 focus-visible:ring-line",
+        "group cursor-default rounded-lg px-2 py-2 outline-none focus-visible:ring-1 focus-visible:ring-muted",
         active ? "bg-elev" : "hover:bg-hover/70",
       )}
     >
-      <div className="flex items-center gap-1.5 text-[11px] text-muted">
-        {project && <ProjectBadge name={project.name} />}
-        <span className="truncate">{project?.name ?? t("chat.noProject")}</span>
-        <span className="ml-auto shrink-0 text-faint">{ago(thread.updatedAt, now)}</span>
+      <div className="flex h-4 items-center gap-1.5 text-[11px] text-muted">
+        {project ? (
+          <ProjectBadge name={project.name} />
+        ) : (
+          <span className="flex w-4 shrink-0 justify-center">
+            <SquareDashed size={13} />
+          </span>
+        )}
+        <span className="min-w-0 truncate">{project?.name ?? t("chat.noProject")}</span>
+        <ThreadState thread={thread} fresh={fresh} now={now} />
       </div>
-      <div className="mt-1 truncate text-[13px] text-text">{title}</div>
-      <div className="mt-0.5 flex h-4 items-center gap-1.5 text-[11px] text-faint">
-        <span className="truncate">{thread.model?.model ?? "—"}</span>
-        <span className="ml-auto flex items-center gap-1">
+      <div className={cx("mt-1 truncate text-[12.5px] text-text", (active || fresh) && "font-medium")}>{title}</div>
+      <div className="mt-0.5 flex h-4 items-center gap-1 text-[10.5px] text-muted">
+        {worktree && <FolderGit2 size={11} className="shrink-0" />}
+        <span
+          title={worktree && t("worktree.badgeTitle", { branch: worktree.branch })}
+          className="min-w-0 truncate"
+        >
+          {worktree?.branch ?? model?.model ?? "—"}
+        </span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
           <button
             type="button"
             title={t("sidebar.deleteThread")}
             onClick={(e) => void remove(e)}
-            className="hidden rounded p-0.5 text-faint hover:text-red-400 group-hover:block"
+            className="hidden rounded p-0.5 text-muted group-hover:block group-focus-visible:block group-has-focus-visible:block hover:text-red-400"
           >
             <Trash2 size={12} />
           </button>
-          <StatusIcon status={thread.status} size={12} />
+          {status === "error" || status === "stopped" ? (
+            <StatusIcon status={status} size={13} />
+          ) : (
+            model && <ModelIcon model={model.model} />
+          )}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** At the end of a thread's first line: what it is doing, or when it last did something. */
+function ThreadState({ thread, fresh, now }: { thread: ThreadSummary; fresh: boolean; now: number }) {
+  const { t } = useT();
+  const className = "ml-auto flex shrink-0 items-center gap-1";
+  if (thread.waiting) {
+    // A change waits for the user's decision: the one status worth catching the eye.
+    return (
+      <span title={t("files.needsYouHint")} className={cx(className, "text-accent")}>
+        <span className="size-1.5 rounded-full bg-accent" />
+        <span>{t("files.needsYou")}</span>
+        <Elapsed since={thread.updatedAt} />
+      </span>
+    );
+  }
+  if (thread.status === "working") {
+    return (
+      <span className={className}>
+        <CircleDashed size={12} className="animate-spin text-accent" />
+        <span>{t("sidebar.working")}</span>
+        <Elapsed since={thread.updatedAt} />
+      </span>
+    );
+  }
+  if (fresh) {
+    return (
+      <span className={cx(className, "text-emerald-400")}>
+        <CircleCheck size={12} />
+        {t("chat.statusDone")}
+      </span>
+    );
+  }
+  return <span className={className}>{ago(thread.updatedAt, now)}</span>;
+}
+
+/** "18 s", counted since the thread's last change of state. */
+function Elapsed({ since }: { since: number }) {
+  const seconds = Math.max(0, Math.floor((useNow(1000) - since) / 1000));
+  return <span className="tabular-nums">{duration(seconds * 1000)}</span>;
+}
+
+const VIEWS: { view: View; label: Key; Icon: LucideIcon }[] = [
+  { view: "settings", label: "sidebar.settings", Icon: Settings },
+  { view: "hub", label: "sidebar.models", Icon: Boxes },
+  { view: "runtimes", label: "sidebar.runtimes", Icon: Server },
+];
+
+/** The other views, the model servers and the update: icons, named by their tooltips. */
+function Footer() {
+  const view = useApp((s) => s.view);
+  const setView = useApp((s) => s.setView);
+  const { t } = useT();
+  return (
+    <div className="flex h-11 shrink-0 items-center gap-0.5 px-2">
+      <nav className="flex shrink-0 gap-0.5">
+        {VIEWS.map(({ view: target, label, Icon }) => (
+          <IconButton
+            key={target}
+            title={t(label)}
+            aria-label={t(label)}
+            aria-current={view === target ? "page" : undefined}
+            className={view === target ? "bg-elev" : undefined}
+            onClick={() => setView(target)}
+          >
+            <Icon size={15} className={view === target ? "text-accent" : undefined} />
+          </IconButton>
+        ))}
+      </nav>
+      <ServerStatus />
+      <UpdateIndicator />
     </div>
   );
 }
@@ -207,20 +426,45 @@ function ServerStatus() {
   const models = online.reduce((n, e) => n + e.models.length, 0);
 
   return (
-    <div className="flex items-center gap-2 border-t border-line py-2 pr-2 pl-4 text-[11px] text-muted">
+    <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-[11px] text-muted">
+      <span className={cx("size-1.5 shrink-0 rounded-full", online.length ? "bg-emerald-400" : "bg-faint")} />
       <span
-        className={cx("size-1.5 shrink-0 rounded-full", online.length ? "bg-emerald-400" : "bg-faint")}
-      />
-      <span className="min-w-0 flex-1 truncate">
-        {online.length
-          ? `${online.map((e) => e.endpoint.name).join(", ")} · ${tn("chat.models", models)}`
-          : discovering
-            ? t("sidebar.discovering")
-            : t("sidebar.noServers")}
+        title={
+          online.length
+            ? online.map((e) => `${e.endpoint.name} · ${tn("chat.models", e.models.length)}`).join("\n")
+            : t("sidebar.noServersHint")
+        }
+        className="min-w-0 truncate"
+      >
+        {online.length ? tn("chat.models", models) : t(discovering ? "sidebar.discovering" : "sidebar.noServers")}
       </span>
-      <IconButton title={t("sidebar.scan")} onClick={() => void discover()}>
-        <RefreshCw size={13} className={discovering ? "animate-spin" : undefined} />
+      <IconButton className="size-6" title={t("sidebar.scan")} aria-label={t("sidebar.scan")} onClick={() => void discover()}>
+        <RefreshCw size={12} className={discovering ? "animate-spin" : undefined} />
       </IconButton>
     </div>
+  );
+}
+
+/** A new version of Djinio is out: shows its card again after "Later", or puts it away. */
+function UpdateIndicator() {
+  const version = useUpdates((s) => s.available?.version);
+  const installing = useUpdates((s) => s.installing !== null);
+  const shown = useUpdates(cardVisible);
+  const { t } = useT();
+  if (!version) return null;
+  const title = t("updates.available", { version });
+  return (
+    <IconButton
+      title={title}
+      aria-label={title}
+      aria-expanded={shown}
+      onClick={() => {
+        if (installing) return; // its progress stays in sight
+        if (shown) useUpdates.getState().dismiss();
+        else useUpdates.setState({ dismissed: null });
+      }}
+    >
+      <CircleArrowUp size={16} className="text-accent" />
+    </IconButton>
   );
 }

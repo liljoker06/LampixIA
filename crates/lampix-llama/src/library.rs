@@ -1,9 +1,14 @@
-//! The local model library: one folder per model and quantization in
-//! `data_dir/models/<id>/`, holding the GGUF files (repository paths kept, so split
-//! models load from their first part) and a `lampix.json` manifest written last.
-//! A folder without a valid manifest is an unfinished download and is not listed.
+//! The local model library: one folder per model and quantization in the models
+//! folder (`data_dir/models` unless the user chose another, see `storage.rs`),
+//! holding the GGUF files (repository paths kept, so split models load from their
+//! first part) and a `lampix.json` manifest written last. A folder without a valid
+//! manifest is not listed: an unfinished download when Djinio made it, or something
+//! of the user's, left alone (`is_ours` in `storage.rs`).
 
-use std::path::{Component, Path, PathBuf};
+use std::{
+    path::{Component, Path, PathBuf},
+    sync::{Arc, PoisonError, RwLock},
+};
 
 use lampix_core::{Cancel, Progress};
 use lampix_hub::{GgufMeta, ModelSummary, Variant, file_url};
@@ -15,9 +20,10 @@ use crate::{
     download::{self, FileSpec, Meter},
     io_err,
     llamacpp::write_atomic,
+    storage::{MARKER, MARKER_TEXT},
 };
 
-const MANIFEST: &str = "lampix.json";
+pub(crate) const MANIFEST: &str = "lampix.json";
 const MANIFEST_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -122,25 +128,41 @@ impl From<Meta> for GgufMeta {
     }
 }
 
+/// Clones share the models folder: moving it moves it for all of them.
 #[derive(Clone)]
 pub struct Library {
-    root: PathBuf,
+    root: Arc<RwLock<PathBuf>>,
 }
 
 impl Library {
+    /// The library in the default folder, `data_dir/models`.
     pub fn new(data_dir: &Path) -> Self {
-        Self { root: data_dir.join("models") }
+        Self::at(Self::default_root(data_dir))
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
+    /// The library in `root`, a folder the user chose.
+    pub fn at(root: PathBuf) -> Self {
+        Self { root: Arc::new(RwLock::new(root)) }
+    }
+
+    pub fn default_root(data_dir: &Path) -> PathBuf {
+        data_dir.join("models")
+    }
+
+    /// The models folder now.
+    pub fn root(&self) -> PathBuf {
+        self.root.read().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn set_root(&self, root: PathBuf) {
+        *self.root.write().unwrap_or_else(PoisonError::into_inner) = root;
     }
 
     /// Installed models, most recent first.
     pub fn list(&self) -> Result<Vec<LocalModel>> {
-        let entries = match std::fs::read_dir(&self.root) {
+        let entries = match std::fs::read_dir(self.root()) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound || !self.connected() => return Ok(Vec::new()),
             Err(e) => {
                 let context = tr!(
                     "reading the model library",
@@ -161,7 +183,7 @@ impl Library {
 
     pub fn get(&self, id: &str) -> Result<Option<LocalModel>> {
         check_id(id)?;
-        Ok(self.load(&self.root.join(id)))
+        Ok(self.load(&self.root().join(id)))
     }
 
     /// Folder name for a repository and quantization: stable and filesystem-safe,
@@ -202,7 +224,19 @@ impl Library {
         }
         let id = Self::id_for(&summary.id, &variant.quant);
         check_id(&id)?;
-        let dir = self.root.join(&id);
+        let root = self.root();
+        if !self.connected() {
+            let root = root.display();
+            return Err(Error::Invalid(tr!(
+                "the drive of the models folder isn't connected ({root}). Connect it, or choose another folder in \
+                 Settings → Storage.",
+                "le disque du dossier des modèles n'est pas connecté ({root}). Branchez-le, ou choisissez un autre \
+                 dossier dans Réglages → Stockage.",
+                "el disco de la carpeta de modelos no está conectado ({root}). Conéctalo o elige otra carpeta en \
+                 Ajustes → Almacenamiento.",
+            )));
+        }
+        let dir = root.join(&id);
         if let Some(existing) = self.load(&dir) {
             return Ok(existing);
         }
@@ -211,13 +245,19 @@ impl Library {
             targets.push(dir.join(relative_path(&file.path)?));
         }
 
-        let total: u64 = variant.files.iter().map(|f| f.size).sum();
+        let sizes: Vec<u64> = variant.files.iter().map(|f| f.size).collect();
+        crate::storage::ensure_space(&root, crate::storage::left_to_download(&targets, &sizes))?;
+
+        let total: u64 = sizes.iter().sum();
         let (name, quant) = (&summary.name, &variant.quant);
         let mut meter = Meter::new(
             progress,
             tr!("Downloading {name} {quant}…", "Téléchargement de {name} {quant}…", "Descargando {name} {quant}…"),
             (total > 0).then_some(total),
         );
+        // From now on this folder is known as a download of ours, even between two files.
+        tokio::fs::create_dir_all(&dir).await.map_err(io_err(creating(&dir)))?;
+        let _ = tokio::fs::write(dir.join(MARKER), MARKER_TEXT).await;
         for (file, target) in variant.files.iter().zip(&targets) {
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
@@ -251,6 +291,7 @@ impl Library {
         };
         let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
         write_atomic(&dir.join(MANIFEST), &bytes).await?;
+        let _ = tokio::fs::remove_file(dir.join(MARKER)).await;
         self.load(&dir).ok_or_else(|| {
             Error::Invalid(tr!(
                 "incomplete installation of {id}",
@@ -260,24 +301,38 @@ impl Library {
         })
     }
 
-    /// Removes a model, or what an unfinished download left. Unknown ids are fine.
+    /// Removes a model, or what an unfinished download left. Unknown ids are fine; a
+    /// folder Djinio didn't make is refused.
     pub fn delete(&self, id: &str) -> Result<()> {
         check_id(id)?;
-        match std::fs::remove_dir_all(self.root.join(id)) {
+        let dir = self.root().join(id);
+        if std::fs::symlink_metadata(&dir).is_ok() && !self.is_ours(&dir) {
+            let dir = dir.display();
+            return Err(Error::Invalid(tr!(
+                "{dir} is not a model of Djinio: nothing was deleted",
+                "{dir} n'est pas un modèle de Djinio : rien n'a été supprimé",
+                "{dir} no es un modelo de Djinio: no se ha eliminado nada",
+            )));
+        }
+        match std::fs::remove_dir_all(&dir) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Error::Io {
-                context: tr!(
-                    "deleting {id} (is the model loaded?)",
-                    "suppression de {id} (le modèle est-il chargé ?)",
-                    "al eliminar {id} (¿está cargado el modelo?)",
-                ),
-                source: e,
-            }),
+            Err(e) => {
+                // What is left is still known as ours, so it can be deleted later.
+                let _ = std::fs::write(dir.join(MARKER), MARKER_TEXT);
+                Err(Error::Io {
+                    context: tr!(
+                        "deleting {id} (is the model loaded?)",
+                        "suppression de {id} (le modèle est-il chargé ?)",
+                        "al eliminar {id} (¿está cargado el modelo?)",
+                    ),
+                    source: e,
+                })
+            }
         }
     }
 
-    fn load(&self, dir: &Path) -> Option<LocalModel> {
+    pub(crate) fn load(&self, dir: &Path) -> Option<LocalModel> {
         let text = std::fs::read_to_string(dir.join(MANIFEST)).ok()?;
         let manifest: Manifest = serde_json::from_str(&text).ok()?;
         let first = manifest.files.first()?;
@@ -299,7 +354,7 @@ impl Library {
     }
 }
 
-fn check_id(id: &str) -> Result<()> {
+pub(crate) fn check_id(id: &str) -> Result<()> {
     let valid = !id.is_empty()
         && !id.starts_with('.')
         && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));

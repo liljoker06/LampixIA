@@ -10,7 +10,7 @@ type T = Translator["t"];
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
 const VARIANTS: Record<Variant, string> = {
-  primary: "bg-accent font-medium text-black hover:bg-amber-400",
+  primary: "bg-accent font-medium text-on-accent hover:bg-accent-hover",
   secondary: "border border-line bg-elev text-text hover:bg-hover",
   ghost: "text-muted hover:bg-hover hover:text-text",
   danger: "border border-line text-red-300 hover:border-red-500/40 hover:bg-red-500/10",
@@ -76,7 +76,7 @@ export function Segmented<T extends string | number>({
           onClick={() => onChange(o.value)}
           className={cx(
             "h-6 rounded-md px-2.5 text-[12px] transition-colors disabled:pointer-events-none disabled:opacity-40",
-            o.value === value ? "bg-elev text-text shadow-sm shadow-black/40" : "text-muted hover:text-text",
+            o.value === value ? "bg-elev text-text shadow-sm shadow-shade" : "text-muted hover:text-text",
           )}
         >
           {o.label}

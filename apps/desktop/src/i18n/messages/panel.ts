@@ -1,13 +1,18 @@
 import { defineMessages } from "../define";
 
-/** The right panel of a thread: project, git, context sent to the model, lineage. */
+/** The right panel of a thread: project, git, lineage, date sent to the model. */
 export default defineMessages({
   en: {
     removeConfirm:
-      "Remove “{name}” from LampixIA? The folder is left untouched and its threads are kept.",
+      "Remove “{name}” from Djinio? The folder is left untouched and its threads are kept.",
     remove: "Remove",
-    removeProject: "Remove the project from LampixIA",
+    removeProject: "Remove the project from Djinio",
+    showFolder: "Show the project folder",
     openInEditor: "Open in editor",
+    chooseFolder: "Choose what to open",
+    projectFolder: "Project folder",
+    commitNeedsWorktree: "Commits are made in the worktree of a thread: create one first.",
+    aboutWorktree: "What is a worktree?",
     noProject: "No project linked",
     notRepo: "Not a git repository",
     changes: "Changes",
@@ -17,7 +22,8 @@ export default defineMessages({
     untracked_other: "{count} untracked",
     context: "Context sent to the model",
     lineage: "Lineage",
-    oneInProgress: "1 in progress",
+    running_one: "{count} running",
+    running_other: "{count} running",
     answers_one: "{count} answer",
     answers_other: "{count} answers",
     noAnswers: "No answers yet.",
@@ -25,10 +31,15 @@ export default defineMessages({
   },
   fr: {
     removeConfirm:
-      "Retirer « {name} » de LampixIA ? Le dossier n'est pas touché et ses fils sont conservés.",
+      "Retirer « {name} » de Djinio ? Le dossier n'est pas touché et ses fils sont conservés.",
     remove: "Retirer",
-    removeProject: "Retirer le projet de LampixIA",
+    removeProject: "Retirer le projet de Djinio",
+    showFolder: "Afficher le dossier du projet",
     openInEditor: "Ouvrir dans l'éditeur",
+    chooseFolder: "Choisir quoi ouvrir",
+    projectFolder: "Dossier du projet",
+    commitNeedsWorktree: "Les commits se font dans le worktree d'un fil : créez-en un d'abord.",
+    aboutWorktree: "Qu'est-ce qu'un worktree ?",
     noProject: "Aucun projet associé",
     notRepo: "Pas un dépôt git",
     changes: "Modifications",
@@ -38,7 +49,8 @@ export default defineMessages({
     untracked_other: "{count} non suivis",
     context: "Contexte transmis au modèle",
     lineage: "Lignée",
-    oneInProgress: "1 en cours",
+    running_one: "{count} en cours",
+    running_other: "{count} en cours",
     answers_one: "{count} réponse",
     answers_other: "{count} réponses",
     noAnswers: "Aucune réponse pour l'instant.",
@@ -46,10 +58,15 @@ export default defineMessages({
   },
   es: {
     removeConfirm:
-      "¿Quitar «{name}» de LampixIA? La carpeta no se modifica y sus hilos se conservan.",
+      "¿Quitar «{name}» de Djinio? La carpeta no se modifica y sus hilos se conservan.",
     remove: "Quitar",
-    removeProject: "Quitar el proyecto de LampixIA",
+    removeProject: "Quitar el proyecto de Djinio",
+    showFolder: "Mostrar la carpeta del proyecto",
     openInEditor: "Abrir en el editor",
+    chooseFolder: "Elegir qué abrir",
+    projectFolder: "Carpeta del proyecto",
+    commitNeedsWorktree: "Los commits se hacen en el worktree de un hilo: crea uno primero.",
+    aboutWorktree: "¿Qué es un worktree?",
     noProject: "Ningún proyecto asociado",
     notRepo: "No es un repositorio git",
     changes: "Cambios",
@@ -59,7 +76,8 @@ export default defineMessages({
     untracked_other: "{count} sin seguimiento",
     context: "Contexto enviado al modelo",
     lineage: "Linaje",
-    oneInProgress: "1 en curso",
+    running_one: "{count} en curso",
+    running_other: "{count} en curso",
     answers_one: "{count} respuesta",
     answers_other: "{count} respuestas",
     noAnswers: "Aún no hay respuestas.",

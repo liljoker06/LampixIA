@@ -1,7 +1,7 @@
 //! The engines of the built-in metasearch: how to ask each one, and how to read its
 //! answer.
 //!
-//! Only engines that answer an honest client (a User-Agent naming LampixIA, no
+//! Only engines that answer an honest client (a User-Agent naming Djinio, no
 //! browser imitation) are used:
 //!
 //! - **DuckDuckGo**, its plain-HTML page for browsers without JavaScript. It often
@@ -10,7 +10,7 @@
 //! - **Mwmbl**, an open-source, non-profit index with a public JSON API.
 //! - **Wikipedia**, through the MediaWiki search API, in the language of the search.
 //!
-//! Left out (checked in December 2026 with LampixIA's User-Agent): Google (its terms
+//! Left out (checked in December 2026 with Djinio's User-Agent): Google (its terms
 //! forbid it); Bing (answers, but with results unrelated to the query for clients
 //! that are not browsers); Brave (hides result addresses behind redirects meant
 //! for browsers only); Mojeek and Startpage (JavaScript or proof-of-work checks);

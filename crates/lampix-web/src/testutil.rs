@@ -12,7 +12,7 @@ use crate::{Config, Web};
 
 /// Identifies the live tests to the sites they visit.
 pub const LIVE_USER_AGENT: &str =
-    concat!("LampixIA/", env!("CARGO_PKG_VERSION"), " (+https://github.com/liljoker06/LampixIA)");
+    concat!("Djinio/", env!("CARGO_PKG_VERSION"), " (+https://github.com/liljoker06/LampixIA)");
 
 /// A [`Web`] whose fetch guard lets the test server (127.0.0.1, written literally)
 /// through, and nothing else; `configure` adjusts the rest.
@@ -23,7 +23,7 @@ pub fn test_web(configure: impl FnOnce(&mut Config)) -> Web {
         ..Config::default()
     };
     configure(&mut config);
-    Web::with_config("LampixIA-tests", config).unwrap()
+    Web::with_config("Djinio-tests", config).unwrap()
 }
 
 #[derive(Clone)]

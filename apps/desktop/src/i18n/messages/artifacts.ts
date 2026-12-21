@@ -24,7 +24,7 @@ export default defineMessages({
     overwrite: "Replace",
     saved: "“{name}” saved in {project}",
     writing: "Being written…",
-    isolated: "Runs isolated: no access to LampixIA, your files or your models",
+    isolated: "Runs isolated: no access to Djinio, your files or your models",
     loadError: "The preview could not be prepared: {error}",
   },
   fr: {
@@ -49,7 +49,7 @@ export default defineMessages({
     overwrite: "Remplacer",
     saved: "« {name} » enregistré dans {project}",
     writing: "En cours d'écriture…",
-    isolated: "Exécuté à part : aucun accès à LampixIA, à vos fichiers ni à vos modèles",
+    isolated: "Exécuté à part : aucun accès à Djinio, à vos fichiers ni à vos modèles",
     loadError: "L'aperçu n'a pas pu être préparé : {error}",
   },
   es: {
@@ -74,7 +74,7 @@ export default defineMessages({
     overwrite: "Reemplazar",
     saved: "«{name}» guardado en {project}",
     writing: "Escribiéndose…",
-    isolated: "Se ejecuta aislado: sin acceso a LampixIA, a tus archivos ni a tus modelos",
+    isolated: "Se ejecuta aislado: sin acceso a Djinio, a tus archivos ni a tus modelos",
     loadError: "No se pudo preparar la vista previa: {error}",
   },
 });

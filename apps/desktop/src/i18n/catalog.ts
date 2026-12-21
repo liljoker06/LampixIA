@@ -1,34 +1,52 @@
+import agents from "./messages/agents";
 import artifacts from "./messages/artifacts";
 import chat from "./messages/chat";
 import common from "./messages/common";
+import compact from "./messages/compact";
 import controls from "./messages/controls";
+import files from "./messages/files";
 import hardware from "./messages/hardware";
 import hub from "./messages/hub";
 import local from "./messages/local";
+import mode from "./messages/mode";
 import model from "./messages/model";
 import panel from "./messages/panel";
 import runtimes from "./messages/runtimes";
 import settings from "./messages/settings";
 import sidebar from "./messages/sidebar";
+import storage from "./messages/storage";
 import tasks from "./messages/tasks";
+import theme from "./messages/theme";
 import updates from "./messages/updates";
+import versions from "./messages/versions";
 import web from "./messages/web";
+import welcome from "./messages/welcome";
+import worktree from "./messages/worktree";
 
 /** Every namespace of UI messages: a key reads "namespace.name". */
 export const catalog = {
+  agents,
   artifacts,
   chat,
   common,
+  compact,
   controls,
+  files,
   hardware,
   hub,
   local,
+  mode,
   model,
   panel,
   runtimes,
   settings,
   sidebar,
+  storage,
   tasks,
+  theme,
   updates,
+  versions,
   web,
+  welcome,
+  worktree,
 };

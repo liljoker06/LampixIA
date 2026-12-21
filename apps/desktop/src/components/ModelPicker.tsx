@@ -1,6 +1,7 @@
-import { Check, ChevronDown, Cpu, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Cpu, RefreshCw, WrenchOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { capabilitiesOf, useKnowledge } from "../lib/knowledge";
 import { sameModel, useApp } from "../lib/store";
 import { cx } from "./ui";
 
@@ -10,6 +11,7 @@ export function ModelPicker() {
   const setModel = useApp((s) => s.setModel);
   const discover = useApp((s) => s.discover);
   const discovering = useApp((s) => s.discovering);
+  const capabilities = useKnowledge((s) => s.capabilities);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { t, tn } = useT();
@@ -30,21 +32,28 @@ export function ModelPicker() {
 
   const online = endpoints.filter((e) => e.online);
   const offline = endpoints.filter((e) => !e.online);
+  // Only what the catalog says: a model it doesn't list gets no hint either way.
+  const noTools = (name: string) => capabilitiesOf(capabilities, name)?.tools === false;
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-text"
+        className="flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-text"
       >
-        <Cpu size={13} />
-        <span className="max-w-52 truncate">{model?.model ?? t("chat.chooseModel")}</span>
-        <ChevronDown size={12} />
+        <Cpu size={13} className="shrink-0" />
+        <span className="max-w-52 min-w-0 truncate">{model?.model ?? t("chat.chooseModel")}</span>
+        {model && noTools(model.model) && (
+          <span title={t("hub.noToolsHint")} className="shrink-0 text-amber-300/70">
+            <WrenchOff size={12} />
+          </span>
+        )}
+        <ChevronDown size={12} className="shrink-0" />
       </button>
 
       {open && (
-        <div className="absolute right-0 bottom-full z-20 mb-2 max-h-[420px] w-80 overflow-y-auto rounded-xl border border-line bg-elev p-1.5 shadow-2xl shadow-black/60">
+        <div className="absolute right-0 bottom-full z-20 mb-2 max-h-[420px] w-80 overflow-y-auto rounded-xl border border-line bg-elev p-1.5 shadow-2xl shadow-shade">
           {online.map((e) => (
             <div key={e.endpoint.id} className="pb-1">
               <div className="flex items-center gap-2 px-2 pt-1.5 pb-1 text-[11px] text-faint">
@@ -72,6 +81,14 @@ export function ModelPicker() {
                     )}
                   >
                     <span className="truncate">{name}</span>
+                    {noTools(name) && (
+                      <span
+                        title={t("hub.noToolsHint")}
+                        className="shrink-0 rounded-full border border-amber-500/25 px-1.5 text-[10.5px] text-amber-300/80"
+                      >
+                        {t("hub.noTools")}
+                      </span>
+                    )}
                     {selected && <Check size={13} className="ml-auto shrink-0 text-accent" />}
                   </button>
                 );

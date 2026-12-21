@@ -73,10 +73,14 @@ pub struct Message {
     /// model cannot use tools and answered without the web.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    /// Answered in Plan mode, with the project's files at hand: the user can have the
+    /// plan carried out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub plan: bool,
 }
 
 /// One use of a tool by the model while it answers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolStep {
     /// The tool call's id, given by the server or the app.
@@ -92,6 +96,16 @@ pub struct ToolStep {
     pub sources: Vec<Source>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// A change to a project file (`edit_file`, `write_file`), as a unified diff: what the
+    /// user accepts or rejects. A new file's diff only adds lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diff: Option<String>,
+    /// Why Auto mode asks about this change instead of making it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// What a file tool saw (entries listed, lines read, matches found).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<FileFacts>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,8 +113,29 @@ pub struct ToolStep {
 pub enum StepStatus {
     #[default]
     Running,
+    /// A change waits for the user to accept or reject it.
+    Waiting,
     Done,
     Failed,
+    /// The user rejected the change: nothing was written.
+    Rejected,
+}
+
+/// What a file tool saw, for the step's line (the model gets the text itself).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileFacts {
+    /// Entries listed, matches found, or the lines of the file read.
+    pub count: u64,
+    /// The first and last lines read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<[u64; 2]>,
+    /// The files with matches, for a search (the first ones).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// There was more than shown: the listing or the search was cut, or the file read in part.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
 }
 
 /// A web page a step found or read.
@@ -133,6 +168,7 @@ impl Message {
             error: None,
             steps: Vec::new(),
             notice: None,
+            plan: false,
         }
     }
 
@@ -149,6 +185,52 @@ pub const UNTITLED: &str = "";
 /// What older versions stored as the title of an unnamed thread.
 const LEGACY_UNTITLED: &str = "Nouveau fil";
 
+/// The git worktree a thread works in: a checkout of its own, on a branch of its
+/// own, so the model's edits stay apart from the user's checkout until merged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Worktree {
+    /// The worktree's root, in the app's data folder (never inside the user's repository).
+    pub path: PathBuf,
+    pub branch: String,
+    /// The branch the project was on when the worktree was made: where the work is merged.
+    pub base_branch: String,
+    /// The commit the branch started from.
+    pub base_commit: String,
+    /// Where the project folder sits in the repository, when it is a subfolder of it
+    /// (e.g. "apps/web", `/`-separated). Empty when the project is the repository's root.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subdir: String,
+    pub created_at: u64,
+}
+
+impl Worktree {
+    /// The project's folder inside the worktree: where the model's files are.
+    pub fn project_dir(&self) -> PathBuf {
+        self.subdir.split('/').filter(|part| !part.is_empty()).fold(self.path.clone(), |dir, part| dir.join(part))
+    }
+}
+
+/// A summary that stands in for the beginning of a conversation when it goes to the
+/// model, to make room in its context. The thread keeps every message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compaction {
+    pub id: String,
+    /// The last message the summary covers (with everything before it).
+    pub through: String,
+    pub summary: String,
+    /// The model that wrote it.
+    pub model: ModelRef,
+    /// Made by the app because the context was filling up, not asked for by the user.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
+    /// About how many tokens the conversation took, before and after.
+    pub tokens_before: u32,
+    pub tokens_after: u32,
+    pub created_at: u64,
+}
+
 /// A conversation, optionally attached to a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -163,6 +245,14 @@ pub struct Thread {
     pub messages: Vec<Message>,
     pub created_at: u64,
     pub updated_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Worktree>,
+    /// Oldest first. Each one includes the previous: only the last goes to the model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub compactions: Vec<Compaction>,
+    /// A summary is being written (the status is then `Working`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compacting: bool,
 }
 
 impl Thread {
@@ -177,7 +267,23 @@ impl Thread {
             messages: Vec::new(),
             created_at: now,
             updated_at: now,
+            worktree: None,
+            compactions: Vec::new(),
+            compacting: false,
         }
+    }
+
+    /// What goes to the model: the last summary, and the messages after it.
+    pub fn live(&self) -> (Option<&Compaction>, &[Message]) {
+        // A summary whose last message is gone cannot be placed: the whole conversation counts.
+        self.compactions
+            .iter()
+            .rev()
+            .find_map(|c| {
+                let last = self.messages.iter().position(|m| m.id == c.through)?;
+                Some((Some(c), &self.messages[last + 1..]))
+            })
+            .unwrap_or((None, &self.messages))
     }
 
     pub fn summary(&self) -> ThreadSummary {
@@ -187,9 +293,13 @@ impl Thread {
             title: self.title.clone(),
             model: self.model.clone(),
             status: self.status,
+            waiting: self.status == ThreadStatus::Working
+                && self.messages.last().is_some_and(|m| m.steps.iter().any(|s| s.status == StepStatus::Waiting)),
             message_count: self.messages.len(),
             created_at: self.created_at,
             updated_at: self.updated_at,
+            worktree: self.worktree.clone(),
+            compacting: self.compacting,
         }
     }
 
@@ -239,9 +349,17 @@ pub struct ThreadSummary {
     pub title: String,
     pub model: Option<ModelRef>,
     pub status: ThreadStatus,
+    /// A change waits for the user's decision in the answer in progress.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
     pub message_count: usize,
     pub created_at: u64,
     pub updated_at: u64,
+    /// For the branch badge of the thread list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<Worktree>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub compacting: bool,
 }
 
 #[cfg(test)]
@@ -292,6 +410,35 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_needs_the_user_only_while_a_change_waits_in_a_running_answer() {
+        let mut t = Thread::new(None, None);
+        let mut answer = Message::user("q");
+        answer.steps.push(ToolStep { status: StepStatus::Waiting, ..ToolStep::default() });
+        t.messages.push(answer);
+        t.status = ThreadStatus::Working;
+        assert!(t.summary().waiting);
+        assert_eq!(serde_json::to_value(t.summary()).unwrap()["waiting"], true);
+        // Stopped, or the app restarted: the change no longer waits for anyone.
+        t.status = ThreadStatus::Stopped;
+        assert!(!t.summary().waiting);
+        assert!(serde_json::to_value(t.summary()).unwrap().get("waiting").is_none());
+    }
+
+    #[test]
+    fn steps_read_before_the_file_tools_still_load() {
+        let old = r#"{"id":"c1","tool":"web_search","input":"rust","status":"done"}"#;
+        let step: ToolStep = serde_json::from_str(old).unwrap();
+        assert_eq!((step.diff, step.files), (None, None));
+        let waiting: ToolStep =
+            serde_json::from_str(r#"{"id":"c2","tool":"edit_file","input":"a.rs","status":"waiting","diff":"@@"}"#)
+                .unwrap();
+        assert_eq!(waiting.status, StepStatus::Waiting);
+        let json = serde_json::to_value(ToolStep { status: StepStatus::Rejected, ..ToolStep::default() }).unwrap();
+        assert_eq!(json["status"], "rejected");
+        assert!(json.get("diff").is_none() && json.get("files").is_none());
+    }
+
+    #[test]
     fn json_uses_camel_case_and_skips_empty_fields() {
         let m = Message::user("hi");
         let json = serde_json::to_value(&m).unwrap();
@@ -299,5 +446,69 @@ mod tests {
         assert!(json.get("createdAt").is_some());
         assert!(json.get("reasoning").is_none());
         assert!(json.get("durationMs").is_none());
+    }
+
+    #[test]
+    fn the_last_summary_replaces_the_messages_it_covers() {
+        let mut t = Thread::new(None, None);
+        let json = serde_json::to_value(&t).unwrap();
+        assert!(json.get("compactions").is_none() && json.get("compacting").is_none());
+        assert_eq!(serde_json::from_value::<Thread>(json).unwrap(), t, "threads saved before this load");
+
+        for text in ["q1", "q2", "q3"] {
+            t.messages.push(Message::user(text));
+        }
+        assert_eq!(t.live(), (None, &t.messages[..]));
+
+        let summary = |through: &str, summary: &str| Compaction {
+            id: new_id(),
+            through: through.into(),
+            summary: summary.into(),
+            model: ModelRef { endpoint_id: "e".into(), model: "m".into() },
+            auto: true,
+            tokens_before: 900,
+            tokens_after: 100,
+            created_at: 1,
+        };
+        t.compactions.push(summary(&t.messages[0].id, "first"));
+        t.compactions.push(summary(&t.messages[1].id, "second"));
+        let (last, messages) = t.live();
+        assert_eq!(last.unwrap().summary, "second");
+        assert_eq!(messages, &t.messages[2..]);
+        assert_eq!(serde_json::from_value::<Thread>(serde_json::to_value(&t).unwrap()).unwrap(), t);
+
+        t.compactions.push(summary("gone", "lost"));
+        assert_eq!(t.live().0.unwrap().summary, "second", "a summary that can't be placed is skipped");
+    }
+
+    #[test]
+    fn a_worktree_is_saved_only_when_there_is_one() {
+        let mut t = Thread::new(None, None);
+        let json = serde_json::to_value(&t).unwrap();
+        assert!(json.get("worktree").is_none());
+        assert!(serde_json::to_value(t.summary()).unwrap().get("worktree").is_none());
+        let old: Thread = serde_json::from_value(json).unwrap();
+        assert_eq!(old.worktree, None, "threads saved before worktrees load");
+
+        let root = std::env::temp_dir().join("wt");
+        t.worktree = Some(Worktree {
+            path: root.clone(),
+            branch: "djinio/fix-abc123".into(),
+            base_branch: "main".into(),
+            base_commit: "0123abcd".into(),
+            subdir: String::new(),
+            created_at: 1,
+        });
+        let json = serde_json::to_value(&t).unwrap();
+        assert_eq!(json["worktree"]["baseBranch"], "main");
+        assert_eq!(json["worktree"]["baseCommit"], "0123abcd");
+        assert!(json["worktree"].get("subdir").is_none());
+        assert_eq!(serde_json::to_value(t.summary()).unwrap()["worktree"]["branch"], "djinio/fix-abc123");
+        assert_eq!(serde_json::from_value::<Thread>(json).unwrap(), t);
+
+        let mut worktree = t.worktree.unwrap();
+        assert_eq!(worktree.project_dir(), root);
+        worktree.subdir = "apps/web".into();
+        assert_eq!(worktree.project_dir(), root.join("apps").join("web"));
     }
 }

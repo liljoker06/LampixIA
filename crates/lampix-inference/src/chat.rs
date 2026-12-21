@@ -3,7 +3,7 @@ use lampix_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Endpoint, Error, Result,
+    Endpoint, Error, Result, RuntimeKind,
     sse::SseParser,
     tools::{ToolCall, ToolCallAccumulator, ToolCallDelta, ToolSpec},
 };
@@ -76,6 +76,17 @@ pub struct ChatOutcome {
     /// The tools the model called, in order; whatever `finish_reason` says
     /// (some servers report `"stop"` after calls, or nothing at all).
     pub tool_calls: Vec<ToolCall>,
+    /// What the request and the answer took, when the server counts it.
+    pub usage: Option<Usage>,
+}
+
+/// Tokens counted by the server for one request.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+pub struct Usage {
+    #[serde(default)]
+    pub prompt_tokens: u32,
+    #[serde(default)]
+    pub completion_tokens: u32,
 }
 
 /// Streams a chat completion. `on_event` gets the text as it arrives; the return
@@ -94,6 +105,39 @@ pub async fn chat_stream(
     Ok(outcome.finish_reason)
 }
 
+/// How hard a "thinking" model thinks, for the servers and models that know levels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
+/// How much a "thinking" model reasons before it answers. Servers take this in
+/// different request fields; models that don't think ignore it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Thinking {
+    /// The model's and the server's own default.
+    #[default]
+    Default,
+    /// No thinking: the answer starts at once. Much quicker, but worse at problems
+    /// that need several steps (arithmetic, tricky logic).
+    Off,
+    /// Thinking with this effort, within about `budget` tokens. Only llama.cpp bounds it
+    /// per request; models that don't know levels of effort just think.
+    On { effort: Effort, budget: u32 },
+}
+
+/// What goes with the messages of one request.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChatOptions<'a> {
+    pub tools: &'a [ToolSpec],
+    pub thinking: Thinking,
+    /// The longest answer allowed, in tokens; the server's own limit when `None`.
+    pub max_tokens: Option<u32>,
+}
+
 /// Streams a chat completion that may call `tools`. Text and reasoning go to
 /// `on_event` as they arrive; the calls the model made come back in the outcome,
 /// once the stream has ended. With no tools, the request carries no `tools` key.
@@ -109,28 +153,133 @@ pub async fn chat_stream_tools(
     model: &str,
     messages: &[ChatMessage],
     tools: &[ToolSpec],
+    on_event: impl FnMut(ChatEvent),
+) -> Result<ChatOutcome> {
+    let options = ChatOptions { tools, ..ChatOptions::default() };
+    chat_stream_with(client, endpoint, model, messages, &options, on_event).await
+}
+
+/// [`chat_stream_tools`] with every option, such as how much the model thinks.
+///
+/// A server that rejects the thinking fields (an older version, a strict schema)
+/// is asked again without them: the answer matters more than the setting.
+pub async fn chat_stream_with(
+    client: &reqwest::Client,
+    endpoint: &Endpoint,
+    model: &str,
+    messages: &[ChatMessage],
+    options: &ChatOptions<'_>,
     mut on_event: impl FnMut(ChatEvent),
 ) -> Result<ChatOutcome> {
-    let tools_sent = !tools.is_empty();
-    let body = request_body(model, messages, tools);
-    let response = client.post(endpoint.url("chat/completions")).json(&body).send().await?;
-    let response = check_status(response).await.map_err(|e| refusal(e, tools_sent))?;
+    let tools_sent = !options.tools.is_empty();
+    let thinking = thinking_fields(endpoint.kind, options.thinking);
+    let first = send(client, endpoint, model, messages, options, &thinking, &mut on_event).await;
+    let result = match first {
+        Err(Sent::Refused(error)) if !thinking.is_empty() && about_thinking(&error) => {
+            send(client, endpoint, model, messages, options, &serde_json::Map::new(), &mut on_event).await
+        }
+        other => other,
+    };
+    result.map_err(|sent| match sent {
+        Sent::Refused(error) => refusal(error, tools_sent),
+        Sent::Failed(error) => error,
+    })
+}
+
+/// How a request failed: refused before anything came out (asking again
+/// differently may work), or failed during the answer.
+enum Sent {
+    Refused(Error),
+    Failed(Error),
+}
+
+async fn send(
+    client: &reqwest::Client,
+    endpoint: &Endpoint,
+    model: &str,
+    messages: &[ChatMessage],
+    options: &ChatOptions<'_>,
+    thinking: &serde_json::Map<String, serde_json::Value>,
+    on_event: &mut impl FnMut(ChatEvent),
+) -> std::result::Result<ChatOutcome, Sent> {
+    let mut body = request_body(model, messages, options.tools);
+    if let Some(max) = options.max_tokens {
+        body["max_tokens"] = max.into();
+    }
+    if let Some(fields) = body.as_object_mut() {
+        fields.extend(thinking.clone());
+    }
+    let response = client
+        .post(endpoint.url("chat/completions"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|error| Sent::Failed(error.into()))?;
+    let response = check_status(response).await.map_err(Sent::Refused)?;
 
     let mut stream = StreamState::default();
-    if let Err(error) = read_stream(response, &mut on_event, &mut stream).await {
+    if let Err(error) = read_stream(response, on_event, &mut stream).await {
         // An error before anything came out is the server refusing the request;
         // later, it is a failure during the answer.
-        return Err(if stream.started() { error } else { refusal(error, tools_sent) });
+        return Err(if stream.started() { Sent::Failed(error) } else { Sent::Refused(error) });
     }
-    Ok(ChatOutcome { finish_reason: stream.finish_reason, tool_calls: stream.tool_calls.finish() })
+    Ok(ChatOutcome { finish_reason: stream.finish_reason, tool_calls: stream.tool_calls.finish(), usage: stream.usage })
 }
 
 fn request_body(model: &str, messages: &[ChatMessage], tools: &[ToolSpec]) -> serde_json::Value {
-    let mut body = serde_json::json!({ "model": model, "messages": messages, "stream": true });
+    // The usage comes in a last chunk: it tells how full the model's context is.
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": true,
+        "stream_options": { "include_usage": true },
+    });
     if !tools.is_empty() {
         body["tools"] = serde_json::json!(tools);
     }
     body
+}
+
+/// The request fields that set how much the model thinks, in each server's dialect
+/// (checked against llama.cpp b13558 with Qwen3.5: off answers in 0.5 s instead of 7).
+/// - llama.cpp: `chat_template_kwargs.enable_thinking` for templates that have the
+///   switch (Qwen, GLM…), and `thinking_budget_tokens`, which bounds any model;
+/// - vLLM: `chat_template_kwargs.enable_thinking`;
+/// - Ollama's OpenAI API: `reasoning_effort: "none"`;
+/// - others get the template switch, which they ignore if they don't know it.
+///
+/// The level of effort goes in `reasoning_effort` (in the template's arguments for llama.cpp).
+/// A server that refuses it for a model without levels is asked again without it.
+fn thinking_fields(kind: RuntimeKind, thinking: Thinking) -> serde_json::Map<String, serde_json::Value> {
+    use serde_json::json;
+    let fields = match (thinking, kind) {
+        (Thinking::Default, _) => json!({}),
+        (Thinking::Off, RuntimeKind::LlamaCpp) => {
+            json!({ "chat_template_kwargs": { "enable_thinking": false }, "thinking_budget_tokens": 0 })
+        }
+        (Thinking::Off, RuntimeKind::Ollama) => json!({ "reasoning_effort": "none" }),
+        (Thinking::Off, _) => json!({ "chat_template_kwargs": { "enable_thinking": false } }),
+        // The template of gpt-oss reads the effort; the others ignore it.
+        (Thinking::On { effort, budget }, RuntimeKind::LlamaCpp) => {
+            json!({ "chat_template_kwargs": { "reasoning_effort": effort }, "thinking_budget_tokens": budget })
+        }
+        (Thinking::On { effort, .. }, _) => json!({ "reasoning_effort": effort }),
+    };
+    match fields {
+        serde_json::Value::Object(map) => map,
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// The server rejected a thinking field (and not the request as a whole).
+fn about_thinking(error: &Error) -> bool {
+    let message = match error {
+        Error::Status { status, message } if REFUSAL_STATUSES.contains(status) => message,
+        Error::Server(message) => message,
+        _ => return false,
+    };
+    let message = message.to_lowercase();
+    ["reasoning", "thinking", "chat_template_kwargs", "think"].iter().any(|word| message.contains(word))
 }
 
 async fn read_stream(
@@ -158,6 +307,7 @@ async fn read_stream(
 struct StreamState {
     finish_reason: Option<String>,
     tool_calls: ToolCallAccumulator,
+    usage: Option<Usage>,
     /// Whether text or reasoning came out.
     emitted: bool,
 }
@@ -178,6 +328,7 @@ enum Flow {
 struct StreamChunk {
     #[serde(default)]
     choices: Vec<Choice>,
+    usage: Option<Usage>,
     error: Option<ServerError>,
 }
 
@@ -230,6 +381,9 @@ fn handle_payload(
     if let Some(error) = chunk.error {
         return Err(Error::Server(error.into_message()));
     }
+    if chunk.usage.is_some() {
+        stream.usage = chunk.usage;
+    }
     for choice in chunk.choices {
         let delta = choice.delta;
         if let Some(text) = delta.reasoning_content.or(delta.reasoning).filter(|t| !t.is_empty()) {
@@ -260,7 +414,8 @@ const REFUSAL_STATUSES: [u16; 5] = [400, 404, 422, 500, 501];
 /// "\"auto\" tool choice requires --enable-auto-tool-choice"…). A message about
 /// tool call ids is about the conversation sent, not about tools support.
 fn refusal(error: Error, tools_sent: bool) -> Error {
-    if !tools_sent {
+    // "Too long" can mention the tools' tokens: taking the tools away is not the answer.
+    if !tools_sent || error.is_too_long() {
         return error;
     }
     match error {
@@ -275,7 +430,8 @@ fn refusal(error: Error, tools_sent: bool) -> Error {
 fn about_tools(message: &str) -> bool {
     let message = message.to_lowercase().replace(['_', '-'], " ");
     let mentions = ["tool", "function call"].iter().any(|word| message.contains(word));
-    mentions && !message.contains("tool call id")
+    // A call the server failed to read is one bad call, from a model that does use tools.
+    mentions && !message.contains("tool call id") && !message.contains("parsing tool") && !message.contains("parse tool")
 }
 
 /// Turns a non-2xx response into an error carrying the server's own message.
@@ -437,6 +593,7 @@ mod tests {
                 "model": "m",
                 "messages": [{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
                 "stream": true,
+                "stream_options": {"include_usage": true},
             })
         );
     }
@@ -464,6 +621,7 @@ mod tests {
                     {"role": "tool", "content": "1. Something happened", "tool_call_id": "a"},
                 ],
                 "stream": true,
+                "stream_options": {"include_usage": true},
                 "tools": [{"type": "function", "function": {"name": "web_search", "description": "Search the web", "parameters": {"type": "object", "properties": {}}}}],
             })
         );
@@ -476,6 +634,39 @@ mod tests {
         let message: ChatMessage =
             serde_json::from_value(json!({"role": "tool", "content": "ok", "tool_call_id": "a"})).unwrap();
         assert_eq!(message, ChatMessage::tool("a", "ok"));
+    }
+
+    #[test]
+    fn thinking_is_set_in_each_server_s_dialect() {
+        let fields = |kind, thinking| serde_json::Value::Object(thinking_fields(kind, thinking));
+        assert_eq!(fields(RuntimeKind::LlamaCpp, Thinking::Default), json!({}));
+        assert_eq!(
+            fields(RuntimeKind::LlamaCpp, Thinking::Off),
+            json!({ "chat_template_kwargs": { "enable_thinking": false }, "thinking_budget_tokens": 0 })
+        );
+        let low = Thinking::On { effort: Effort::Low, budget: 512 };
+        assert_eq!(
+            fields(RuntimeKind::LlamaCpp, low),
+            json!({ "chat_template_kwargs": { "reasoning_effort": "low" }, "thinking_budget_tokens": 512 })
+        );
+        assert_eq!(fields(RuntimeKind::Ollama, Thinking::Off), json!({ "reasoning_effort": "none" }));
+        assert_eq!(
+            fields(RuntimeKind::Vllm, Thinking::Off),
+            json!({ "chat_template_kwargs": { "enable_thinking": false } })
+        );
+        assert_eq!(fields(RuntimeKind::Vllm, low), json!({ "reasoning_effort": "low" }));
+        let high = Thinking::On { effort: Effort::High, budget: 512 };
+        assert_eq!(fields(RuntimeKind::Ollama, high), json!({ "reasoning_effort": "high" }));
+    }
+
+    #[test]
+    fn tells_a_refusal_of_the_thinking_fields_apart() {
+        let status = |status, message: &str| Error::Status { status, message: message.into() };
+        assert!(about_thinking(&status(400, "Unrecognized field: chat_template_kwargs")));
+        assert!(about_thinking(&status(422, "reasoning_effort must be one of low, medium, high")));
+        assert!(about_thinking(&Error::Server("model does not support thinking".into())));
+        assert!(!about_thinking(&status(400, "context length exceeded")));
+        assert!(!about_thinking(&status(401, "invalid reasoning token")));
     }
 
     #[test]
@@ -499,6 +690,9 @@ mod tests {
         assert!(!refused(refusal(status(404, "model 'x' not found"), true)));
         assert!(!refused(refusal(status(400, "Tool call IDs should be alphanumeric strings with length 9!"), true)));
         assert!(!refused(refusal(status(400, "missing tool_call_id"), true)));
+        // One call the server could not read, or a conversation that is too long.
+        assert!(!refused(refusal(status(500, "error parsing tool call: raw='{\"path\": \"a'"), true)));
+        assert!(!refused(refusal(status(400, "exceeds the context size: 900 tokens of tools"), true)));
         assert!(!refused(refusal(Error::Invalid("tool".into()), true)));
     }
 
@@ -533,6 +727,19 @@ mod tests {
         ]);
         assert!(events.is_empty());
         assert!(matches!(last, Ok(Flow::Continue)));
+    }
+
+    #[test]
+    fn keeps_the_tokens_the_server_counted() {
+        let (_, stream, last) = run_stream(&[
+            r#"{"choices":[{"delta":{"content":"Hi"}}],"usage":null}"#,
+            r#"{"choices":[{"delta":{},"finish_reason":"stop"}]}"#,
+            r#"{"choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":34,"total_tokens":1234}}"#,
+            "[DONE]",
+        ]);
+        assert!(matches!(last, Ok(Flow::Done)));
+        assert_eq!(stream.usage, Some(Usage { prompt_tokens: 1200, completion_tokens: 34 }));
+        assert_eq!(run_stream(&["[DONE]"]).1.usage, None);
     }
 
     #[test]

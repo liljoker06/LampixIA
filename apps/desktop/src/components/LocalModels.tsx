@@ -1,10 +1,11 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, Play, Power, Trash2 } from "lucide-react";
+import { Boxes, Play, Power, Trash2, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { backendLanguage, useI18n, useT } from "../i18n";
 import { useEngines } from "../lib/engines";
 import { bytes, contextLabel, params, percent, since } from "../lib/format";
 import { CONTEXTS, useHub } from "../lib/hub";
+import { useStorage } from "../lib/storage";
 import { useApp } from "../lib/store";
 import type { Device, LocalModel, OllamaModel, ServerInfo } from "../lib/types";
 import {
@@ -21,7 +22,7 @@ import {
 } from "./controls";
 import { useNow } from "./ui";
 
-/** Models on disk (LampixIA library and Ollama) and the one loaded in the built-in server. */
+/** Models on disk (Djinio library and Ollama) and the one loaded in the built-in server. */
 export function InstalledModels() {
   const { t } = useT();
   const local = useEngines((s) => s.local);
@@ -31,7 +32,13 @@ export function InstalledModels() {
   const setView = useApp((s) => s.setView);
   const now = useNow(60_000);
 
-  const empty = local && local.lampix.length === 0 && local.ollama.length === 0;
+  // The models are on a drive that isn't there: not the same as having none.
+  const unplugged = useStorage((s) => (s.info && !s.info.connected ? s.info.modelsDir : null));
+  useEffect(() => {
+    void useStorage.getState().load();
+  }, []);
+
+  const empty = local && !unplugged && local.lampix.length === 0 && local.ollama.length === 0;
 
   // The backend writes its errors in the language of the moment: ask again in the new one.
   const lang = useI18n((s) => s.lang);
@@ -55,6 +62,16 @@ export function InstalledModels() {
       {server && <LoadedServer server={server} />}
 
       {error && !local && <p className="selectable text-[12px] break-words text-red-300/90">{error}</p>}
+
+      {unplugged && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.05] px-4 py-3 text-[12px] leading-relaxed text-amber-300/90">
+          <Unplug size={14} className="mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p>{t("storage.disconnected")}</p>
+            <p className="selectable break-all font-mono text-[11.5px] text-muted">{unplugged}</p>
+          </div>
+        </div>
+      )}
 
       {empty && (
         <div className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[12.5px] text-muted">
@@ -159,7 +176,7 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
   async function remove() {
     const name = `${shortRepo(model.repo)} ${model.quant}`;
     const yes = await ask(t("local.confirmDelete", { name, size: bytes(model.size) }), {
-      title: "LampixIA",
+      title: "Djinio",
       kind: "warning",
       okLabel: t("common.delete"),
       cancelLabel: t("common.cancel"),
@@ -253,7 +270,7 @@ function OllamaModelRow({ model, now }: { model: OllamaModel; now: number }) {
 
   async function remove() {
     const yes = await ask(t("local.confirmDeleteOllama", { name: model.name, size: bytes(model.size) }), {
-      title: "LampixIA",
+      title: "Djinio",
       kind: "warning",
       okLabel: t("common.delete"),
       cancelLabel: t("common.cancel"),

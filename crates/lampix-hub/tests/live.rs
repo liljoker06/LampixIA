@@ -7,7 +7,7 @@ use lampix_hub::{Error, FitInput, SearchQuery, SortBy, authorize, check_access, 
 #[tokio::test]
 #[ignore = "needs network"]
 async fn trending_models_have_variants_and_a_readable_header() {
-    let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
+    let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
     let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5 }, None)
         .await
         .unwrap();
@@ -35,7 +35,7 @@ async fn trending_models_have_variants_and_a_readable_header() {
 #[tokio::test]
 #[ignore = "needs network"]
 async fn text_search_finds_models() {
-    let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
+    let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
     let results =
         search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3 }, None).await.unwrap();
     assert!(results.iter().all(|r| r.id.to_lowercase().contains("coder")), "{results:?}");
@@ -47,7 +47,7 @@ const GATED_REPO: &str = "google/gemma-3-1b-it-qat-q4_0-gguf";
 #[tokio::test]
 #[ignore = "needs network"]
 async fn gated_repo_shows_its_page_but_not_its_files_anonymously() {
-    let client = reqwest::Client::builder().user_agent("LampixIA-tests").build().unwrap();
+    let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
 
     // The page is public: variants and sizes, but the header stays unknown.
     let detail = model_detail(&client, GATED_REPO, None).await.unwrap();

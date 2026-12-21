@@ -1,4 +1,4 @@
-use lampix_core::{Message, ThreadSummary, ToolStep};
+use lampix_core::{Compaction, Message, ThreadSummary, ToolStep};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
@@ -21,6 +21,8 @@ pub enum ThreadEvent {
     },
     /// The answer is over (done, stopped or failed).
     MessageDone { thread_id: String, message: Message },
+    /// A summary now stands in for the beginning of the conversation.
+    Compacted { thread_id: String, compaction: Compaction },
     /// The thread's status or title changed.
     Updated { thread: ThreadSummary },
 }

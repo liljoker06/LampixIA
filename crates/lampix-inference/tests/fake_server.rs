@@ -1,8 +1,8 @@
 //! End-to-end tests against a throwaway HTTP server that replays canned responses.
 
 use lampix_inference::{
-    ChatEvent, ChatMessage, Endpoint, Error, RuntimeKind, ToolCall, ToolSpec, chat_stream,
-    chat_stream_tools, list_models, probe,
+    ChatEvent, ChatMessage, ChatOptions, Endpoint, Error, RuntimeKind, Thinking, ToolCall, ToolSpec, chat_stream,
+    chat_stream_tools, chat_stream_with, context_window, list_models, preload, probe,
 };
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -244,4 +244,98 @@ async fn probe_marks_closed_port_offline() {
     assert!(!status.online);
     assert!(status.models.is_empty());
     assert!(status.error.is_some());
+}
+
+/// Serves one connection per response, in order; the handle yields the raw requests.
+async fn serve_each(responses: Vec<String>, kind: RuntimeKind) -> (Endpoint, JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let handle = tokio::spawn(async move {
+        let mut requests = Vec::new();
+        for response in responses {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            requests.push(read_request(&mut socket).await);
+            socket.write_all(response.as_bytes()).await.unwrap();
+            socket.shutdown().await.ok();
+        }
+        requests
+    });
+    (Endpoint::new("test", kind, "Test", format!("http://{addr}/v1")), handle)
+}
+
+#[tokio::test]
+async fn thinking_off_is_sent_and_dropped_when_the_server_rejects_it() {
+    let ok = sse(&[r#"{"choices":[{"delta":{"content":"Canberra."},"finish_reason":"stop"}]}"#, "[DONE]"]);
+    let client = reqwest::Client::new();
+    let messages = [ChatMessage::user("Capital of Australia?")];
+    let off = ChatOptions { thinking: Thinking::Off, ..ChatOptions::default() };
+
+    // Accepted: the fields go with the request.
+    let (endpoint, server) = serve_each(vec![ok.clone()], RuntimeKind::LlamaCpp).await;
+    let mut text = String::new();
+    chat_stream_with(&client, &endpoint, "m", &messages, &off, |event| {
+        if let ChatEvent::Content(t) = event {
+            text.push_str(&t);
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(text, "Canberra.");
+    let requests = server.await.unwrap();
+    assert!(requests[0].contains(r#""enable_thinking":false"#), "{}", requests[0]);
+    assert!(requests[0].contains(r#""thinking_budget_tokens":0"#), "{}", requests[0]);
+
+    // Rejected: asked again without them, and the answer still comes.
+    let rejected = http("400 Bad Request", "application/json", r#"{"error":{"message":"unknown field `chat_template_kwargs`"}}"#);
+    let (endpoint, server) = serve_each(vec![rejected, ok], RuntimeKind::Vllm).await;
+    let outcome = chat_stream_with(&client, &endpoint, "m", &messages, &off, |_| {}).await.unwrap();
+    assert_eq!(outcome.finish_reason.as_deref(), Some("stop"));
+    let requests = server.await.unwrap();
+    assert!(requests[0].contains("chat_template_kwargs"));
+    assert!(!requests[1].contains("chat_template_kwargs"), "{}", requests[1]);
+}
+
+#[tokio::test]
+async fn asks_each_server_for_the_context_window_it_loaded() {
+    let client = reqwest::Client::new();
+    let json = |body: &str| http("200 OK", "application/json", body);
+
+    // Ollama loads the model on demand, then says how much context it gave it.
+    let loaded = r#"{"models":[{"name":"qwen3:8b","model":"qwen3:8b","context_length":4096}]}"#;
+    let responses = vec![json(r#"{"models":[]}"#), json(r#"{"done":true}"#), json(loaded)];
+    let (endpoint, server) = serve_each(responses, RuntimeKind::Ollama).await;
+    assert_eq!(context_window(&client, &endpoint, "qwen3:8b").await, None);
+    preload(&client, &endpoint, "qwen3:8b").await;
+    assert_eq!(context_window(&client, &endpoint, "qwen3:8b").await, Some(4096));
+    let requests = server.await.unwrap();
+    assert!(requests[0].starts_with("GET /api/ps "), "{}", requests[0]);
+    assert!(requests[1].starts_with("POST /api/generate "), "{}", requests[1]);
+    assert!(!requests[1].contains("prompt"), "nothing is generated: {}", requests[1]);
+
+    // An LM Studio from before its new API.
+    let old = r#"{"data":[{"id":"phi","state":"loaded","max_context_length":131072,"loaded_context_length":8192}]}"#;
+    let responses = vec![http("404 Not Found", "application/json", "{}"), json(old)];
+    let (endpoint, server) = serve_each(responses, RuntimeKind::LmStudio).await;
+    assert_eq!(context_window(&client, &endpoint, "phi").await, Some(8192));
+    assert!(server.await.unwrap()[1].starts_with("GET /api/v0/models "));
+}
+
+#[tokio::test]
+async fn bounds_the_answer_and_reports_the_tokens_used() {
+    let response = sse(&[
+        r#"{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"#,
+        r#"{"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":2}}"#,
+        "[DONE]",
+    ]);
+    let (endpoint, server) = serve_once(response).await;
+    let options = ChatOptions { max_tokens: Some(512), ..ChatOptions::default() };
+    let outcome =
+        chat_stream_with(&reqwest::Client::new(), &endpoint, "m", &[ChatMessage::user("hi")], &options, |_| {})
+            .await
+            .unwrap();
+    let usage = outcome.usage.expect("the server counted");
+    assert_eq!((usage.prompt_tokens, usage.completion_tokens), (120, 2));
+    let request = server.await.unwrap();
+    assert!(request.contains(r#""max_tokens":512"#), "{request}");
+    assert!(request.contains(r#""include_usage":true"#), "{request}");
 }

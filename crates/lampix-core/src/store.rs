@@ -11,7 +11,7 @@ use std::{
 use lampix_i18n::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::{ModelRef, Project, Thread, ThreadStatus, now_ms};
+use crate::{Message, ModelRef, Project, Thread, ThreadStatus, now_ms};
 
 /// What a lookup in the store did not find.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,7 +202,10 @@ impl Store {
             if thread.status != ThreadStatus::Working {
                 continue;
             }
-            thread.status = ThreadStatus::Stopped;
+            // A summary being written leaves no answer behind: the thread is as it was.
+            let answering = thread.messages.iter().any(Message::is_pending);
+            thread.status = if answering { ThreadStatus::Stopped } else { ThreadStatus::Done };
+            thread.compacting = false;
             for message in thread.messages.iter_mut().filter(|m| m.is_pending()) {
                 message.error = Some(tr!(
                     "Interrupted: the app was closed during the answer.",
@@ -230,7 +233,7 @@ fn same_path(a: &Path, b: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Message, new_id};
+    use crate::new_id;
 
     /// A fresh folder in the system temp dir; removed on drop.
     struct TempDir(PathBuf);
@@ -361,5 +364,12 @@ mod tests {
         assert_eq!(t.status, ThreadStatus::Stopped);
         assert_eq!(t.messages[1].error.as_deref(), Some("Interrupted: the app was closed during the answer."));
         assert!(t.messages[0].error.is_none());
+
+        // Closed while the user's /compact was running: nothing was lost.
+        let t = store.thread_mut(&thread.id).unwrap();
+        (t.status, t.compacting) = (ThreadStatus::Working, true);
+        assert_eq!(store.recover_interrupted().unwrap(), 1);
+        let t = store.thread(&thread.id).unwrap();
+        assert_eq!((t.status, t.compacting), (ThreadStatus::Done, false));
     }
 }

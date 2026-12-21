@@ -1,12 +1,14 @@
-//! What the user's machine can run: CPU, memory and GPUs.
+//! What the user's machine can run: CPU, memory and GPUs, and the free space of its drives.
 //!
 //! Detection never fails: anything that cannot be read is simply left out, so a
 //! machine without a GPU (or without drivers) is reported as CPU-only.
 
+mod disk;
 mod gpu;
 
 use serde::{Deserialize, Serialize};
 
+pub use disk::{DiskSpace, disk_space, disks};
 pub use gpu::{Gpu, Vendor};
 
 const GIB: u64 = 1 << 30;

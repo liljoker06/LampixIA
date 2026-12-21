@@ -8,7 +8,7 @@ import { releaseUrl, useUpdates } from "../lib/updates";
 import { Button, ProgressBar, progressText } from "./controls";
 
 /**
- * A new LampixIA: the offer to install it, then the download and the install. Sits at the
+ * A new Djinio: the offer to install it, then the download and the install. Sits at the
  * bottom of the sidebar, where it hides nothing, until the user installs it or puts it off
  * with "Later".
  */

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   Device,
+  Effort,
   EndpointStatus,
   HardwareInfo,
   HfTokenStatus,
@@ -9,6 +10,7 @@ import type {
   HubModel,
   LlamaVariants,
   LocalModels,
+  Mode,
   ModelRef,
   Project,
   RepoInfo,
@@ -28,6 +30,16 @@ import type {
   WebSettings,
 } from "./types";
 import type { ArtifactKind, ArtifactSaveResult } from "./types";
+import type { CatalogView, KnowledgeEvent, KnowledgeSettings, KnowledgeStatus, ModelCapabilities } from "./types";
+import type { ContextUsage, Decision } from "./types";
+import type {
+  MergeOutcome,
+  ThreadSummary,
+  WorktreeDiff,
+  WorktreeRemoval,
+  WorktreeSettings,
+  WorktreeStatus,
+} from "./types";
 
 /** Typed wrappers around the Rust commands (`src-tauri/src/commands.rs`). */
 export const api = {
@@ -37,11 +49,29 @@ export const api = {
   createThread: (projectId: string | null, model: ModelRef | null) =>
     invoke<Thread>("create_thread", { projectId, model }),
   getThread: (threadId: string) => invoke<Thread>("get_thread", { threadId }),
-  deleteThread: (threadId: string) => invoke<void>("delete_thread", { threadId }),
+  /** `removeWorktree`: for a thread with a worktree, whether it goes too (else its folder and branch stay). */
+  deleteThread: (threadId: string, removeWorktree = false) =>
+    invoke<void>("delete_thread", { threadId, removeWorktree }),
   discoverModels: () => invoke<EndpointStatus[]>("discover_models"),
-  /** `web`: whether the model may search the web and read pages for this answer (the 🌐 toggle). */
-  sendMessage: (threadId: string, content: string, model: ModelRef, web: boolean) =>
-    invoke<SendResult>("send_message", { threadId, content, model, web }),
+  /** `web`: whether the model may search the web and read pages for this answer (the 🌐 toggle);
+   *  `files`: whether it may read the project's files and propose changes (the Files toggle);
+   *  `mode`: what it may do to them, and when it asks first;
+   *  `effort`: how hard a reasoning model thinks first (off: it answers straight away);
+   *  `autoCompact`: whether the conversation may be compacted when it fills the model's context. */
+  sendMessage: (
+    threadId: string,
+    content: string,
+    model: ModelRef,
+    options: { web: boolean; files: boolean; mode: Mode; effort: Effort; autoCompact: boolean },
+  ) => invoke<SendResult>("send_message", { threadId, content, model, ...options }),
+  /** Summarises the beginning of the conversation for the model; answers when it is over (or stopped). */
+  compactThread: (threadId: string, model: ModelRef, focus: string | null) =>
+    invoke<void>("compact_thread", { threadId, model, focus }),
+  contextUsage: (threadId: string, model: ModelRef, web: boolean, files: boolean, mode: Mode) =>
+    invoke<ContextUsage>("context_usage", { threadId, model, web, files, mode }),
+  /** The user's decision on a change waiting in a step; throws when the answer has ended. */
+  toolDecide: (threadId: string, stepId: string, decision: Decision) =>
+    invoke<void>("tool_decide", { threadId, stepId, decision }),
   stopThread: (threadId: string) => invoke<void>("stop_thread", { threadId }),
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
@@ -85,7 +115,7 @@ export const api = {
   // Language of the backend's own messages (errors, task steps)
   setLanguage: (lang: string) => invoke<void>("set_language", { lang }),
 
-  // LampixIA's own updates. `updateCheck` returns `null` when up to date and keeps what it
+  // Djinio's own updates. `updateCheck` returns `null` when up to date and keeps what it
   // found for `updateInstall`, which downloads, verifies, installs and restarts the app.
   updateSettings: () => invoke<UpdateSettings>("update_settings"),
   updateSetAutoCheck: (enabled: boolean) => invoke<void>("update_set_auto_check", { enabled }),
@@ -98,6 +128,19 @@ export const api = {
   webSetSettings: (settings: WebSettings) => invoke<void>("web_set_settings", { settings }),
   webTestSearxng: (url: string) => invoke<void>("web_test_searxng", { url }),
 
+  // Software versions table and curated catalog (src-tauri/src/knowledge.rs). `refresh` reads the
+  // manifest first (a failure lands in `checkError`); install and update answer a task id (update:
+  // `null` when already up to date).
+  knowledgeStatus: (refresh = false) => invoke<KnowledgeStatus>("knowledge_status", { refresh }),
+  knowledgeInstall: () => invoke<string>("knowledge_install"),
+  knowledgeUpdate: () => invoke<string | null>("knowledge_update"),
+  knowledgeRemove: () => invoke<void>("knowledge_remove"),
+  knowledgeSetSettings: (settings: KnowledgeSettings) => invoke<void>("knowledge_set_settings", { settings }),
+  /** The hub's recommendations; `null` when there is no catalog (the hub searches live). */
+  hubCatalog: (context: number, device: Device) => invoke<CatalogView | null>("hub_catalog", { context, device }),
+  /** From the catalog kept on this computer: no network. */
+  catalogCapabilities: () => invoke<ModelCapabilities[]>("catalog_capabilities"),
+
   // Artifacts (src-tauri/src/artifacts.rs). `artifactPut` keeps the page in memory and returns
   // the id it is served under (`convertFileSrc(id, "artifact")`); `artifactSave` writes directly
   // in the project folder and answers `exists` instead of replacing a file.
@@ -106,6 +149,25 @@ export const api = {
     invoke<void>("artifact_open_external", { kind, content }),
   artifactSave: (projectId: string, name: string, kind: ArtifactKind, content: string, overwrite: boolean) =>
     invoke<ArtifactSaveResult>("artifact_save", { projectId, name, kind, content, overwrite }),
+
+  // A git worktree per thread (src-tauri/src/worktrees.rs). Creating and removing answer the
+  // thread's new summary (also sent as an `updated` event); refusals throw a sentence in the
+  // user's language (checkout not on the base branch, uncommitted changes, an answer running…).
+  worktreeSettings: () => invoke<WorktreeSettings>("worktree_settings"),
+  worktreeSetSettings: (settings: WorktreeSettings) => invoke<void>("worktree_set_settings", { settings }),
+  /** `nameHint` names the branch while the thread has no title yet (its first message). */
+  worktreeCreate: (threadId: string, nameHint?: string) =>
+    invoke<ThreadSummary>("worktree_create", { threadId, nameHint: nameHint ?? null }),
+  worktreeStatus: (threadId: string) => invoke<WorktreeStatus>("worktree_status", { threadId }),
+  /** `path`: one file, as the status lists it; `null` for the whole worktree. */
+  worktreeDiff: (threadId: string, path: string | null) => invoke<WorktreeDiff>("worktree_diff", { threadId, path }),
+  /** Commits everything in the worktree; answers the commit's short id. */
+  worktreeCommit: (threadId: string, message: string) => invoke<string>("worktree_commit", { threadId, message }),
+  worktreeMerge: (threadId: string) => invoke<MergeOutcome>("worktree_merge", { threadId }),
+  /** Throws, before anything is touched, when it would lose something the user hasn't agreed to. */
+  worktreeRemove: (threadId: string, removal: WorktreeRemoval) =>
+    invoke<ThreadSummary>("worktree_remove", { threadId, ...removal }),
+  worktreeOpenInEditor: (threadId: string) => invoke<void>("worktree_open_in_editor", { threadId }),
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
@@ -116,3 +178,6 @@ export const onTaskEvent = (handler: (task: Task) => void) =>
 
 export const onUpdateEvent = (handler: (event: UpdateEvent) => void) =>
   listen<UpdateEvent>("lampix:update", (event) => handler(event.payload));
+
+export const onKnowledgeEvent = (handler: (event: KnowledgeEvent) => void) =>
+  listen<KnowledgeEvent>("lampix:knowledge", (event) => handler(event.payload));

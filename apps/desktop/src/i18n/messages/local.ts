@@ -1,6 +1,6 @@
 import { defineMessages } from "../define";
 
-/** Installed models (LampixIA library and Ollama) and the one loaded in the built-in server. */
+/** Installed models (Djinio library and Ollama) and the one loaded in the built-in server. */
 export default defineMessages({
   en: {
     title: "Installed models",
@@ -8,7 +8,7 @@ export default defineMessages({
     empty: "No models installed yet.",
     emptyHint: "Browse {link} to download one that runs on this machine.",
     modelsLink: "Models",
-    library: "LampixIA library",
+    library: "Djinio library",
     libraryHint: "Run by the built-in llama.cpp",
     unreachable: "unreachable",
     ollamaDown: "Ollama isn't responding (not installed or stopped): its models don't show here.",
@@ -39,7 +39,7 @@ export default defineMessages({
     empty: "Aucun modèle installé pour l'instant.",
     emptyHint: "Parcourez les {link} pour en télécharger un qui tourne sur cette machine.",
     modelsLink: "Modèles",
-    library: "Bibliothèque LampixIA",
+    library: "Bibliothèque Djinio",
     libraryHint: "Lancée par llama.cpp intégré",
     unreachable: "injoignable",
     ollamaDown: "Ollama ne répond pas (non installé ou arrêté) : ses modèles n'apparaissent pas ici.",
@@ -70,7 +70,7 @@ export default defineMessages({
     empty: "Todavía no hay modelos instalados.",
     emptyHint: "Explora {link} para descargar uno que funcione en este equipo.",
     modelsLink: "Modelos",
-    library: "Biblioteca de LampixIA",
+    library: "Biblioteca de Djinio",
     libraryHint: "Ejecutada por el llama.cpp integrado",
     unreachable: "inaccesible",
     ollamaDown: "Ollama no responde (no instalado o detenido): sus modelos no aparecen aquí.",

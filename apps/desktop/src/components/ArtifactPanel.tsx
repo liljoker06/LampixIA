@@ -189,7 +189,7 @@ function Panel({ shown }: { shown: ArtifactSource }) {
             )}
           </div>
           {tab === "code" && (
-            <pre className="selectable absolute inset-0 overflow-auto bg-[#0e0e10] px-4 py-3 font-mono text-[12.5px] leading-[1.55] text-text">
+            <pre className="selectable absolute inset-0 overflow-auto bg-code px-4 py-3 font-mono text-[12.5px] leading-[1.55] text-text">
               <code>{code}</code>
             </pre>
           )}
@@ -250,7 +250,7 @@ function SaveRow({
       let result = await api.artifactSave(project.id, file, source.kind, source.code, false);
       if (result.status === "exists") {
         const replace = await ask(t("artifacts.overwriteConfirm", { name: file, project: project.name }), {
-          title: "LampixIA",
+          title: "Djinio",
           kind: "warning",
           okLabel: t("artifacts.overwrite"),
           cancelLabel: t("common.cancel"),

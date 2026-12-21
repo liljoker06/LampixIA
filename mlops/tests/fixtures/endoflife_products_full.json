@@ -1,0 +1,1027 @@
+{
+ "schema_version": "1.2.1",
+ "generated_at": "2026-12-21T00:16:51+00:00",
+ "total": 9,
+ "result": [
+  {
+   "name": "angularjs",
+   "aliases": [
+    "angular-js"
+   ],
+   "label": "AngularJS",
+   "category": "framework",
+   "tags": [
+    "discontinued",
+    "framework",
+    "google",
+    "herodevs",
+    "javascript-runtime"
+   ],
+   "versionCommand": "npm list angular",
+   "identifiers": [
+    {
+     "type": "repology",
+     "id": "angular.js"
+    },
+    {
+     "type": "purl",
+     "id": "pkg:npm/angular"
+    }
+   ],
+   "labels": {
+    "eoas": null,
+    "discontinued": null,
+    "eol": "Support",
+    "eoes": "Extended Long Term Support"
+   },
+   "links": {
+    "icon": null,
+    "html": "https://endoflife.date/angularjs",
+    "releasePolicy": "https://docs.angularjs.org/misc/version-support-status"
+   },
+   "releases": [
+    {
+     "name": "1.8",
+     "codename": null,
+     "label": "1.8 (LTS)",
+     "releaseDate": "2020-06-04",
+     "isLts": true,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2021-12-31",
+     "isEoes": false,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "1.8.3",
+      "date": "2022-04-07",
+      "link": "https://github.com/angular/angular.js/blob/v1.8.3/CHANGELOG.md"
+     },
+     "custom": {
+      "eoesProvider": "HeroDevs, OpenLogic"
+     }
+    },
+    {
+     "name": "1.7",
+     "codename": null,
+     "label": "1.7",
+     "releaseDate": "2018-05-11",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2021-12-31",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": false,
+     "latest": {
+      "name": "1.7.9",
+      "date": "2019-11-19",
+      "link": "https://github.com/angular/angular.js/blob/v1.7.9/CHANGELOG.md"
+     },
+     "custom": {
+      "eoesProvider": null
+     }
+    },
+    {
+     "name": "1.6",
+     "codename": null,
+     "label": "1.6",
+     "releaseDate": "2016-12-08",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2021-12-31",
+     "isEoes": false,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "1.6.10",
+      "date": "2018-04-17",
+      "link": "https://github.com/angular/angular.js/blob/v1.6.10/CHANGELOG.md"
+     },
+     "custom": {
+      "eoesProvider": "OpenLogic"
+     }
+    },
+    {
+     "name": "1.5",
+     "codename": null,
+     "label": "1.5",
+     "releaseDate": "2016-02-05",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2021-12-31",
+     "isEoes": false,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "1.5.11",
+      "date": "2017-01-12",
+      "link": "https://github.com/angular/angular.js/blob/v1.5.11/CHANGELOG.md"
+     },
+     "custom": {
+      "eoesProvider": "HeroDevs"
+     }
+    }
+   ]
+  },
+  {
+   "name": "dotnet",
+   "aliases": [
+    "dotnetcore"
+   ],
+   "label": "Microsoft .NET",
+   "category": "framework",
+   "tags": [
+    "framework",
+    "microsoft"
+   ],
+   "versionCommand": "dotnet --version",
+   "identifiers": [
+    {
+     "type": "repology",
+     "id": "dotnet"
+    },
+    {
+     "type": "repology",
+     "id": "dotnet-runtime"
+    }
+   ],
+   "labels": {
+    "eoas": null,
+    "discontinued": null,
+    "eol": "Support Status",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/dotnet.svg",
+    "html": "https://endoflife.date/dotnet",
+    "releasePolicy": "https://dotnet.microsoft.com/platform/support/policy/dotnet-core"
+   },
+   "releases": [
+    {
+     "name": "11",
+     "codename": null,
+     "label": "11",
+     "releaseDate": "2026-11-10",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2028-11-14",
+     "isMaintained": true,
+     "latest": {
+      "name": "11.0.1",
+      "date": "2026-12-08",
+      "link": "https://github.com/dotnet/core/blob/main/release-notes/11.0/11.0.1/11.0.1.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "10",
+     "codename": null,
+     "label": "10 (LTS)",
+     "releaseDate": "2025-11-11",
+     "isLts": true,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2028-11-14",
+     "isMaintained": true,
+     "latest": {
+      "name": "10.0.16",
+      "date": "2026-12-08",
+      "link": "https://github.com/dotnet/core/blob/main/release-notes/10.0/10.0.16/10.0.16.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "9",
+     "codename": null,
+     "label": "9",
+     "releaseDate": "2024-11-12",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2026-11-10",
+     "isMaintained": false,
+     "latest": {
+      "name": "9.0.23",
+      "date": "2026-11-10",
+      "link": "https://github.com/dotnet/core/blob/main/release-notes/9.0/9.0.23/9.0.23.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "8",
+     "codename": null,
+     "label": "8 (LTS)",
+     "releaseDate": "2023-11-14",
+     "isLts": true,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2026-11-10",
+     "isMaintained": false,
+     "latest": {
+      "name": "8.0.34",
+      "date": "2026-11-10",
+      "link": "https://github.com/dotnet/core/blob/main/release-notes/8.0/8.0.34/8.0.34.md"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "kubernetes",
+   "aliases": [
+    "k8s"
+   ],
+   "label": "Kubernetes",
+   "category": "server-app",
+   "tags": [
+    "linux-foundation",
+    "server-app"
+   ],
+   "versionCommand": "kubectl version",
+   "identifiers": [
+    {
+     "type": "purl",
+     "id": "pkg:github/kubernetes/kubernetes"
+    },
+    {
+     "type": "repology",
+     "id": "kubernetes"
+    }
+   ],
+   "labels": {
+    "eoas": "Active Support",
+    "discontinued": null,
+    "eol": "Maintenance Support",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/kubernetes.svg",
+    "html": "https://endoflife.date/kubernetes",
+    "releasePolicy": "https://kubernetes.io/releases/patch-releases/"
+   },
+   "releases": [
+    {
+     "name": "1.38",
+     "codename": null,
+     "label": "1.38",
+     "releaseDate": "2026-12-16",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2027-12-28",
+     "isEol": false,
+     "eolFrom": "2028-02-28",
+     "isMaintained": true,
+     "latest": {
+      "name": "1.38.0",
+      "date": "2026-12-16",
+      "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.38.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.37",
+     "codename": null,
+     "label": "1.37",
+     "releaseDate": "2026-08-26",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2027-08-28",
+     "isEol": false,
+     "eolFrom": "2027-10-28",
+     "isMaintained": true,
+     "latest": {
+      "name": "1.37.4",
+      "date": "2026-12-08",
+      "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.37.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.36",
+     "codename": null,
+     "label": "1.36",
+     "releaseDate": "2026-04-22",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2027-04-28",
+     "isEol": false,
+     "eolFrom": "2027-06-28",
+     "isMaintained": true,
+     "latest": {
+      "name": "1.36.8",
+      "date": "2026-12-08",
+      "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.36.md"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.35",
+     "codename": null,
+     "label": "1.35",
+     "releaseDate": "2025-12-17",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2026-12-28",
+     "isEol": false,
+     "eolFrom": "2027-02-28",
+     "isMaintained": true,
+     "latest": {
+      "name": "1.35.12",
+      "date": "2026-12-08",
+      "link": "https://github.com/kubernetes/kubernetes/blob/master/CHANGELOG/CHANGELOG-1.35.md"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "nodejs",
+   "aliases": [
+    "node"
+   ],
+   "label": "Node.js",
+   "category": "framework",
+   "tags": [
+    "framework",
+    "herodevs",
+    "javascript-runtime",
+    "linux-foundation"
+   ],
+   "versionCommand": "node --version",
+   "identifiers": [
+    {
+     "type": "purl",
+     "id": "pkg:generic/node"
+    },
+    {
+     "type": "purl",
+     "id": "pkg:docker/circleci/node"
+    }
+   ],
+   "labels": {
+    "eoas": "Active Support",
+    "discontinued": null,
+    "eol": "Security Support",
+    "eoes": "Commercial Support"
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/nodedotjs.svg",
+    "html": "https://endoflife.date/nodejs",
+    "releasePolicy": "https://nodejs.org/en/about/previous-releases"
+   },
+   "releases": [
+    {
+     "name": "26",
+     "codename": null,
+     "label": "26 (LTS)",
+     "releaseDate": "2026-05-05",
+     "isLts": true,
+     "ltsFrom": "2026-10-28",
+     "isEoas": false,
+     "eoasFrom": "2027-10-27",
+     "isEol": false,
+     "eolFrom": "2029-04-30",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "26.15.1",
+      "date": "2026-12-17",
+      "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V26.md#26.15.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "25",
+     "codename": null,
+     "label": "25",
+     "releaseDate": "2025-10-15",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2026-04-01",
+     "isEol": true,
+     "eolFrom": "2026-06-01",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": false,
+     "latest": {
+      "name": "25.9.0",
+      "date": "2026-04-01",
+      "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V25.md#25.9.0"
+     },
+     "custom": null
+    },
+    {
+     "name": "24",
+     "codename": null,
+     "label": "24 (LTS)",
+     "releaseDate": "2025-05-06",
+     "isLts": true,
+     "ltsFrom": "2025-10-28",
+     "isEoas": true,
+     "eoasFrom": "2026-10-20",
+     "isEol": false,
+     "eolFrom": "2028-04-30",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "24.24.0",
+      "date": "2026-12-09",
+      "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V24.md#24.24.0"
+     },
+     "custom": null
+    },
+    {
+     "name": "23",
+     "codename": null,
+     "label": "23",
+     "releaseDate": "2024-10-16",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2025-04-01",
+     "isEol": true,
+     "eolFrom": "2025-06-01",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": false,
+     "latest": {
+      "name": "23.11.1",
+      "date": "2025-05-14",
+      "link": "https://github.com/nodejs/node/blob/main/doc/changelogs/CHANGELOG_V23.md#23.11.1"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "postgresql",
+   "aliases": [
+    "postgres",
+    "pg",
+    "psql",
+    "pgsql"
+   ],
+   "label": "PostgreSQL",
+   "category": "database",
+   "tags": [
+    "database"
+   ],
+   "versionCommand": "psql -c \"SELECT version();\"",
+   "identifiers": [
+    {
+     "type": "repology",
+     "id": "postgresql"
+    },
+    {
+     "type": "purl",
+     "id": "pkg:generic/postgresql"
+    }
+   ],
+   "labels": {
+    "eoas": null,
+    "discontinued": null,
+    "eol": "Support Status",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/postgresql.svg",
+    "html": "https://endoflife.date/postgresql",
+    "releasePolicy": "https://www.postgresql.org/support/versioning/"
+   },
+   "releases": [
+    {
+     "name": "19",
+     "codename": null,
+     "label": "19",
+     "releaseDate": "2026-11-19",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2031-11-19",
+     "isMaintained": true,
+     "latest": {
+      "name": "19.0",
+      "date": "2026-11-16",
+      "link": "https://www.postgresql.org/docs/release/19.0/"
+     },
+     "custom": null
+    },
+    {
+     "name": "18",
+     "codename": null,
+     "label": "18",
+     "releaseDate": "2025-09-25",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2030-11-14",
+     "isMaintained": true,
+     "latest": {
+      "name": "18.7",
+      "date": "2026-11-09",
+      "link": "https://www.postgresql.org/docs/release/18.7/"
+     },
+     "custom": null
+    },
+    {
+     "name": "17",
+     "codename": null,
+     "label": "17",
+     "releaseDate": "2024-09-26",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2029-11-08",
+     "isMaintained": true,
+     "latest": {
+      "name": "17.12",
+      "date": "2026-11-09",
+      "link": "https://www.postgresql.org/docs/release/17.12/"
+     },
+     "custom": null
+    },
+    {
+     "name": "16",
+     "codename": null,
+     "label": "16",
+     "releaseDate": "2023-09-14",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": "2028-11-09",
+     "isMaintained": true,
+     "latest": {
+      "name": "16.16",
+      "date": "2026-11-09",
+      "link": "https://www.postgresql.org/docs/release/16.16/"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "python",
+   "aliases": [],
+   "label": "Python",
+   "category": "lang",
+   "tags": [
+    "lang"
+   ],
+   "versionCommand": "python --version\n\n# or alternatively\npython3 --version",
+   "identifiers": [
+    {
+     "type": "purl",
+     "id": "pkg:generic/python"
+    },
+    {
+     "type": "purl",
+     "id": "pkg:deb/ubuntu/python"
+    }
+   ],
+   "labels": {
+    "eoas": "Active Support",
+    "discontinued": null,
+    "eol": "Security Support",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/python.svg",
+    "html": "https://endoflife.date/python",
+    "releasePolicy": "https://devguide.python.org/versions/"
+   },
+   "releases": [
+    {
+     "name": "3.15",
+     "codename": null,
+     "label": "3.15",
+     "releaseDate": "2026-10-09",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2028-10-09",
+     "isEol": false,
+     "eolFrom": "2031-10-31",
+     "isMaintained": true,
+     "latest": {
+      "name": "3.15.3",
+      "date": "2026-12-08",
+      "link": "https://www.python.org/downloads/release/python-3153/"
+     },
+     "custom": {
+      "pep": "PEP-0790"
+     }
+    },
+    {
+     "name": "3.14",
+     "codename": null,
+     "label": "3.14",
+     "releaseDate": "2025-10-07",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2027-10-01",
+     "isEol": false,
+     "eolFrom": "2030-10-31",
+     "isMaintained": true,
+     "latest": {
+      "name": "3.14.11",
+      "date": "2026-12-08",
+      "link": "https://www.python.org/downloads/release/python-31411/"
+     },
+     "custom": {
+      "pep": "PEP-0745"
+     }
+    },
+    {
+     "name": "3.13",
+     "codename": null,
+     "label": "3.13",
+     "releaseDate": "2024-10-07",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2026-10-01",
+     "isEol": false,
+     "eolFrom": "2029-10-31",
+     "isMaintained": true,
+     "latest": {
+      "name": "3.13.18",
+      "date": "2026-10-25",
+      "link": "https://www.python.org/downloads/release/python-31318/"
+     },
+     "custom": {
+      "pep": "PEP-0719"
+     }
+    },
+    {
+     "name": "3.12",
+     "codename": null,
+     "label": "3.12",
+     "releaseDate": "2023-10-02",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2025-04-02",
+     "isEol": false,
+     "eolFrom": "2028-10-31",
+     "isMaintained": true,
+     "latest": {
+      "name": "3.12.16",
+      "date": "2026-10-25",
+      "link": "https://www.python.org/downloads/release/python-31216/"
+     },
+     "custom": {
+      "pep": "PEP-0693"
+     }
+    }
+   ]
+  },
+  {
+   "name": "react",
+   "aliases": [],
+   "label": "React",
+   "category": "framework",
+   "tags": [
+    "framework",
+    "javascript-runtime",
+    "meta"
+   ],
+   "versionCommand": null,
+   "identifiers": [
+    {
+     "type": "purl",
+     "id": "pkg:github/facebook/react"
+    },
+    {
+     "type": "purl",
+     "id": "pkg:npm/react"
+    }
+   ],
+   "labels": {
+    "eoas": "Active Support",
+    "discontinued": null,
+    "eol": "Security Support",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/react.svg",
+    "html": "https://endoflife.date/react",
+    "releasePolicy": "https://react.dev/community/versioning-policy"
+   },
+   "releases": [
+    {
+     "name": "19",
+     "codename": null,
+     "label": "19",
+     "releaseDate": "2024-12-05",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": null,
+     "isEol": false,
+     "eolFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "19.3.1",
+      "date": "2026-10-14",
+      "link": "https://github.com/react/react/releases/tag/v19.3.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "18",
+     "codename": null,
+     "label": "18",
+     "releaseDate": "2022-03-29",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2024-12-05",
+     "isEol": false,
+     "eolFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "18.3.1",
+      "date": "2024-04-26",
+      "link": "https://github.com/react/react/releases/tag/v18.3.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "17",
+     "codename": null,
+     "label": "17",
+     "releaseDate": "2020-10-20",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2022-03-29",
+     "isEol": false,
+     "eolFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "17.0.2",
+      "date": "2021-03-22",
+      "link": "https://github.com/react/react/releases/tag/v17.0.2"
+     },
+     "custom": null
+    },
+    {
+     "name": "16",
+     "codename": null,
+     "label": "16",
+     "releaseDate": "2017-09-26",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2020-10-20",
+     "isEol": false,
+     "eolFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "16.14.0",
+      "date": "2020-10-14",
+      "link": "https://github.com/react/react/releases/tag/v16.14.0"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "rust",
+   "aliases": [
+    "rustlang",
+    "rust-lang"
+   ],
+   "label": "Rust",
+   "category": "lang",
+   "tags": [
+    "lang",
+    "rust-foundation"
+   ],
+   "versionCommand": "rustc --version",
+   "identifiers": [
+    {
+     "type": "purl",
+     "id": "pkg:github/rust-lang/rust"
+    },
+    {
+     "type": "repology",
+     "id": "rust"
+    }
+   ],
+   "labels": {
+    "eoas": null,
+    "discontinued": null,
+    "eol": "Supported",
+    "eoes": null
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/rust.svg",
+    "html": "https://endoflife.date/rust",
+    "releasePolicy": "https://rust-lang.github.io/rustup/concepts/channels.html"
+   },
+   "releases": [
+    {
+     "name": "1.100",
+     "codename": null,
+     "label": "1.100",
+     "releaseDate": "2026-11-12",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": false,
+     "eolFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "1.100.1",
+      "date": "2026-11-27",
+      "link": "https://github.com/rust-lang/rust/releases/tag/1.100.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.99",
+     "codename": null,
+     "label": "1.99",
+     "releaseDate": "2026-10-01",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2026-11-12",
+     "isMaintained": false,
+     "latest": {
+      "name": "1.99.1",
+      "date": "2026-10-15",
+      "link": "https://github.com/rust-lang/rust/releases/tag/1.99.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.98",
+     "codename": null,
+     "label": "1.98",
+     "releaseDate": "2026-08-20",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2026-10-01",
+     "isMaintained": false,
+     "latest": {
+      "name": "1.98.1",
+      "date": "2026-09-03",
+      "link": "https://github.com/rust-lang/rust/releases/tag/1.98.1"
+     },
+     "custom": null
+    },
+    {
+     "name": "1.97",
+     "codename": null,
+     "label": "1.97",
+     "releaseDate": "2026-07-09",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEol": true,
+     "eolFrom": "2026-08-20",
+     "isMaintained": false,
+     "latest": {
+      "name": "1.97.1",
+      "date": "2026-07-16",
+      "link": "https://github.com/rust-lang/rust/releases/tag/1.97.1"
+     },
+     "custom": null
+    }
+   ]
+  },
+  {
+   "name": "ubuntu",
+   "aliases": [
+    "ubuntu-linux"
+   ],
+   "label": "Ubuntu",
+   "category": "os",
+   "tags": [
+    "linux-distribution",
+    "os"
+   ],
+   "versionCommand": "cat /etc/os-release",
+   "identifiers": [
+    {
+     "type": "cpe",
+     "id": "cpe:2.3:o:canonical:ubuntu_linux"
+    },
+    {
+     "type": "cpe",
+     "id": "cpe:/o:canonical:ubuntu_linux"
+    }
+   ],
+   "labels": {
+    "eoas": "Hardware & Maintenance",
+    "discontinued": null,
+    "eol": "Maintenance & Security Support",
+    "eoes": "Expanded Security Maintenance"
+   },
+   "links": {
+    "icon": "https://cdn.jsdelivr.net/npm/simple-icons/icons/ubuntu.svg",
+    "html": "https://endoflife.date/ubuntu",
+    "releasePolicy": "https://ubuntu.com/project/docs/release-team/list-of-releases/"
+   },
+   "releases": [
+    {
+     "name": "26.10",
+     "codename": "Stonking Stingray",
+     "label": "26.10 'Stonking Stingray'",
+     "releaseDate": "2026-10-15",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2027-07-15",
+     "isEol": false,
+     "eolFrom": "2027-07-15",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": true,
+     "latest": {
+      "name": "26.10",
+      "date": "2026-10-15",
+      "link": "https://wiki.ubuntu.com/StonkingStingray/ReleaseNotes/"
+     },
+     "custom": null
+    },
+    {
+     "name": "26.04",
+     "codename": "Resolute Raccoon",
+     "label": "26.04 'Resolute Raccoon' (LTS)",
+     "releaseDate": "2026-04-23",
+     "isLts": true,
+     "ltsFrom": null,
+     "isEoas": false,
+     "eoasFrom": "2031-05-29",
+     "isEol": false,
+     "eolFrom": "2031-05-29",
+     "isEoes": false,
+     "eoesFrom": "2036-04-23",
+     "isMaintained": true,
+     "latest": {
+      "name": "26.04.1",
+      "date": "2026-08-27",
+      "link": "https://wiki.ubuntu.com/ResoluteRaccoon/ReleaseNotes/"
+     },
+     "custom": null
+    },
+    {
+     "name": "25.10",
+     "codename": "Questing Quokka",
+     "label": "25.10 'Questing Quokka'",
+     "releaseDate": "2025-10-09",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2026-07-09",
+     "isEol": true,
+     "eolFrom": "2026-07-09",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": false,
+     "latest": {
+      "name": "25.10",
+      "date": "2025-10-09",
+      "link": "https://wiki.ubuntu.com/QuestingQuokka/ReleaseNotes/"
+     },
+     "custom": null
+    },
+    {
+     "name": "25.04",
+     "codename": "Plucky Puffin",
+     "label": "25.04 'Plucky Puffin'",
+     "releaseDate": "2025-04-17",
+     "isLts": false,
+     "ltsFrom": null,
+     "isEoas": true,
+     "eoasFrom": "2026-01-15",
+     "isEol": true,
+     "eolFrom": "2026-01-15",
+     "isEoes": null,
+     "eoesFrom": null,
+     "isMaintained": false,
+     "latest": {
+      "name": "25.04",
+      "date": "2025-04-17",
+      "link": "https://wiki.ubuntu.com/PluckyPuffin/ReleaseNotes/"
+     },
+     "custom": null
+    }
+   ]
+  }
+ ]
+}

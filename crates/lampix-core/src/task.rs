@@ -44,11 +44,11 @@ impl Cancel {
     }
 }
 
-/// Model runtimes LampixIA manages. Same ids as `lampix_inference::RuntimeKind`.
+/// Model runtimes Djinio manages. Same ids as `lampix_inference::RuntimeKind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RuntimeId {
-    /// Built-in: downloaded and run by LampixIA itself.
+    /// Built-in: downloaded and run by Djinio itself.
     LlamaCpp,
     Ollama,
     LmStudio,
@@ -72,9 +72,9 @@ pub struct RuntimeStatus {
     /// Newer version available through the package manager.
     pub update_available: Option<String>,
     pub running: bool,
-    /// Installed inside LampixIA's own folder (no system install).
+    /// Installed inside Djinio's own folder (no system install).
     pub managed: bool,
-    /// LampixIA can install it here (winget, Homebrew, direct download…).
+    /// Djinio can install it here (winget, Homebrew, direct download…).
     pub can_install: bool,
     /// What the user must do by hand when `can_install` is false.
     pub install_hint: Option<String>,

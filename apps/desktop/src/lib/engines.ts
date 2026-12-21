@@ -2,6 +2,7 @@ import { type StoreApi, type UseBoundStore, create } from "zustand";
 import { backendLanguage, i18n, useI18n } from "../i18n";
 import { api, onTaskEvent } from "./api";
 import { errorText } from "./format";
+import { useStorage } from "./storage";
 import { useApp } from "./store";
 import type {
   Device,
@@ -103,8 +104,14 @@ function finished(task: Task) {
   if (task.state === "done") app.inform(t("tasks.done", { title: task.title }));
   if (task.state === "error") app.notify(t("tasks.error", { title: task.title, error: task.error ?? t("tasks.failed") }));
 
+  // The versions table changes no runtime or model: Settings reads it again on the backend's event.
+  if (task.kind === "knowledge-update") return;
   const engines = useEngines.getState();
-  if (task.kind === "model-install") {
+  // The room left changes with a download or a move, even a failed one.
+  if (task.kind === "model-install" || task.kind === "models-move") void useStorage.getState().load();
+  if (task.kind === "models-move") {
+    void engines.refreshLocal();
+  } else if (task.kind === "model-install") {
     void engines.refreshLocal();
     void app.discover(); // a model pulled into Ollama shows up in the picker
   } else {
@@ -271,7 +278,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   },
 
   installModel(repoId, quant, target) {
-    const where = target === "ollama" ? "Ollama" : "LampixIA";
+    const where = target === "ollama" ? "Ollama" : "Djinio";
     const name = repoId.split("/").pop() ?? repoId;
     return startTask("model-install", modelSubject(repoId, quant, target), `${name} ${quant} → ${where}`, () =>
       api.modelInstall(repoId, quant, target),

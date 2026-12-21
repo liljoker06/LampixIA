@@ -1,0 +1,313 @@
+# The curated model catalog published in data/v1/catalog-<version>.json.
+#
+# Each entry names a GGUF repository on Hugging Face, from the model's own
+# organization or a reliable quantizer (unsloth, ggml-org, lmstudio-community,
+# bartowski). The pipeline reads the rest from the hub: files and sizes, the shape
+# from the GGUF header, the license, and capabilities from the chat template.
+#
+#   uses: what the model is good at, from this closed list:
+#         general, coding, reasoning, vision, agents, writing, multilingual
+#   note: one short English sentence, ending with a period.
+#   capabilities (optional): overrides the chat template when it misleads.
+#
+# Reviewed in December 2026. Families appear in this order in the hub.
+
+families:
+  - name: Qwen4
+    models:
+      - repo: unsloth/Qwen4-35B-A3B-GGUF
+        uses: [general, coding, reasoning, vision, agents]
+        note: A mixture of experts that runs 3B of its 35B parameters per token, quick for its size, with vision, tools and thinking.
+
+  - name: Qwen3.8
+    models:
+      - repo: unsloth/Qwen3.8-27B-GGUF
+        uses: [general, coding, reasoning, vision, agents]
+        note: A dense 27B model with a 262K-token context, vision, tool calling and a thinking mode.
+
+  - name: Qwen3.6
+    models:
+      - repo: unsloth/Qwen3.6-35B-A3B-GGUF
+        uses: [general, coding, vision, agents]
+        note: A 35B mixture of experts with 3B active parameters, fast on a CPU or a modest GPU, with vision and tools.
+      - repo: unsloth/Qwen3.6-27B-GGUF
+        uses: [general, coding, reasoning, vision]
+        note: A dense 27B model with vision, tool calling and a thinking mode.
+
+  - name: Qwen3.5
+    models:
+      - repo: unsloth/Qwen3.5-0.8B-GGUF
+        uses: [general]
+        note: A very small model with vision and tool calling, for old laptops and quick tests.
+      - repo: unsloth/Qwen3.5-2B-GGUF
+        uses: [general, multilingual]
+        note: A small model that runs on almost any machine, with vision, tool calling and thinking.
+      - repo: unsloth/Qwen3.5-4B-GGUF
+        uses: [general, reasoning, vision, multilingual]
+        note: A good default for a laptop without a GPU, with vision, tool calling and thinking.
+      - repo: unsloth/Qwen3.5-9B-GGUF
+        uses: [general, reasoning, vision, agents, multilingual]
+        note: A capable all-rounder for a mid-range GPU, with vision, tool calling and thinking.
+      - repo: unsloth/Qwen3.5-122B-A10B-GGUF
+        uses: [general, coding, reasoning, vision, agents]
+        note: A large mixture of experts with 10B active parameters, for workstations with a lot of memory.
+
+  - name: Qwen3-Coder
+    models:
+      - repo: unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
+        uses: [coding, agents]
+        note: A coding model made for agents, with 3B active parameters to stay fast and a 262K-token context.
+      - repo: unsloth/Qwen3-Coder-Next-GGUF
+        uses: [coding, agents]
+        note: An 80B coding model for agent work on large codebases, for machines with a lot of memory.
+
+  - name: Qwen3
+    models:
+      - repo: unsloth/Qwen3-4B-Instruct-2507-GGUF
+        uses: [general, agents]
+        note: A small instruct model without a thinking phase, for fast, direct answers and tool calling.
+      - repo: unsloth/Qwen3-8B-GGUF
+        uses: [general, reasoning, agents]
+        note: A dependable 8B model with a thinking mode you can switch off, and tool calling.
+      - repo: unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF
+        uses: [general, agents]
+        note: A 30B mixture of experts with 3B active parameters that answers directly, without a thinking phase.
+
+  - name: Qwen3-VL
+    models:
+      - repo: unsloth/Qwen3-VL-8B-Instruct-GGUF
+        uses: [vision, general]
+        note: An 8B vision-language model that reads screenshots, documents and photos.
+
+  - name: Gemma 4
+    models:
+      - repo: unsloth/gemma-4-E2B-it-GGUF
+        uses: [general, vision, multilingual]
+        note: The smallest Gemma 4, built for phones and laptops, with vision, tool calling and thinking.
+      - repo: unsloth/gemma-4-E4B-it-GGUF
+        uses: [general, vision, multilingual]
+        note: A small Gemma 4 for laptops, with vision, tool calling and a thinking mode.
+      - repo: unsloth/gemma-4-12b-it-GGUF
+        uses: [general, vision, reasoning, multilingual]
+        note: A mid-size Gemma 4 with a 262K-token context, vision and tool calling.
+      - repo: unsloth/gemma-4-26B-A4B-it-GGUF
+        uses: [general, vision, reasoning, agents, multilingual]
+        note: A Gemma 4 mixture of experts with 4B active parameters, quick for its size, with vision and tools.
+      - repo: unsloth/gemma-4-31B-it-GGUF
+        uses: [general, vision, reasoning, writing, multilingual]
+        note: The largest dense Gemma 4, with vision, tool calling and thinking, for a large GPU.
+
+  - name: DeepSeek
+    models:
+      - repo: unsloth/DeepSeek-V4.1-Flash-1214-GGUF
+        uses: [general, coding, reasoning, agents]
+        note: DeepSeek's large mixture of experts with a 1M-token context, which needs server-class memory even quantized.
+      - repo: unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF
+        uses: [reasoning]
+        note: DeepSeek R1's reasoning distilled into Qwen3 8B, so it thinks before it answers.
+        capabilities: {reasoning: true}
+
+  - name: gpt-oss
+    models:
+      - repo: ggml-org/gpt-oss-20b-GGUF
+        uses: [general, reasoning, agents]
+        note: OpenAI's open-weight 20B model in its native MXFP4 format, with adjustable reasoning effort and tools.
+      - repo: ggml-org/gpt-oss-120b-GGUF
+        uses: [general, reasoning, coding, agents]
+        note: The larger gpt-oss, a mixture of experts with adjustable reasoning effort and tool calling.
+
+  - name: GLM
+    models:
+      - repo: unsloth/GLM-4.7-Flash-GGUF
+        uses: [coding, agents, reasoning]
+        note: Z.ai's 30B mixture of experts for coding and agent work, with thinking and tool calling.
+      - repo: unsloth/GLM-5.3-Flash-GGUF
+        uses: [general, coding, reasoning, agents]
+        note: Z.ai's 320B mixture of experts with a 1M-token context, for servers with a lot of memory.
+
+  - name: Ministral 3
+    models:
+      - repo: mistralai/Ministral-3-3B-Instruct-2512-GGUF
+        uses: [general, vision, agents]
+        note: Mistral's 3B model with vision and tool calling, made for small devices.
+      - repo: mistralai/Ministral-3-8B-Instruct-2512-GGUF
+        uses: [general, vision, agents, multilingual]
+        note: Mistral's 8B model with vision and tool calling, a balanced choice for laptops.
+      - repo: mistralai/Ministral-3-14B-Instruct-2512-GGUF
+        uses: [general, vision, agents, multilingual]
+        note: Mistral's 14B model with vision, tool calling and a 262K-token context.
+      - repo: unsloth/Ministral-3-14B-Reasoning-2512-GGUF
+        uses: [reasoning, vision]
+        note: The reasoning version of Ministral 3 14B, which works through math and logic before it answers.
+
+  - name: Mistral Small
+    models:
+      - repo: unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF
+        uses: [general, vision, agents, writing, multilingual]
+        note: A 24B all-rounder from Mistral with vision and tool calling.
+      - repo: unsloth/Magistral-Small-2509-GGUF
+        uses: [reasoning, vision]
+        note: Mistral's 24B reasoning model, with vision, which works through problems before it answers.
+
+  - name: Devstral
+    models:
+      - repo: lmstudio-community/Devstral-Small-2-24B-Instruct-2512-GGUF
+        uses: [coding, agents]
+        note: Mistral's 24B model for coding agents that edit code across a repository.
+
+  - name: Phi-4
+    models:
+      - repo: unsloth/Phi-4-mini-instruct-GGUF
+        uses: [general]
+        note: Microsoft's 3.8B model, small and quick, with a 128K-token context and tool calling.
+      - repo: lmstudio-community/Phi-4-mini-reasoning-GGUF
+        uses: [reasoning]
+        note: A 3.8B Phi trained for math and step-by-step reasoning.
+        capabilities: {reasoning: true}
+      - repo: lmstudio-community/phi-4-GGUF
+        uses: [general, reasoning]
+        note: Microsoft's 14B Phi-4, trained for reasoning and math, with a 16K-token context.
+
+  - name: Llama 3
+    models:
+      - repo: lmstudio-community/Llama-3.2-1B-Instruct-GGUF
+        uses: [general]
+        note: Meta's 1B Llama, tiny and fast, for simple tasks on any machine.
+      - repo: lmstudio-community/Llama-3.2-3B-Instruct-GGUF
+        uses: [general, agents]
+        note: Meta's 3B Llama, small and quick, with tool calling.
+      - repo: lmstudio-community/Meta-Llama-3.1-8B-Instruct-GGUF
+        uses: [general, writing, multilingual]
+        note: Meta's 8B Llama 3.1, a widely used general model with a 128K-token context.
+
+  - name: Llama 4
+    models:
+      - repo: unsloth/Llama-4-Scout-17B-16E-Instruct-GGUF
+        uses: [general, vision, multilingual]
+        note: Meta's Llama 4 mixture of experts with 17B active parameters, vision and a very long context.
+
+  - name: SmolLM
+    models:
+      - repo: ggml-org/SmolLM3-3B-GGUF
+        uses: [general, reasoning, multilingual]
+        note: Hugging Face's fully open 3B model, multilingual, with a thinking mode you can switch off.
+      - repo: HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF
+        uses: [general]
+        note: A tiny 1.7B model from Hugging Face for quick, simple tasks on modest hardware.
+
+  - name: Granite 4.2
+    models:
+      - repo: ibm-granite/granite-4.2-3b-GGUF
+        uses: [general, agents]
+        note: IBM's 3B Granite for everyday business tasks, with tool calling and a thinking mode.
+      - repo: ibm-granite/granite-4.2-8b-GGUF
+        uses: [general, agents, reasoning]
+        note: IBM's 8B Granite, with tool calling, a thinking mode and a 128K-token context.
+      - repo: ibm-granite/granite-4.2-30b-GGUF
+        uses: [general, agents, reasoning, coding]
+        note: IBM's largest Granite 4.2, with tool calling, a thinking mode and a 128K-token context.
+
+  - name: Inkling
+    models:
+      - repo: unsloth/Inkling-2-Mini-GGUF
+        uses: [general, reasoning, vision, agents]
+        note: Thinking Machines' compact model with a 1M-token context, vision, tool calling and thinking.
+
+  - name: Muse Glimmer
+    models:
+      - repo: unsloth/Muse-Glimmer-1.5-30B-GGUF
+        uses: [general, reasoning, vision, agents]
+        note: A 30B model with a 1M-token context, vision, tool calling and thinking.
+
+  - name: Nemotron
+    models:
+      - repo: unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF
+        uses: [general, reasoning, agents]
+        note: NVIDIA's hybrid Mamba-Transformer mixture of experts with 3B active parameters and a 1M-token context.
+
+  - name: OLMo
+    models:
+      - repo: unsloth/Olmo-3-7B-Instruct-GGUF
+        uses: [general]
+        note: Ai2's fully open 7B model, whose weights, data and training code are all public.
+
+  - name: MiniCPM
+    models:
+      - repo: openbmb/MiniCPM5-15B-A2.5B-GGUF
+        uses: [general, reasoning, agents]
+        note: OpenBMB's 15B mixture of experts with 2.5B active parameters and a 512K-token context.
+
+  - name: Kimi Linear
+    models:
+      - repo: bartowski/moonshotai_Kimi-Linear-48B-A3B-Instruct-GGUF
+        uses: [general]
+        note: Moonshot's 48B hybrid linear-attention model with 3B active parameters and a 1M-token context.
+
+# Trending GGUF repositories nobody listed yet are added, flagged `curated: false`,
+# when they pass every rule below. They get a generic note until someone reviews them.
+discovery:
+  enabled: true
+  look_at: 100
+  max_models: 10
+  min_downloads: 100000
+  trusted_authors: [
+    unsloth, ggml-org, lmstudio-community, bartowski,
+    Qwen, google, mistralai, microsoft, meta-llama, openai, deepseek-ai, zai-org,
+    ibm-granite, HuggingFaceTB, nvidia, allenai, openbmb, moonshotai,
+  ]
+  tasks: [text-generation, image-text-to-text]
+  # Fine-tunes that remove safety training, adapters, drafters and non-chat models.
+  exclude_words: [
+    abliterated, uncensored, heretic, obliterated, unbound, lora, mtp, dflash,
+    imatrix, embedding, reranker, -tts, -asr, ocr, -base,
+  ]
+
+# `license.open` is true for these ids only: licenses that let anyone use, study,
+# change and share the weights for any purpose, without a field-of-use or user-count
+# restriction.
+#   - OSI-approved licenses: apache-2.0, mit, bsd-*, isc, mpl-2.0, the GPL family,
+#     unlicense.
+#   - Creative Commons licenses without NC or ND (cc0-1.0, cc-by-4.0, cc-by-sa-4.0):
+#     they meet the Open Definition and are common for weights.
+#   - openmdw-1.0 and openmdw-1.1 (LF AI & Data): permissive licenses written for
+#     models, "without restriction", like MIT plus a patent clause.
+# Not open: community licenses with an acceptable-use policy or a user cap (llama*,
+# gemma), RAIL licenses (use restrictions), non-commercial ones (cc-by-nc-*), and
+# "other" without a name. They are still listed, with open: false.
+licenses:
+  open: [
+    apache-2.0, mit, bsd-2-clause, bsd-3-clause, isc, mpl-2.0,
+    gpl-2.0, gpl-3.0, lgpl-2.1, lgpl-3.0, agpl-3.0, unlicense,
+    cc0-1.0, cc-by-4.0, cc-by-sa-4.0, openmdw-1.0, openmdw-1.1,
+  ]
+  known:
+    apache-2.0: {name: Apache 2.0, url: "https://www.apache.org/licenses/LICENSE-2.0"}
+    mit: {name: MIT, url: "https://opensource.org/license/mit"}
+    bsd-2-clause: {name: BSD 2-Clause, url: "https://opensource.org/license/bsd-2-clause"}
+    bsd-3-clause: {name: BSD 3-Clause, url: "https://opensource.org/license/bsd-3-clause"}
+    isc: {name: ISC, url: "https://opensource.org/license/isc-license-txt"}
+    mpl-2.0: {name: Mozilla Public License 2.0, url: "https://www.mozilla.org/MPL/2.0/"}
+    gpl-2.0: {name: GNU GPL v2, url: "https://www.gnu.org/licenses/old-licenses/gpl-2.0.html"}
+    gpl-3.0: {name: GNU GPL v3, url: "https://www.gnu.org/licenses/gpl-3.0.html"}
+    lgpl-2.1: {name: GNU LGPL v2.1, url: "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"}
+    lgpl-3.0: {name: GNU LGPL v3, url: "https://www.gnu.org/licenses/lgpl-3.0.html"}
+    agpl-3.0: {name: GNU AGPL v3, url: "https://www.gnu.org/licenses/agpl-3.0.html"}
+    unlicense: {name: The Unlicense, url: "https://unlicense.org/"}
+    cc0-1.0: {name: CC0 1.0, url: "https://creativecommons.org/publicdomain/zero/1.0/"}
+    cc-by-4.0: {name: CC BY 4.0, url: "https://creativecommons.org/licenses/by/4.0/"}
+    cc-by-sa-4.0: {name: CC BY-SA 4.0, url: "https://creativecommons.org/licenses/by-sa/4.0/"}
+    cc-by-nc-4.0: {name: CC BY-NC 4.0, url: "https://creativecommons.org/licenses/by-nc/4.0/"}
+    openmdw-1.0: {name: OpenMDW 1.0, url: "https://openmdw.ai/license/1-0/"}
+    openmdw-1.1: {name: OpenMDW 1.1, url: "https://openmdw.ai/license/1-1/"}
+    llama3.1: {name: Llama 3.1 Community License, url: "https://www.llama.com/llama3_1/license/"}
+    llama3.2: {name: Llama 3.2 Community License, url: "https://www.llama.com/llama3_2/license/"}
+    llama3.3: {name: Llama 3.3 Community License, url: "https://www.llama.com/llama3_3/license/"}
+    llama4: {name: Llama 4 Community License, url: "https://www.llama.com/llama4/license/"}
+    gemma: {name: Gemma Terms of Use, url: "https://ai.google.dev/gemma/terms"}
+    other: {name: Other}
+    unknown: {name: Unknown}
+
+checks:
+  min_curated_ratio: 0.8
+  min_meta_ratio: 0.8
+  max_file_mb: 10

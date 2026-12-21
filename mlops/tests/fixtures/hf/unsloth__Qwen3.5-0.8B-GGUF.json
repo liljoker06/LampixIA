@@ -1,0 +1,302 @@
+{
+ "_id": "69a44f6bbd54b442c759e17f",
+ "id": "unsloth/Qwen3.5-0.8B-GGUF",
+ "gguf": {
+  "total": 752393024,
+  "architecture": "qwen35",
+  "context_length": 262144,
+  "chat_template": "{%- set image_count = namespace(value=0) %}\n{%- set video_count = namespace(value=0) %}\n{%- macro render_content(content, do_vision_count, is_system_content=false) %}\n    {%- if content is string %}\n        {{- content }}\n    {%- elif content is iterable and content is not mapping %}\n        {%- for item in content %}\n            {%- if 'image' in item or 'image_url' in item or item.type == 'image' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain images.') }}\n                {%- endif %}\n                {%- if do_vision_count %}\n                    {%- set image_count.value = image_count.value + 1 %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{- 'Picture ' ~ image_count.value ~ ': ' }}\n                {%- endif %}\n                {{- '<|vision_start|><|image_pad|><|vision_end|>' }}\n            {%- elif 'video' in item or item.type == 'video' %}\n                {%- if is_system_content %}\n                    {{- raise_exception('System message cannot contain videos.') }}\n                {%- endif %}\n                {%- if do_vision_count %}\n                    {%- set video_count.value = video_count.value + 1 %}\n                {%- endif %}\n                {%- if add_vision_id %}\n                    {{- 'Video ' ~ video_count.value ~ ': ' }}\n                {%- endif %}\n                {{- '<|vision_start|><|video_pad|><|vision_end|>' }}\n            {%- elif 'text' in item %}\n                {{- item.text }}\n            {%- else %}\n                {{- raise_exception('Unexpected item type in content.') }}\n            {%- endif %}\n        {%- endfor %}\n    {%- elif content is none or content is undefined %}\n        {{- '' }}\n    {%- else %}\n        {{- raise_exception('Unexpected content type.') }}\n    {%- endif %}\n{%- endmacro %}\n{%- if not messages %}\n    {{- raise_exception('No messages provided.') }}\n{%- endif %}\n{%- if tools and tools is iterable and tools is not mapping %}\n    {{- '<|im_start|>system\\n' }}\n    {{- \"# Tools\\n\\nYou have access to the following functions:\\n\\n<tools>\" }}\n    {%- for tool in tools %}\n        {{- \"\\n\" }}\n        {{- tool | tojson }}\n    {%- endfor %}\n    {{- \"\\n</tools>\" }}\n    {{- '\\n\\nIf you choose to call a function ONLY reply in the following format with NO suffix:\\n\\n<tool_call>\\n<function=example_function_name>\\n<parameter=example_parameter_1>\\nvalue_1\\n</parameter>\\n<parameter=example_parameter_2>\\nThis is the value for the second parameter\\nthat can span\\nmultiple lines\\n</parameter>\\n</function>\\n</tool_call>\\n\\n<IMPORTANT>\\nReminder:\\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\\n- Required parameters MUST be specified\\n- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\\n</IMPORTANT>' }}\n    {%- if messages[0].role == 'system' %}\n        {%- set content = render_content(messages[0].content, false, true)|trim %}\n        {%- if content %}\n            {{- '\\n\\n' + content }}\n        {%- endif %}\n    {%- endif %}\n    {{- '<|im_end|>\\n' }}\n{%- else %}\n    {%- if messages[0].role == 'system' %}\n        {%- set content = render_content(messages[0].content, false, true)|trim %}\n        {{- '<|im_start|>system\\n' + content + '<|im_end|>\\n' }}\n    {%- endif %}\n{%- endif %}\n{%- set ns = namespace(multi_step_tool=true, last_query_index=messages|length - 1) %}\n{%- for message in messages[::-1] %}\n    {%- set index = (messages|length - 1) - loop.index0 %}\n    {%- if ns.multi_step_tool and message.role == \"user\" %}\n        {%- set content = render_content(message.content, false)|trim %}\n        {%- if not(content.startswith('<tool_response>') and content.endswith('</tool_response>')) %}\n            {%- set ns.multi_step_tool = false %}\n            {%- set ns.last_query_index = index %}\n        {%- endif %}\n    {%- endif %}\n{%- endfor %}\n{%- if ns.multi_step_tool %}\n    {{- raise_exception('No user query found in messages.') }}\n{%- endif %}\n{%- for message in messages %}\n    {%- set content = render_content(message.content, true)|trim %}\n    {%- if message.role == \"system\" %}\n        {%- if not loop.first %}\n            {{- raise_exception('System message must be at the beginning.') }}\n        {%- endif %}\n    {%- elif message.role == \"user\" %}\n        {{- '<|im_start|>' + message.role + '\\n' + content + '<|im_end|>' + '\\n' }}\n    {%- elif message.role == \"assistant\" %}\n        {%- set reasoning_content = '' %}\n        {%- if message.reasoning_content is string %}\n            {%- set reasoning_content = message.reasoning_content %}\n        {%- else %}\n            {%- if '</think>' in content %}\n                {%- set reasoning_content = content.split('</think>')[0].rstrip('\\n').split('<think>')[-1].lstrip('\\n') %}\n                {%- set content = content.split('</think>')[-1].lstrip('\\n') %}\n            {%- endif %}\n        {%- endif %}\n        {%- set reasoning_content = reasoning_content|trim %}\n        {%- if loop.index0 > ns.last_query_index %}\n            {{- '<|im_start|>' + message.role + '\\n<think>\\n' + reasoning_content + '\\n</think>\\n\\n' + content }}\n        {%- else %}\n            {{- '<|im_start|>' + message.role + '\\n' + content }}\n        {%- endif %}\n        {%- if message.tool_calls and message.tool_calls is iterable and message.tool_calls is not mapping %}\n            {%- for tool_call in message.tool_calls %}\n                {%- if tool_call.function is defined %}\n                    {%- set tool_call = tool_call.function %}\n                {%- endif %}\n                {%- if loop.first %}\n                    {%- if content|trim %}\n                        {{- '\\n\\n<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                    {%- else %}\n                        {{- '<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                    {%- endif %}\n                {%- else %}\n                    {{- '\\n<tool_call>\\n<function=' + tool_call.name + '>\\n' }}\n                {%- endif %}\n                {%- if tool_call.arguments is mapping %}\n                    {%- for args_name in tool_call.arguments %}\n                        {%- set args_value = tool_call.arguments[args_name] %}\n                        {{- '<parameter=' + args_name + '>\\n' }}\n                        {%- set args_value = args_value | tojson | safe if args_value is mapping or (args_value is sequence and args_value is not string) else args_value | string %}\n                        {{- args_value }}\n                        {{- '\\n</parameter>\\n' }}\n                    {%- endfor %}\n                {%- endif %}\n                {{- '</function>\\n</tool_call>' }}\n            {%- endfor %}\n        {%- endif %}\n        {{- '<|im_end|>\\n' }}\n    {%- elif message.role == \"tool\" %}\n        {%- if loop.previtem and loop.previtem.role != \"tool\" %}\n            {{- '<|im_start|>user' }}\n        {%- endif %}\n        {{- '\\n<tool_response>\\n' }}\n        {{- content }}\n        {{- '\\n</tool_response>' }}\n        {%- if not loop.last and loop.nextitem.role != \"tool\" %}\n            {{- '<|im_end|>\\n' }}\n        {%- elif loop.last %}\n            {{- '<|im_end|>\\n' }}\n        {%- endif %}\n    {%- else %}\n        {{- raise_exception('Unexpected message role.') }}\n    {%- endif %}\n{%- endfor %}\n{%- if add_generation_prompt %}\n    {{- '<|im_start|>assistant\\n' }}\n    {%- if enable_thinking is defined and enable_thinking is true %}\n        {{- '<think>\\n' }}\n    {%- else %}\n        {{- '<think>\\n\\n</think>\\n\\n' }}\n    {%- endif %}\n{%- endif %}",
+  "eos_token": "<|im_end|>",
+  "totalFileSize": 1516744736
+ },
+ "downloads": 850779,
+ "likes": 267,
+ "lastModified": "2026-03-02T14:08:04.000Z",
+ "cardData": {
+  "tags": [
+   "unsloth"
+  ],
+  "library_name": "transformers",
+  "license": "apache-2.0",
+  "license_link": "https://huggingface.co/Qwen/Qwen3.5-0.8B/blob/main/LICENSE",
+  "pipeline_tag": "image-text-to-text",
+  "base_model": [
+   "Qwen/Qwen3.5-0.8B"
+  ]
+ },
+ "pipeline_tag": "image-text-to-text",
+ "gated": false,
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "blobId": "6ba5bc1386f8d3d3ffa41f3de66d0f3160817ff5",
+   "size": 3104
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-BF16.gguf",
+   "blobId": "5d0b9c1c8e945efd4f1d520ece45daa935bb08ec",
+   "size": 1516744736,
+   "lfs": {
+    "sha256": "cedf89af31c9041b601fa58303285bc46d99c51baee1b13f5e919626ca526ee5",
+    "size": 1516744736,
+    "pointerSize": 135
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-IQ4_NL.gguf",
+   "blobId": "8c151d34c6772098bc2b25316b86eb343bd16e97",
+   "size": 506859776,
+   "lfs": {
+    "sha256": "de9f7f28a4155c1678cbdae54c61ae63aa6326f7fffd2cdacfb765cfeab21670",
+    "size": 506859776,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-IQ4_XS.gguf",
+   "blobId": "0d590e5978662a960e9834656ffc22ee325c1133",
+   "size": 492605696,
+   "lfs": {
+    "sha256": "619917ae92f61eb6515a7070e944a0a7c2b198a2cf6536386f475485188a36ff",
+    "size": 492605696,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q3_K_M.gguf",
+   "blobId": "ad9be379dde73b842d3f411b0bda9c139bee9b2d",
+   "size": 470167808,
+   "lfs": {
+    "sha256": "c49ad509cd0a3f8584c4eff50d84202336bf9475b8a724c89f4061687c1fb510",
+    "size": 470167808,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q3_K_S.gguf",
+   "blobId": "fb294e60ba0fceed876ce5aedcb9b032696fbd52",
+   "size": 440750336,
+   "lfs": {
+    "sha256": "4649ee78ff7cbad4e9fe4c0bab3b73a7c70096b51e36ef299469b08989a93c39",
+    "size": 440750336,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q4_0.gguf",
+   "blobId": "65bc154afa7914df6de9ef536a14add7b258e428",
+   "size": 507154688,
+   "lfs": {
+    "sha256": "444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c",
+    "size": 507154688,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q4_1.gguf",
+   "blobId": "3d37cfd7aa323c3d2e0e1131bf7ebb4978bd940f",
+   "size": 535171328,
+   "lfs": {
+    "sha256": "e5926ccfef0c54aebf5d8bda01b2fb6c12ceff4f02a490bc108c5fabf60b334e",
+    "size": 535171328,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q4_K_M.gguf",
+   "blobId": "e18ef50218fda5a4e098093a4a4cedba10329693",
+   "size": 532517120,
+   "lfs": {
+    "sha256": "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+    "size": 532517120,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q4_K_S.gguf",
+   "blobId": "6c748bc13464a633ab41842f0ce22666aade73b6",
+   "size": 508104960,
+   "lfs": {
+    "sha256": "5f7ccfa6e9df0d9ebbaff9ee095b18202bec1e0ac313ca688d2c57c9c80a6bc9",
+    "size": 508104960,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q5_K_M.gguf",
+   "blobId": "dcb4c282aea6c8c95a30013043b669cec0f376eb",
+   "size": 590057728,
+   "lfs": {
+    "sha256": "c3ef5827b322c4be08a3a26ce424460d8b37daf593356c2cc1f4e40a7ab0581b",
+    "size": 590057728,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q5_K_S.gguf",
+   "blobId": "43930bcdf877ddb6750a5a56b3597033c3873035",
+   "size": 568889600,
+   "lfs": {
+    "sha256": "a201a5899049a7f7845f910ad803574787b4474c3daffc0d33e8688f9114880f",
+    "size": 568889600,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q6_K.gguf",
+   "blobId": "059ea9bf578ce8f482a14adb71bfb6823200a1ed",
+   "size": 639029504,
+   "lfs": {
+    "sha256": "8408c5c222111cec253682b49eece2a02ed641ded68490001ec4ee160e71098e",
+    "size": 639029504,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-Q8_0.gguf",
+   "blobId": "d6a76f24990cc8dc8d5211af50adcff0a12a88ba",
+   "size": 811843840,
+   "lfs": {
+    "sha256": "0ad885ffd4bb022fc4f0d33a3308fa108ef8613159d3b3a67e23abca056b7a6c",
+    "size": 811843840,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-IQ2_M.gguf",
+   "blobId": "75255fa52b24123ad382624cddb47f4e207e80d7",
+   "size": 371933440,
+   "lfs": {
+    "sha256": "e31519c0ffb8e5bec09f34d7783731c39f9eaee13c0ec5a0f14b191761bb5134",
+    "size": 371933440,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-IQ2_XXS.gguf",
+   "blobId": "adf50b009e2a87148e7f69b89ef9a6faa4004892",
+   "size": 338227456,
+   "lfs": {
+    "sha256": "a369165c8ec45a92d55cbad98b5377e2c32ca8dfc824c899d9d05b33b6b53e54",
+    "size": 338227456,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-IQ3_XXS.gguf",
+   "blobId": "d426911674a6c11b15212bb23109c1f47c8bd4c6",
+   "size": 398237952,
+   "lfs": {
+    "sha256": "3dc1f2217751ca270d41f6fc3084160c386465fe09bf4596576dccd7a4565b8a",
+    "size": 398237952,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q2_K_XL.gguf",
+   "blobId": "ac2371c32db571257e5d464d05df9304b1529503",
+   "size": 417718528,
+   "lfs": {
+    "sha256": "8d992fef3b0bd269eb4ef2ed492b2b02f9027a055d6a764b700f4092593c9909",
+    "size": 417718528,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q3_K_XL.gguf",
+   "blobId": "96bfe455c90debc85b974d7ea050c8acaccfd0fe",
+   "size": 492216576,
+   "lfs": {
+    "sha256": "30a1353e67c9795e375dac8a19d25429ace0ec2b6ca55436406ee02d2603a218",
+    "size": 492216576,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q4_K_XL.gguf",
+   "blobId": "73e47db161d545b7f8d8f44551f797951206d86a",
+   "size": 558772480,
+   "lfs": {
+    "sha256": "3177ebd67afe4438374da19e690bc1b98756f7e0fea9240e1be404336156a7b5",
+    "size": 558772480,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q5_K_XL.gguf",
+   "blobId": "430c17611dd6e9f89239a30a430d9b07eb151ba4",
+   "size": 606585088,
+   "lfs": {
+    "sha256": "299824f81e5a1d84bf49db6b603b1c002a4e910c6e9f242a504ddc51e758ee0e",
+    "size": 606585088,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q6_K_XL.gguf",
+   "blobId": "6ef06d7e9c76baac9dc31cd9b5fb2012b015ba9c",
+   "size": 771092736,
+   "lfs": {
+    "sha256": "8f0cb1e8e058e45c7d9676fcd4da2f08eb62ff537da747a6ffc7157c1f6a5684",
+    "size": 771092736,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "Qwen3.5-0.8B-UD-Q8_K_XL.gguf",
+   "blobId": "5eee820ce1f5cde09d661de354c31f055d81f7da",
+   "size": 1186443520,
+   "lfs": {
+    "sha256": "167183aecc0735359970e977c21a88c7d69112be06aa5d2df27c0d2a23662805",
+    "size": 1186443520,
+    "pointerSize": 135
+   }
+  },
+  {
+   "rfilename": "README.md",
+   "blobId": "a2a3a7c996504b109d8d81bf3e000b3f7cf241b6",
+   "size": 62950
+  },
+  {
+   "rfilename": "imatrix_unsloth.gguf_file",
+   "blobId": "9f49dc0f29420582779bf30f5b17f71ebc95deae",
+   "size": 1134720,
+   "lfs": {
+    "sha256": "9922aa6e3425aaa2aa2f0c9fe62ca0f1289318df7da3a4981132f1890391dd28",
+    "size": 1134720,
+    "pointerSize": 132
+   }
+  },
+  {
+   "rfilename": "mmproj-BF16.gguf",
+   "blobId": "7e8a6b30872ae83cde4af0a57126dbc25a8104a7",
+   "size": 207346528,
+   "lfs": {
+    "sha256": "d312c4d02fd46eea7a16e4f3bbb58840e6222209322ca1e33ca03247ad8935d6",
+    "size": 207346528,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "mmproj-F16.gguf",
+   "blobId": "5e51ff97d73710d2ff5525de37e7532e34b7c288",
+   "size": 204987232,
+   "lfs": {
+    "sha256": "56e4c6cfe73b0c82e3e82bc518d7591997e61d81f723fc41a586f4fa69ea2453",
+    "size": 204987232,
+    "pointerSize": 134
+   }
+  },
+  {
+   "rfilename": "mmproj-F32.gguf",
+   "blobId": "ad79fb508c5b801b798e7c36189ccda5e8ab2f1b",
+   "size": 402381664,
+   "lfs": {
+    "sha256": "2b167b9d9a96bf18c31ece6de70aedca4034d936bd9aba21bd485b9a6dc78da5",
+    "size": 402381664,
+    "pointerSize": 134
+   }
+  }
+ ],
+ "createdAt": "2026-03-01T14:38:35.000Z"
+}

@@ -57,7 +57,7 @@ impl<'a> Meter<'a> {
         Self { progress, message, total, done: 0, last: None }
     }
 
-    fn add(&mut self, bytes: u64) {
+    pub fn add(&mut self, bytes: u64) {
         self.done += bytes;
         self.emit(false);
     }
@@ -79,6 +79,24 @@ pub(crate) fn part_path(dest: &Path) -> PathBuf {
     let mut name = dest.file_name().unwrap_or_default().to_owned();
     name.push(".part");
     dest.with_file_name(name)
+}
+
+/// A write error, told apart when the drive is full: the `.part` stays, and the
+/// message says to free space and resume.
+fn write_error(name: &str, dest: &Path) -> impl FnOnce(std::io::Error) -> Error {
+    let context = writing(name);
+    let folder = dest.parent().unwrap_or(dest).to_path_buf();
+    move |source| {
+        if is_disk_full(&source) { Error::DiskFull { folder } } else { Error::Io { context, source } }
+    }
+}
+
+pub(crate) fn is_disk_full(error: &std::io::Error) -> bool {
+    // ERROR_HANDLE_DISK_FULL and ERROR_DISK_FULL on Windows, ENOSPC elsewhere.
+    let raw: &[i32] = if cfg!(windows) { &[39, 112] } else { &[28] };
+    error.kind() == std::io::ErrorKind::StorageFull
+        || error.kind() == std::io::ErrorKind::QuotaExceeded
+        || error.raw_os_error().is_some_and(|code| raw.contains(&code))
 }
 
 fn display_name(dest: &Path) -> String {
@@ -174,7 +192,7 @@ pub(crate) async fn fetch(
             .truncate(!append)
             .open(&part)
             .await
-            .map_err(io_err(writing(&name)))?;
+            .map_err(write_error(&name, file.dest))?;
 
         let mut stream = response.bytes_stream();
         loop {
@@ -191,12 +209,12 @@ pub(crate) async fn fetch(
                 out.flush().await.ok();
                 return Err(Error::Cancelled);
             }
-            out.write_all(&chunk).await.map_err(io_err(writing(&name)))?;
+            out.write_all(&chunk).await.map_err(write_error(&name, file.dest))?;
             hasher.update(&chunk);
             have += chunk.len() as u64;
             meter.add(chunk.len() as u64);
         }
-        out.flush().await.map_err(io_err(writing(&name)))?;
+        out.flush().await.map_err(write_error(&name, file.dest))?;
         break;
     }
 

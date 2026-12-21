@@ -1,18 +1,31 @@
-import { ArrowUp, Globe, GlobeOff, LoaderCircle, Square } from "lucide-react";
+import { ArrowUp, FolderClosed, FolderOpen, Globe, GlobeOff, LoaderCircle, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { compactCommand } from "../lib/compact";
+import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
+import { useMode } from "../lib/mode";
 import { useApp } from "../lib/store";
 import { useWeb } from "../lib/web";
+import { ContextGauge } from "./Compaction";
 import { ModelPicker } from "./ModelPicker";
+import { ModeMenu } from "./ModeMenu";
 import { cx, useNow } from "./ui";
 
 export function Composer() {
   const selectedId = useApp((s) => s.selectedId);
   const status = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.status);
+  // The Files toggle only means something for a thread on a project (or a new one about to be).
+  // A worktree outlives its project's removal from the app: the model still works there.
+  const hasProject = useApp((s) => {
+    if (!s.selectedId) return !!s.draftProjectId;
+    const thread = s.threads.find((t) => t.id === s.selectedId);
+    return !!thread?.projectId || !!thread?.worktree;
+  });
   const model = useApp((s) => s.model);
   const send = useApp((s) => s.send);
   const stop = useApp((s) => s.stop);
+  const compact = useApp((s) => s.compact);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -35,6 +48,11 @@ export function Composer() {
     if (!canSend) return;
     const content = text;
     setText("");
+    const command = compactCommand(content);
+    if (command) {
+      void compact(command.focus); // the bar above the box shows it, with Stop
+      return;
+    }
     setSending(true);
     const sent = await send(content);
     setSending(false);
@@ -45,7 +63,7 @@ export function Composer() {
     <div className="shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-3xl">
         {running && <RunningBar onStop={() => void stop()} />}
-        <div className="rounded-2xl border border-line bg-panel px-4 pt-3 pb-2.5 shadow-xl shadow-black/30 focus-within:border-[#35353c]">
+        <div className="@container rounded-2xl border border-line bg-panel px-4 pt-3 pb-2.5 shadow-xl shadow-shade focus-within:border-line-strong">
           <textarea
             ref={input}
             rows={1}
@@ -55,22 +73,31 @@ export function Composer() {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void submit();
+              } else if (e.key === "Tab" && e.shiftKey && hasProject && useFiles.getState().enabled) {
+                e.preventDefault();
+                useMode.getState().nextMode();
               }
             }}
             placeholder={model ? t("chat.placeholder") : t("chat.placeholderNoModel")}
             className="block w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint"
           />
-          <div className="mt-2 flex items-center gap-2">
-            <span className="text-[11px] text-faint">{t("chat.keyHint")}</span>
-            <div className="ml-auto flex items-center gap-1.5">
+          {/* When the panels leave little room, the hint goes first, then the labels, then the model's name. */}
+          <div className="relative mt-2 flex items-center gap-2">
+            <span className="hidden min-w-0 flex-1 truncate text-[11px] text-faint @2xl:block">
+              {text.startsWith("/") ? t("compact.slashHint") : t("chat.keyHint")}
+            </span>
+            <div className="ml-auto flex min-w-0 items-center gap-1.5">
+              {selectedId && <ContextGauge key={selectedId} threadId={selectedId} />}
+              {hasProject && <FilesToggle />}
               <WebToggle />
+              <ModeMenu hasProject={hasProject} />
               <ModelPicker />
               {running ? (
                 <button
                   type="button"
                   title={t("common.stop")}
                   onClick={() => void stop()}
-                  className="inline-flex size-8 items-center justify-center rounded-full bg-text text-bg hover:opacity-90"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-text text-bg hover:opacity-90"
                 >
                   <Square size={12} fill="currentColor" />
                 </button>
@@ -81,7 +108,7 @@ export function Composer() {
                   disabled={!canSend}
                   onClick={() => void submit()}
                   className={cx(
-                    "inline-flex size-8 items-center justify-center rounded-full transition-colors",
+                    "inline-flex size-8 shrink-0 items-center justify-center rounded-full transition-colors",
                     canSend ? "bg-text text-bg hover:opacity-90" : "bg-elev text-faint",
                   )}
                 >
@@ -113,19 +140,49 @@ function WebToggle() {
       title={enabled ? t("web.toggleOn") : t("web.toggleOff")}
       onClick={() => setEnabled(!enabled)}
       className={cx(
-        "flex items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-hover",
+        "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-hover",
         enabled ? "text-accent" : "text-faint hover:text-muted",
       )}
     >
       {enabled ? <Globe size={13} /> : <GlobeOff size={13} />}
-      <span>{t("web.toggleLabel")}</span>
+      <span className="hidden @lg:inline">{t("web.toggleLabel")}</span>
+    </button>
+  );
+}
+
+/** Files: whether the model may work on the project's files, as the mode allows, for the messages sent (remembered). */
+function FilesToggle() {
+  const enabled = useFiles((s) => s.enabled);
+  const setEnabled = useFiles((s) => s.setEnabled);
+  const { t } = useT();
+
+  return (
+    <button
+      type="button"
+      aria-pressed={enabled}
+      title={enabled ? t("files.toggleOn") : t("files.toggleOff")}
+      onClick={() => setEnabled(!enabled)}
+      className={cx(
+        "flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-hover",
+        enabled ? "text-accent" : "text-faint hover:text-muted",
+      )}
+    >
+      {enabled ? <FolderOpen size={13} /> : <FolderClosed size={13} />}
+      <span className="hidden @lg:inline">{t("files.toggleLabel")}</span>
     </button>
   );
 }
 
 function RunningBar({ onStop }: { onStop: () => void }) {
-  const startedAt = useApp((s) => (s.selectedId ? s.details[s.selectedId]?.messages.at(-1)?.createdAt : undefined));
+  const compacting = useApp((s) => !!s.threads.find((t) => t.id === s.selectedId)?.compacting);
+  const startedAt = useApp((s) => {
+    if (!s.selectedId) return undefined;
+    const last = s.details[s.selectedId]?.messages.at(-1);
+    // `/compact` starts no answer: it began when the thread last changed.
+    return last?.durationMs === undefined ? last?.createdAt : s.threads.find((t) => t.id === s.selectedId)?.updatedAt;
+  });
   const modelName = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.model?.model);
+  const needsYou = useApp((s) => !!s.threads.find((t) => t.id === s.selectedId)?.waiting);
   const now = useNow(1000);
   const { t } = useT();
 
@@ -133,7 +190,15 @@ function RunningBar({ onStop }: { onStop: () => void }) {
     <div className="mb-2 flex items-center gap-2 px-1 text-[12px] text-muted">
       <LoaderCircle size={13} className="animate-spin text-accent" />
       <span>
-        {modelName ? t("chat.answering", { model: modelName }) : t("chat.modelAnswering")}
+        {needsYou ? (
+          <span className="text-accent">{t("files.waitingDecision")}</span>
+        ) : compacting ? (
+          t("compact.running")
+        ) : modelName ? (
+          t("chat.answering", { model: modelName })
+        ) : (
+          t("chat.modelAnswering")
+        )}
         {startedAt !== undefined && ` · ${duration(Math.max(0, now - startedAt))}`}
       </span>
       <button

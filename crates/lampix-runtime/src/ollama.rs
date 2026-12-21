@@ -417,7 +417,7 @@ pub(crate) fn windows_uninstaller() -> Option<PathBuf> {
     paths::is_file(&path).then_some(path)
 }
 
-/// Starts `ollama serve` detached and hidden: it keeps running after LampixIA quits,
+/// Starts `ollama serve` detached and hidden: it keeps running after Djinio quits,
 /// like the tray app would. Output goes to `log`.
 pub(crate) fn spawn_serve(exe: &Path, log: &Path) -> std::io::Result<std::process::Child> {
     use std::process::Stdio;

@@ -1,5 +1,5 @@
 //! The system package manager behind installs: winget on Windows, Homebrew on macOS.
-//! Linux has no single one LampixIA can drive without root, so it gets install hints.
+//! Linux has no single one Djinio can drive without root, so it gets install hints.
 
 use std::path::PathBuf;
 

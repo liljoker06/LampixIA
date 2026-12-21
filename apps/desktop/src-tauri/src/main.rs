@@ -1,19 +1,25 @@
 // No console window behind the app in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod approvals;
 mod artifacts;
 mod commands;
+mod compact;
 mod error;
 mod events;
+mod knowledge;
 mod language;
 mod models;
+mod modes;
 mod runner;
 mod secrets;
 mod state;
+mod storage;
 mod tasks;
 mod tools;
 mod updates;
 mod web;
+mod worktrees;
 
 use lampix_core::Store;
 use tauri::{Manager, RunEvent};
@@ -32,11 +38,23 @@ fn main() {
             language::restore(&data_dir);
             let mut store = Store::open(data_dir.join("state.json"))?;
             store.recover_interrupted()?;
+            // Worktree folders deleted while the app was closed: forgotten, not fatal.
+            let pruned = worktrees::forget_vanished(&mut store).unwrap_or_else(|error| {
+                eprintln!("lampix: vanished worktrees not cleared: {error:#}");
+                Vec::new()
+            });
+            worktrees::prune_in_background(pruned);
+            // The software versions table and the model catalog (see knowledge.rs).
+            app.manage(knowledge::KnowledgeState::open(&data_dir)?);
             app.manage(state::AppState::new(store, data_dir)?);
+            knowledge::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::snapshot,
+            storage::storage_info,
+            storage::storage_move,
+            storage::storage_delete_unfinished,
             commands::add_project,
             commands::remove_project,
             commands::create_thread,
@@ -45,10 +63,15 @@ fn main() {
             commands::discover_models,
             commands::send_message,
             commands::stop_thread,
+            compact::compact_thread,
+            compact::context_usage,
             commands::repo_info,
             commands::open_in_editor,
+            approvals::tool_decide,
             models::hardware_info,
             models::hub_search,
+            models::hub_catalog,
+            models::catalog_capabilities,
             models::hub_model,
             models::runtimes_status,
             models::llama_variants,
@@ -76,12 +99,26 @@ fn main() {
             artifacts::artifact_put,
             artifacts::artifact_open_external,
             artifacts::artifact_save,
+            knowledge::knowledge_status,
+            knowledge::knowledge_install,
+            knowledge::knowledge_update,
+            knowledge::knowledge_remove,
+            knowledge::knowledge_set_settings,
             web::web_settings,
             web::web_set_settings,
             web::web_test_searxng,
+            worktrees::worktree_settings,
+            worktrees::worktree_set_settings,
+            worktrees::worktree_create,
+            worktrees::worktree_status,
+            worktrees::worktree_diff,
+            worktrees::worktree_commit,
+            worktrees::worktree_merge,
+            worktrees::worktree_remove,
+            worktrees::worktree_open_in_editor,
         ])
         .build(tauri::generate_context!())
-        .expect("LampixIA failed to start");
+        .expect("Djinio failed to start");
 
     app.run(|app, event| {
         if let RunEvent::Exit = event {

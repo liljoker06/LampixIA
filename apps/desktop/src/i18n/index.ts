@@ -5,7 +5,7 @@ import { catalog } from "./catalog";
 
 /**
  * UI language. English by default; French and Spanish too. The choice lives in
- * Settings and only changes what LampixIA writes: the model answers in the
+ * Settings and only changes what Djinio writes: the model answers in the
  * language the user writes in, whatever the UI language.
  */
 export type Lang = "en" | "fr" | "es";

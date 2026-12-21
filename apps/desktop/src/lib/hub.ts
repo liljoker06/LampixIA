@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { backendLanguage, useI18n } from "../i18n";
 import { api } from "./api";
 import { errorText } from "./format";
-import type { Device, HardwareInfo, HubHit, HubModel, SortBy } from "./types";
+import { onCatalogChange, useKnowledge } from "./knowledge";
+import type { CatalogView, Device, HardwareInfo, HubHit, HubModel, SortBy } from "./types";
 
 /** Context sizes offered in the hub and when loading a model, in tokens. */
 export const CONTEXTS = [4096, 8192, 16384, 32768, 131072];
@@ -11,29 +12,34 @@ const SETTINGS_KEY = "lampix.hub";
 const SORTS: SortBy[] = ["trending", "downloads", "recent", "likes"];
 const DEVICES: Device[] = ["auto", "gpu", "cpu"];
 
+/** The project's curated catalog ("Recommended"), or live search on Hugging Face. */
+export type HubMode = "recommended" | "live";
+
 interface Settings {
   sort: SortBy;
   context: number;
   device: Device;
+  mode: HubMode;
 }
 
 function loadSettings(): Settings {
-  const fallback: Settings = { sort: "trending", context: 8192, device: "auto" };
+  const fallback: Settings = { sort: "trending", context: 8192, device: "auto", mode: "recommended" };
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}") as Partial<Settings>;
     return {
       sort: SORTS.includes(saved.sort as SortBy) ? (saved.sort as SortBy) : fallback.sort,
       context: CONTEXTS.includes(saved.context as number) ? (saved.context as number) : fallback.context,
       device: DEVICES.includes(saved.device as Device) ? (saved.device as Device) : fallback.device,
+      mode: saved.mode === "live" ? "live" : fallback.mode,
     };
   } catch {
     return fallback;
   }
 }
 
-function saveSettings({ sort, context, device }: Settings) {
+function saveSettings({ sort, context, device, mode }: Settings) {
   try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sort, context, device }));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ sort, context, device, mode }));
   } catch {
     // Private mode or full storage: the settings just do not persist.
   }
@@ -51,6 +57,13 @@ interface HubState extends Settings {
   /** At least one search has answered, so an empty list means "no result". */
   searched: boolean;
 
+  /** The curated catalog, with what runs here; `null` until read, or when there is none. */
+  catalog: CatalogView | null;
+  /** "unavailable": never downloaded and out of reach, so the hub shows live search instead. */
+  catalogState: "idle" | "loading" | "ready" | "unavailable";
+  /** Recommended models shown for one use only ("coding"…); `null` for all. */
+  use: string | null;
+
   /** Repository shown in the detail panel. */
   openId: string | null;
   detail: HubModel | null;
@@ -62,6 +75,9 @@ interface HubState extends Settings {
   setSort(sort: SortBy): void;
   setContext(context: number): void;
   setDevice(device: Device): void;
+  setMode(mode: HubMode): void;
+  setUse(use: string | null): void;
+  loadCatalog(): Promise<void>;
   search(): Promise<void>;
   open(repoId: string | null): void;
   loadDetail(): Promise<void>;
@@ -71,8 +87,15 @@ interface HubState extends Settings {
 // models sends several, and they can come back in any order.
 let searchSeq = 0;
 let detailSeq = 0;
+let catalogSeq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let hardwareRequest: Promise<void> | null = null;
+/** Live results no longer match the text, context or hardware: search again when shown. */
+let liveStale = true;
+
+/** Whether the hub shows the recommendations: chosen, and a catalog is at hand. */
+export const showsRecommended = (s: Pick<HubState, "mode" | "catalogState">) =>
+  s.mode === "recommended" && s.catalogState !== "unavailable";
 
 export const useHub = create<HubState>((set, get) => ({
   ...loadSettings(),
@@ -84,6 +107,9 @@ export const useHub = create<HubState>((set, get) => ({
   searching: false,
   searchError: null,
   searched: false,
+  catalog: null,
+  catalogState: "idle",
+  use: null,
   openId: null,
   detail: null,
   detailLoading: false,
@@ -108,7 +134,9 @@ export const useHub = create<HubState>((set, get) => ({
   setText(text) {
     set({ text });
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void get().search(), 350);
+    // The recommendations are filtered as the user types, without asking Hugging Face.
+    if (showsRecommended(get())) liveStale = true;
+    else searchTimer = setTimeout(() => void get().search(), 350);
   },
 
   setSort(sort) {
@@ -120,21 +148,53 @@ export const useHub = create<HubState>((set, get) => ({
   setContext(context) {
     set({ context });
     saveSettings(get());
-    void get().search();
+    refresh(get());
     void get().loadDetail();
   },
 
   setDevice(device) {
     set({ device });
     saveSettings(get());
-    void get().search();
+    refresh(get());
     void get().loadDetail();
+  },
+
+  setMode(mode) {
+    set({ mode });
+    saveSettings(get());
+    if (mode === "live" && liveStale) void get().search();
+    if (mode === "recommended" && get().catalogState !== "ready") void get().loadCatalog();
+  },
+
+  setUse(use) {
+    set({ use });
+  },
+
+  async loadCatalog() {
+    const { context, device } = get();
+    const seq = ++catalogSeq;
+    // Only the first time: out of reach, the live search stays in place while it is tried again.
+    if (get().catalogState === "idle") set({ catalogState: "loading" });
+    try {
+      const catalog = await api.hubCatalog(context, device);
+      if (seq !== catalogSeq) return;
+      set({ catalog, catalogState: catalog ? "ready" : "unavailable" });
+      // The first catalog downloaded tells the model picker which models can't call tools.
+      if (catalog && useKnowledge.getState().capabilities.length === 0) void useKnowledge.getState().loadCapabilities();
+    } catch {
+      // Silent: live search takes over, as when the catalog was never published.
+      if (seq !== catalogSeq) return;
+      set({ catalogState: get().catalog ? "ready" : "unavailable" });
+    }
+    const hub = get();
+    if (!showsRecommended(hub) && liveStale) void hub.search();
   },
 
   async search() {
     clearTimeout(searchTimer);
     const { text, sort, context, device } = get();
     const seq = ++searchSeq;
+    liveStale = false;
     set({ searching: true, searchError: null });
     try {
       const hits = await api.hubSearch(text.trim(), sort, context, device);
@@ -172,6 +232,18 @@ export const useHub = create<HubState>((set, get) => ({
     }
   },
 }));
+
+/** The fit verdicts follow the context and hardware: read again what is shown, the rest when it is. */
+function refresh(hub: HubState) {
+  if (hub.catalogState !== "idle") void hub.loadCatalog();
+  if (showsRecommended(hub)) liveStale = true;
+  else void hub.search();
+}
+
+// A newer catalog arrived in the background.
+onCatalogChange(() => {
+  if (useHub.getState().catalogState !== "idle") void useHub.getState().loadCatalog();
+});
 
 // Errors are written by the backend in the language active when they were fetched:
 // ask again in the new language, so the screen does not mix two. Results carry no

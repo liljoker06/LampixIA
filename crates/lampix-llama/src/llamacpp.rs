@@ -316,9 +316,9 @@ impl LlamaCpp {
             id: RuntimeId::LlamaCpp,
             name: tr!("llama.cpp (built-in)", "llama.cpp (intégré)", "llama.cpp (integrado)"),
             summary: tr!(
-                "Built-in runtime: LampixIA downloads and runs it itself, with no system install.",
-                "Moteur intégré : LampixIA le télécharge et le lance lui-même, sans installation système.",
-                "Motor integrado: LampixIA lo descarga y lo ejecuta por sí mismo, sin instalación en el sistema.",
+                "Built-in runtime: Djinio downloads and runs it itself, with no system install.",
+                "Moteur intégré : Djinio le télécharge et le lance lui-même, sans installation système.",
+                "Motor integrado: Djinio lo descarga y lo ejecuta por sí mismo, sin instalación en el sistema.",
             ),
             website: "https://github.com/ggml-org/llama.cpp".into(),
             supported: platform.is_some(),

@@ -13,6 +13,92 @@
   --color-muted: #8e8e97;
   --color-faint: #5d5d66;
   --color-accent: #f59e0b;
+  /* On the accent: the main buttons. */
+  --color-on-accent: #000000;
+  --color-accent-hover: #fbbf24;
+  /* Around what is being typed in. */
+  --color-line-strong: #35353c;
+  --color-code: #0e0e10;
+  --color-shade: rgb(0 0 0 / 0.55);
+  /* How much of its own colour a project badge keeps for its letters. */
+  --badge-ink: 100%;
+}
+
+/* The other themes (src/lib/theme.ts). `night` is the one above, repeated for the previews
+   in Settings, which show each theme inside another. */
+[data-theme] {
+  color-scheme: dark;
+}
+[data-theme="night"] {
+  --color-bg: #0b0b0c;
+  --color-panel: #111113;
+  --color-elev: #19191c;
+  --color-hover: #1f1f23;
+  --color-line: #25252a;
+  --color-text: #e8e8ec;
+  --color-muted: #8e8e97;
+  --color-faint: #5d5d66;
+  --color-accent: #f59e0b;
+}
+[data-theme="genie"] {
+  --color-bg: #080d1c;
+  --color-panel: #0d1428;
+  --color-elev: #151e39;
+  --color-hover: #1b2648;
+  --color-line: #232f56;
+  --color-text: #e4eafc;
+  --color-muted: #94a2cd;
+  --color-faint: #6675a6;
+  --color-accent: #5eb1ff;
+  --color-on-accent: #04101f;
+  --color-accent-hover: #8cc8ff;
+  --color-line-strong: #34447a;
+  --color-code: #0a1022;
+}
+[data-theme="day"] {
+  --color-bg: #fbfaf8;
+  --color-panel: #ffffff;
+  --color-elev: #f3f1ed;
+  --color-hover: #ebe8e2;
+  --color-line: #e2ded6;
+  --color-text: #1f1c18;
+  --color-muted: #625c53;
+  --color-faint: #7d766b;
+  --color-accent: #ad4e06;
+  --color-code: #f6f4f0;
+}
+[data-theme="desert"] {
+  --color-bg: #f5ecdb;
+  --color-panel: #fbf5e9;
+  --color-elev: #eee2cb;
+  --color-hover: #e6d7ba;
+  --color-line: #dccba9;
+  --color-text: #33261a;
+  --color-muted: #6d5a43;
+  --color-faint: #857055;
+  --color-accent: #a8480c;
+  --color-code: #f0e5d0;
+}
+/* On a light background, the pale colours of messages and states need their dark versions. */
+[data-theme="day"],
+[data-theme="desert"] {
+  color-scheme: light;
+  --color-on-accent: #ffffff;
+  --color-accent-hover: #913f04;
+  --color-line-strong: #b9b0a0;
+  --color-shade: rgb(60 45 25 / 0.18);
+  --badge-ink: 55%;
+  --color-red-200: #7f1d1d;
+  --color-red-300: #b01c1c;
+  --color-red-400: #c42525;
+  --color-amber-100: #6b3410;
+  --color-amber-200: #7c3a0c;
+  --color-amber-300: #96480a;
+  --color-amber-400: #a8560a;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #046c4e;
+  --color-emerald-400: #04795a;
+  --color-sky-300: #0b628f;
 }
 
 html,
@@ -40,7 +126,7 @@ input,
 }
 
 ::selection {
-  background: rgb(245 158 11 / 0.3);
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
 ::-webkit-scrollbar {
@@ -50,7 +136,7 @@ input,
 ::-webkit-scrollbar-thumb {
   border: 3px solid transparent;
   border-radius: 8px;
-  background: #2a2a30 content-box;
+  background: color-mix(in srgb, var(--color-muted) 32%, transparent) content-box;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -115,7 +201,7 @@ input,
   padding: 12px 14px;
   border: 1px solid var(--color-line);
   border-radius: 10px;
-  background: #0e0e10;
+  background: var(--color-code);
 }
 .md pre code {
   padding: 0;

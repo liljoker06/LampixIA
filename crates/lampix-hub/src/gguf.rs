@@ -3,10 +3,11 @@
 //! kilobytes, before the (large) tokenizer arrays.
 
 use lampix_i18n::tr;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// Also read back from the curated catalog (`lampix-knowledge`): absent keys stay unknown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GgufMeta {
     pub architecture: Option<String>,
     /// `general.type`: "model", or "adapter" for LoRA files.

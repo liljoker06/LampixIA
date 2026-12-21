@@ -1,4 +1,4 @@
-//! LampixIA domain: projects, threads, messages, their persistence, and the
+//! Djinio domain: projects, threads, messages, their persistence, and the
 //! context handed to the model on every request.
 
 mod context;
@@ -6,10 +6,10 @@ mod model;
 mod store;
 mod task;
 
-pub use context::{PromptContext, local_now, system_prompt};
+pub use context::{Mode, PromptContext, local_now, system_prompt};
 pub use model::{
-    Message, ModelRef, Project, Role, Source, StepStatus, Thread, ThreadStatus, ThreadSummary,
-    ToolStep, UNTITLED,
+    Compaction, FileFacts, Message, ModelRef, Project, Role, Source, StepStatus, Thread, ThreadStatus, ThreadSummary,
+    ToolStep, UNTITLED, Worktree,
 };
 pub use store::{Data, Missing, Store, StoreError};
 pub use task::{Cancel, Progress, RuntimeId, RuntimeStatus};

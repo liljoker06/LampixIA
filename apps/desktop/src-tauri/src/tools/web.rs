@@ -1,15 +1,14 @@
-//! The tools the model can call while it answers: `web_search` and `fetch_url`.
-//!
-//! Each call becomes a [`ToolStep`] the UI shows (what was searched or read, and
-//! the pages found), and a text result sent back to the model.
+//! The web tools: `web_search` and `fetch_url`. Their steps list the pages found
+//! or read.
 
 use std::fmt::Write as _;
 
-use lampix_core::{Source, StepStatus, ToolStep};
-use lampix_i18n::tr;
+use lampix_core::{Source, ToolStep};
 use lampix_inference::{ToolCall, ToolSpec};
-use lampix_web::{FetchOptions, SearchOptions, SearchSource, Web};
+use lampix_web::{FetchOptions, SearchOptions};
 use serde::Deserialize;
+
+use super::{Toolbox, invalid_arguments, parse};
 
 pub const WEB_SEARCH: &str = "web_search";
 pub const FETCH_URL: &str = "fetch_url";
@@ -63,54 +62,22 @@ struct FetchArgs {
     url: String,
 }
 
-/// What the app needs to run a call.
-pub struct Toolbox<'a> {
-    pub web: &'a Web,
-    pub source: SearchSource,
-    /// The most text one page may add to the conversation, sized to the model's context.
-    pub page_chars: usize,
+pub fn handles(name: &str) -> bool {
+    matches!(name, WEB_SEARCH | FETCH_URL)
 }
 
-/// The step shown while a call runs, before its result is known.
-pub fn start(call: &ToolCall) -> ToolStep {
-    let input = match call.name.as_str() {
-        WEB_SEARCH => parse::<SearchArgs>(&call.arguments).map(|a| a.query).unwrap_or_default(),
-        FETCH_URL => parse::<FetchArgs>(&call.arguments).map(|a| a.url).unwrap_or_default(),
-        _ => String::new(),
-    };
-    ToolStep {
-        id: call.id.clone(),
-        tool: call.name.clone(),
-        input,
-        status: StepStatus::Running,
-        sources: Vec::new(),
-        error: None,
+/// What the step shows while the call runs: the query or the address.
+pub fn input(call: &ToolCall) -> Option<String> {
+    match call.name.as_str() {
+        WEB_SEARCH => parse::<SearchArgs>(&call.arguments).ok().map(|a| a.query),
+        FETCH_URL => parse::<FetchArgs>(&call.arguments).ok().map(|a| a.url),
+        _ => None,
     }
 }
 
-/// Runs the call, completes its step and returns the text for the model.
-pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> String {
-    let result = match call.name.as_str() {
-        WEB_SEARCH => search(toolbox, call, step).await,
-        FETCH_URL => fetch(toolbox, call, step).await,
-        other => Err(tr!(
-            "There is no tool named \"{other}\".",
-            "Il n'y a pas d'outil nommé « {other} ».",
-            "No hay ninguna herramienta llamada «{other}».",
-        )),
-    };
-    match result {
-        Ok(text) => {
-            step.status = StepStatus::Done;
-            text
-        }
-        Err(error) => {
-            step.status = StepStatus::Failed;
-            step.error = Some(error.clone());
-            // The model reads it too: it can try another query or another page.
-            format!("Error: {error}")
-        }
-    }
+/// Runs a call [`handles`] accepts and lists the pages found or read in the step.
+pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> Result<String, String> {
+    if call.name == WEB_SEARCH { search(toolbox, call, step).await } else { fetch(toolbox, call, step).await }
 }
 
 async fn search(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> Result<String, String> {
@@ -175,33 +142,10 @@ fn format_page(page: &lampix_web::Page) -> String {
     text
 }
 
-fn parse<T: for<'de> Deserialize<'de>>(arguments: &str) -> Result<T, String> {
-    serde_json::from_str(arguments).map_err(|_| invalid_arguments(arguments))
-}
-
-fn invalid_arguments(arguments: &str) -> String {
-    tr!(
-        "The tool was called with arguments it doesn't understand: {arguments}",
-        "L'outil a été appelé avec des arguments qu'il ne comprend pas : {arguments}",
-        "La herramienta se llamó con argumentos que no entiende: {arguments}",
-    )
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn call(name: &str, arguments: &str) -> ToolCall {
-        ToolCall { id: "call_0".into(), name: name.into(), arguments: arguments.into() }
-    }
-
-    #[test]
-    fn steps_show_the_query_or_the_address() {
-        assert_eq!(start(&call(WEB_SEARCH, r#"{"query":"rust 2026"}"#)).input, "rust 2026");
-        assert_eq!(start(&call(FETCH_URL, r#"{"url":"https://example.org"}"#)).input, "https://example.org");
-        let broken = start(&call(WEB_SEARCH, "{not json"));
-        assert_eq!((broken.input.as_str(), broken.status), ("", StepStatus::Running));
-    }
 
     #[test]
     fn specs_describe_both_tools() {

@@ -5,14 +5,19 @@ mod chat;
 mod endpoint;
 mod sse;
 mod tools;
+mod window;
 
 use lampix_i18n::{pick, tr};
 
-pub use chat::{ChatEvent, ChatMessage, ChatOutcome, ChatRole, chat_stream, chat_stream_tools};
+pub use chat::{
+    ChatEvent, ChatMessage, ChatOptions, ChatOutcome, ChatRole, Effort, Thinking, Usage, chat_stream,
+    chat_stream_tools, chat_stream_with,
+};
 pub use endpoint::{
     Endpoint, EndpointStatus, RuntimeKind, default_endpoints, discover, list_models, probe,
 };
 pub use tools::{ToolCall, ToolSpec};
+pub use window::{context_window, preload};
 
 /// Errors from the inference client. Messages are shown to the user, in the
 /// language of the moment they are displayed.
@@ -57,6 +62,22 @@ impl std::fmt::Display for Error {
     }
 }
 
+impl Error {
+    /// The server refused because the conversation is longer than the model's context
+    /// window. (Ollama never says so: it drops the oldest messages silently.)
+    pub fn is_too_long(&self) -> bool {
+        let (Self::Status { message, .. } | Self::Server(message)) = self else {
+            return false;
+        };
+        let message = message.to_lowercase();
+        // llama.cpp: "the request exceeds the available context size"; vLLM: "This model's
+        // maximum context length is…"; LM Studio: "…when context the overflows", "n_ctx".
+        ["context size", "context length", "context window", "context the overflows", "n_ctx", "n_keep"]
+            .iter()
+            .any(|words| message.contains(words))
+    }
+}
+
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 /// `reqwest` hides the useful part ("connection refused"…) in the source chain.
@@ -77,6 +98,16 @@ mod tests {
     use lampix_i18n::{Lang, with_lang};
 
     use super::*;
+
+    #[test]
+    fn knows_when_the_conversation_is_too_long() {
+        let status = |message: &str| Error::Status { status: 400, message: message.into() };
+        assert!(status("the request exceeds the available context size, try increasing it").is_too_long());
+        assert!(status("This model's maximum context length is 4096 tokens.").is_too_long());
+        assert!(Error::Server("Trying to keep the first 5000 tokens when context the overflows.".into()).is_too_long());
+        assert!(!status("model not found").is_too_long());
+        assert!(!Error::Invalid("context size".into()).is_too_long());
+    }
 
     #[test]
     fn messages_follow_the_language() {

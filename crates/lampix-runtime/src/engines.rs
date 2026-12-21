@@ -52,7 +52,7 @@ impl fmt::Debug for Engines {
 
 /// What the package manager said about a runtime.
 enum Lookup {
-    /// No package manager LampixIA can drive here.
+    /// No package manager Djinio can drive here.
     NoManager,
     /// The manager did not answer in time.
     Unknown,
@@ -77,7 +77,7 @@ impl Engines {
     /// The runtimes handled here, in the order the app shows them.
     pub const IDS: [RuntimeId; 3] = [RuntimeId::Ollama, RuntimeId::LmStudio, RuntimeId::Vllm];
 
-    /// `data_dir` is LampixIA's data folder (managed installs and logs go under it).
+    /// `data_dir` is Djinio's data folder (managed installs and logs go under it).
     pub fn new(client: reqwest::Client, data_dir: PathBuf) -> Self {
         Self {
             inner: Arc::new(Inner {
@@ -708,7 +708,7 @@ fn name(id: RuntimeId) -> &'static str {
 fn base(id: RuntimeId) -> RuntimeStatus {
     let (summary, website) = match id {
         RuntimeId::LlamaCpp => (
-            pick("Runtime built into LampixIA.", "Moteur intégré à LampixIA.", "Motor integrado en LampixIA."),
+            pick("Runtime built into Djinio.", "Moteur intégré à Djinio.", "Motor integrado en Djinio."),
             "https://github.com/ggml-org/llama.cpp",
         ),
         RuntimeId::Ollama => (
@@ -1005,6 +1005,6 @@ mod tests {
         assert_eq!(stopping(RuntimeId::Ollama), "Stopping Ollama…");
         assert_eq!(with_lang(Lang::Fr, || stopping(RuntimeId::Ollama)), "Arrêt d'Ollama…");
         assert_eq!(with_lang(Lang::Es, || port_label(1234)), "puerto 1234");
-        assert_eq!(with_lang(Lang::Es, || base(RuntimeId::LlamaCpp).summary), "Motor integrado en LampixIA.");
+        assert_eq!(with_lang(Lang::Es, || base(RuntimeId::LlamaCpp).summary), "Motor integrado en Djinio.");
     }
 }

@@ -8,7 +8,7 @@
 //! - [`Web::fetch`] downloads a page with plain HTTP (no browser), keeps its main
 //!   content and turns it into light Markdown for the model.
 //!
-//! LampixIA is an honest client: its User-Agent says who it is, it paces its requests
+//! Djinio is an honest client: its User-Agent says who it is, it paces its requests
 //! to each engine, and an engine that answers with a CAPTCHA or refuses it is reported
 //! as unavailable and left alone for a while, never worked around.
 //!
@@ -94,8 +94,8 @@ impl Default for Config {
 }
 
 impl Web {
-    /// `user_agent` names LampixIA to the sites it visits, such as
-    /// `LampixIA/0.1.4 (+https://github.com/liljoker06/LampixIA)`.
+    /// `user_agent` names Djinio to the sites it visits, such as
+    /// `Djinio/0.1.4 (+https://github.com/liljoker06/LampixIA)`.
     pub fn new(user_agent: &str) -> Result<Self> {
         Self::with_config(user_agent, Config::default())
     }
@@ -307,9 +307,9 @@ impl fmt::Display for Error {
                 "solo se pueden leer direcciones http y https, no {scheme}:",
             ),
             Self::Blocked { host } => tr!(
-                "{host} is not a public internet address: LampixIA only reads public web pages, never this computer, its local network or private addresses",
-                "{host} n'est pas une adresse internet publique : LampixIA ne lit que des pages web publiques, jamais cet ordinateur, son réseau local ni des adresses privées",
-                "{host} no es una dirección pública de internet: LampixIA solo lee páginas web públicas, nunca este equipo, su red local ni direcciones privadas",
+                "{host} is not a public internet address: Djinio only reads public web pages, never this computer, its local network or private addresses",
+                "{host} n'est pas une adresse internet publique : Djinio ne lit que des pages web publiques, jamais cet ordinateur, son réseau local ni des adresses privées",
+                "{host} no es una dirección pública de internet: Djinio solo lee páginas web públicas, nunca este equipo, su red local ni direcciones privadas",
             ),
             Self::TooManyRedirects => {
                 let max = MAX_REDIRECTS;
@@ -339,9 +339,9 @@ impl fmt::Display for Error {
                 "este tipo de archivo ({content_type}) aún no se puede leer: solo las páginas web y los archivos de texto",
             ),
             Self::BotCheck { url } => tr!(
-                "{url} asks to prove a human is visiting (CAPTCHA or browser check), which LampixIA does not get around: try another source",
-                "{url} demande de prouver qu'un humain visite la page (CAPTCHA ou vérification du navigateur), ce que LampixIA ne contourne pas : essayez une autre source",
-                "{url} pide demostrar que la visita una persona (CAPTCHA o comprobación del navegador), algo que LampixIA no elude: prueba otra fuente",
+                "{url} asks to prove a human is visiting (CAPTCHA or browser check), which Djinio does not get around: try another source",
+                "{url} demande de prouver qu'un humain visite la page (CAPTCHA ou vérification du navigateur), ce que Djinio ne contourne pas : essayez une autre source",
+                "{url} pide demostrar que la visita una persona (CAPTCHA o comprobación del navegador), algo que Djinio no elude: prueba otra fuente",
             ),
             Self::EmptyQuery => {
                 return f.write_str(pick("the search is empty", "la recherche est vide", "la búsqueda está vacía"));
@@ -372,9 +372,9 @@ impl fmt::Display for Error {
                 "SearXNG ({base}) rechaza los resultados JSON (403). Actívalos en su settings.yml: en `search:`, añade `json` a `formats` (por ejemplo `formats: [html, json]`) y reinicia SearXNG.",
             ),
             Self::SearxngLimited { base } => tr!(
-                "SearXNG ({base}) refuses too many requests (429): its bot limiter blocks LampixIA. On your own instance, set `limiter: false` under `server:` in settings.yml, or add this computer's address to the limiter's pass list.",
-                "SearXNG ({base}) refuse les requêtes trop nombreuses (429) : son limiteur anti-robots bloque LampixIA. Sur votre propre instance, mettez `limiter: false` sous `server:` dans settings.yml, ou ajoutez l'adresse de cet ordinateur à la liste autorisée du limiteur.",
-                "SearXNG ({base}) rechaza demasiadas solicitudes (429): su limitador antibots bloquea LampixIA. En tu propia instancia, pon `limiter: false` en `server:` en settings.yml, o añade la dirección de este equipo a la lista permitida del limitador.",
+                "SearXNG ({base}) refuses too many requests (429): its bot limiter blocks Djinio. On your own instance, set `limiter: false` under `server:` in settings.yml, or add this computer's address to the limiter's pass list.",
+                "SearXNG ({base}) refuse les requêtes trop nombreuses (429) : son limiteur anti-robots bloque Djinio. Sur votre propre instance, mettez `limiter: false` sous `server:` dans settings.yml, ou ajoutez l'adresse de cet ordinateur à la liste autorisée du limiteur.",
+                "SearXNG ({base}) rechaza demasiadas solicitudes (429): su limitador antibots bloquea Djinio. En tu propia instancia, pon `limiter: false` en `server:` en settings.yml, o añade la dirección de este equipo a la lista permitida del limitador.",
             ),
             Self::SearxngStatus { base, status } => {
                 let status = status_text(*status);
@@ -512,7 +512,7 @@ mod tests {
         fn shareable<T: Send + Sync + Clone + 'static>() {}
         fn send<T: Send>(_: T) {}
         shareable::<Web>();
-        let web = Web::new("LampixIA-tests").unwrap();
+        let web = Web::new("Djinio-tests").unwrap();
         let base = url::Url::parse("http://localhost:8888/").unwrap();
         send(web.search("q", &SearchOptions::default()));
         send(web.fetch("https://example.com/", &FetchOptions::default()));

@@ -41,7 +41,7 @@ export function RuntimesView() {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 px-5">
+      <header className="view-header flex h-12 shrink-0 items-center gap-3 px-5">
         <span className="font-medium">{t("runtimes.title")}</span>
         <IconButton title={t("common.refresh")} onClick={() => void refreshRuntimes()}>
           <RefreshCw size={13} className={loading ? "animate-spin" : undefined} />
@@ -99,7 +99,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
   async function confirmInstall() {
     const yes = await ask(
       t(runtime.managed ? "runtimes.confirmInstall" : "runtimes.confirmInstallPackage", { name: runtime.name }),
-      { title: "LampixIA", kind: "info", okLabel: t("common.install"), cancelLabel: t("common.cancel") },
+      { title: "Djinio", kind: "info", okLabel: t("common.install"), cancelLabel: t("common.cancel") },
     );
     if (yes) await install(runtime.id);
   }
@@ -109,7 +109,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
       name: runtime.name,
     });
     const yes = await ask(message, {
-      title: "LampixIA",
+      title: "Djinio",
       kind: "warning",
       okLabel: t("common.uninstall"),
       cancelLabel: t("common.cancel"),

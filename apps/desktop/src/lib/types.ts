@@ -28,6 +28,37 @@ export interface Message {
   steps?: ToolStep[];
   /** How the answer was made, already in the user's language (e.g. "answered without the web"). */
   notice?: string;
+  /** Answered in Plan mode, with the project's files at hand: the plan can be carried out. */
+  plan?: boolean;
+}
+
+/** What the model may do to the project's files, and when it asks first. */
+export type Mode = "manual" | "acceptEdits" | "plan" | "auto";
+/** How hard a reasoning model thinks before it answers. */
+export type Effort = "off" | "low" | "medium" | "high";
+
+/** A summary that stands in for the beginning of a conversation when it goes to the model. */
+export interface Compaction {
+  id: string;
+  /** The last message it covers (with everything before it). */
+  through: string;
+  summary: string;
+  model: ModelRef;
+  /** Made by the app because the context was filling up; absent when the user asked for it. */
+  auto?: boolean;
+  tokensBefore: number;
+  tokensAfter: number;
+  createdAt: number;
+}
+
+/** How full the model's context is (estimated tokens, set right by the server's counts). */
+export interface ContextUsage {
+  used: number;
+  /** `null` when the server doesn't tell, or before the model is loaded. */
+  window: number | null;
+  /** Where automatic compaction starts. */
+  limit: number | null;
+  canCompact: boolean;
 }
 
 export interface ThreadSummary {
@@ -39,10 +70,18 @@ export interface ThreadSummary {
   messageCount: number;
   createdAt: number;
   updatedAt: number;
+  /** A change to the project's files waits for the user's decision in the answer running. */
+  waiting?: boolean;
+  /** The thread's own git worktree; absent when it works in the project folder. */
+  worktree?: Worktree;
+  /** A summary of the conversation is being written. */
+  compacting?: boolean;
 }
 
 export interface Thread extends Omit<ThreadSummary, "messageCount"> {
   messages: Message[];
+  /** Oldest first; absent when the conversation was never compacted. */
+  compactions?: Compaction[];
 }
 
 export interface Snapshot {
@@ -93,6 +132,7 @@ export type ThreadEvent =
       notice: string | null;
     }
   | { type: "messageDone"; threadId: string; message: Message }
+  | { type: "compacted"; threadId: string; compaction: Compaction }
   | { type: "updated"; thread: ThreadSummary };
 
 // ── Hardware, model hub, runtimes and tasks (milestone 2) ──────────────────
@@ -101,7 +141,7 @@ export type Device = "auto" | "gpu" | "cpu";
 export type SortBy = "trending" | "downloads" | "recent" | "likes";
 export type Verdict = "gpu" | "hybrid" | "cpu" | "noGpu" | "tooBig";
 export type RuntimeId = "llama-cpp" | "ollama" | "lm-studio" | "vllm";
-/** Where a downloaded model goes: LampixIA's own library or Ollama. */
+/** Where a downloaded model goes: Djinio's own library or Ollama. */
 export type Target = "lampix" | "ollama";
 
 export interface Gpu {
@@ -211,6 +251,8 @@ export interface HubModel {
   fits: Fit[];
   /** Quants of this repository already installed, per target. */
   installed: { lampix: string[]; ollama: string[] };
+  /** What the curated catalog says of it, when it is listed there (its details then come from it). */
+  catalog?: CatalogInfo | null;
 }
 
 export interface RuntimeStatus {
@@ -224,7 +266,7 @@ export interface RuntimeStatus {
   version: string | null;
   updateAvailable: string | null;
   running: boolean;
-  /** Installed inside LampixIA's own folder (no system install). */
+  /** Installed inside Djinio's own folder (no system install). */
   managed: boolean;
   canInstall: boolean;
   installHint: string | null;
@@ -275,7 +317,7 @@ export interface LocalModels {
   ollamaReachable: boolean;
 }
 
-/** The model loaded in LampixIA's built-in llama.cpp server. */
+/** The model loaded in Djinio's built-in llama.cpp server. */
 export interface ServerInfo {
   modelId: string;
   alias: string;
@@ -285,7 +327,15 @@ export interface ServerInfo {
   port: number;
 }
 
-export type TaskKind = "runtime-install" | "runtime-uninstall" | "runtime-update" | "model-install";
+export type TaskKind =
+  | "runtime-install"
+  | "runtime-uninstall"
+  | "runtime-update"
+  | "model-install"
+  /** Downloading the software versions table. */
+  | "knowledge-update"
+  /** Moving the models to another folder or drive. */
+  | "models-move";
 export type TaskState = "running" | "done" | "error" | "cancelled";
 
 export interface Progress {
@@ -317,7 +367,7 @@ export interface HfTokenStatus {
   error: string | null;
 }
 
-// ── LampixIA's own updates (signed releases on GitHub) ─────────────────────
+// ── Djinio's own updates (signed releases on GitHub) ─────────────────────
 
 export interface UpdateSettings {
   /** Look for a new version at startup, then every few hours. */
@@ -345,8 +395,9 @@ export type UpdateEvent =
 // ── Web search and page reading (milestone 3) ──────────────────────────────
 
 /** The tools the model may call while it answers; other names may come from newer backends. */
-export type ToolName = "web_search" | "fetch_url";
-export type StepStatus = "running" | "done" | "failed";
+export type ToolName = "web_search" | "fetch_url" | FileToolName | "software_versions";
+/** `waiting`: a change waits for the user to accept or reject it; `rejected`: they did. */
+export type StepStatus = "running" | "waiting" | "done" | "failed" | "rejected";
 
 /** A web page a step found (a search result) or read (the page itself, at its final address). */
 export interface Source {
@@ -365,7 +416,32 @@ export interface ToolStep {
   /** Absent when empty. */
   sources?: Source[];
   error?: string;
+  /** A change to a project file, as a unified diff (from `/dev/null` for a new file). */
+  diff?: string;
+  /** Why Auto mode asks about this change, already in the user's language. */
+  reason?: string;
+  /** What a file tool saw. */
+  files?: FileFacts;
 }
+
+// ── The project's files (src-tauri/src/tools/files.rs) ─────────────────────
+
+export type FileToolName = "list_files" | "search_files" | "read_file" | "edit_file" | "write_file";
+
+/** What a file tool saw, for its step (the model gets the text itself). */
+export interface FileFacts {
+  /** Entries listed, matches found, or the lines of the file read. */
+  count: number;
+  /** The first and last lines read. */
+  lines?: [number, number];
+  /** The files with matches, for a search (the first ones). */
+  paths?: string[];
+  /** There was more than shown: the listing or the search was cut, or the file read in part. */
+  more?: boolean;
+}
+
+/** The user's say on a change the model proposed; `acceptAll` covers the rest of the answer too. */
+export type Decision = "accept" | "reject" | "acceptAll";
 
 /** Where web searches go: the built-in metasearch engine, or the user's own SearXNG instance. */
 export type WebSource = "builtIn" | "searxng";
@@ -383,3 +459,183 @@ export type ArtifactKind = "html" | "svg";
 
 /** "Save to project": an existing file is only replaced once the user agrees. */
 export type ArtifactSaveResult = { status: "saved"; path: string } | { status: "exists" };
+
+// ── A git worktree per thread (src-tauri/src/worktrees.rs, crates/lampix-git) ──
+
+/** A checkout of its own for a thread, on a branch of its own, in Djinio's data folder. */
+export interface Worktree {
+  /** The worktree's root folder. */
+  path: string;
+  branch: string;
+  /** The branch the project was on when the worktree was made: where the work is merged. */
+  baseBranch: string;
+  baseCommit: string;
+  /** The project's place in the repository when it is a subfolder of it ("apps/web"); absent at the root. */
+  subdir?: string;
+  createdAt: number;
+}
+
+/** A file that differs from the base (where the branch and the base branch last met). */
+export interface WorktreeFile {
+  /** Relative to the worktree's root, `/`-separated. */
+  path: string;
+  kind: "added" | "modified" | "deleted";
+  /** `null` for a binary (or huge) file. */
+  added: number | null;
+  removed: number | null;
+  /** Not committed yet: in the index, in the file only, or new to git. */
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+}
+
+export interface WorktreeStatus {
+  branch: string;
+  /** Sorted by path, committed or not. */
+  files: WorktreeFile[];
+  added: number;
+  removed: number;
+  /** Files with changes not committed yet. */
+  uncommitted: number;
+  /** Commits the base branch doesn't have yet. */
+  ahead: number;
+  /** Commits the base branch got since (a merge may then conflict). */
+  behind: number;
+  /** Commits lost if the thread's own branch is deleted (`ahead` is about the branch checked out). */
+  unmerged: number;
+}
+
+/** What removing a worktree may do; the user agrees to each loss on its own. */
+export interface WorktreeRemoval {
+  deleteBranch: boolean;
+  /** Agreed to lose the files not committed. */
+  discardUncommitted: boolean;
+  /** Agreed to lose the branch's commits not merged into the base. */
+  discardCommits: boolean;
+}
+
+/** A unified diff, cut past a size limit. */
+export interface WorktreeDiff {
+  text: string;
+  truncated: boolean;
+}
+
+export type MergeOutcome =
+  | { status: "merged"; commit: string }
+  | { status: "upToDate" }
+  /** The merge was undone (`git merge --abort`). */
+  | { status: "conflicts"; files: string[] };
+
+export interface WorktreeSettings {
+  /** New threads in a git project start in a worktree. */
+  auto: boolean;
+}
+
+// ── Software versions and the curated model catalog (src-tauri/src/knowledge.rs) ──
+
+/** Where published data comes from, credited with its license. */
+export interface DataSource {
+  id: string;
+  name: string;
+  url: string | null;
+  license: string | null;
+  /** Products, models… taken from it. */
+  items: number | null;
+  updatedAt: string | null;
+}
+
+/** The software versions table on this computer. */
+export interface VersionsInstalled {
+  /** The day it was published, "2026-12-21". */
+  version: string;
+  generatedAt: string;
+  /** When it was downloaded, in ms. */
+  installedAt: number;
+  /** Bytes on disk. */
+  size: number;
+  products: number;
+  sources: DataSource[];
+}
+
+/** The latest table published, from the last manifest read. */
+export interface VersionsLatest {
+  version: string;
+  generatedAt: string;
+  /** Download size; `null` when the manifest lists no table. */
+  size: number | null;
+  sources: DataSource[];
+}
+
+export interface KnowledgeStatus {
+  installed: VersionsInstalled | null;
+  autoUpdate: boolean;
+  /** Whether models get `software_versions` (when installed). */
+  enabled: boolean;
+  /** A mirror named in `knowledge.json`, instead of the project's GitHub Pages. */
+  baseUrl: string | null;
+  latest: VersionsLatest | null;
+  updateAvailable: boolean;
+  /** The last manifest check, in ms, and why it failed (a sentence in the language of that moment). */
+  checkedAt: number | null;
+  checkError: string | null;
+  /** A download is running, from Settings or in the background. */
+  updating: boolean;
+}
+
+export interface KnowledgeSettings {
+  autoUpdate: boolean;
+  enabled: boolean;
+}
+
+export type KnowledgeEvent =
+  /** The table or its settings changed: read the status again. */
+  | { type: "status" }
+  /** A newer catalog arrived: read the recommendations again. */
+  | { type: "catalog" };
+
+export interface Capabilities {
+  /** Calls tools: needed for web search, the project's files and software versions. */
+  tools: boolean;
+  vision: boolean;
+  reasoning: boolean;
+}
+
+export interface CatalogLicense {
+  id: string;
+  name: string | null;
+  url: string | null;
+  /** An open license; `false` for a restricted one. */
+  open: boolean;
+}
+
+/** The catalog's own words on a model. */
+export interface CatalogInfo {
+  family: string | null;
+  capabilities: Capabilities;
+  /** "general", "coding"… */
+  uses: string[];
+  /** Why it is recommended, in a sentence (English). */
+  note: string | null;
+  license: CatalogLicense | null;
+}
+
+/** A recommended model, with whether it runs here (computed from the catalog alone). */
+export interface CatalogHit extends CatalogInfo {
+  model: ModelSummary;
+  /** The variant the card speaks for: the one the model page recommends here. */
+  quant: string | null;
+  size: number | null;
+  /** `size` is estimated from the parameters: the catalog lists no files. */
+  estimated: boolean;
+  fit: Fit | null;
+}
+
+export interface CatalogView {
+  generatedAt: string;
+  models: CatalogHit[];
+}
+
+/** What a catalog model can do, for the model picker. */
+export interface ModelCapabilities extends Capabilities {
+  id: string;
+}

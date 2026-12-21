@@ -47,7 +47,7 @@ export default defineMessages({
     savedSearxng: "Saved: searches go to your SearXNG instance.",
     jsonHint: "The instance must accept the JSON format: in its {file}, set {setting}.",
     privacySearch:
-      "Searches go straight from this computer to public search engines, or to your SearXNG: no LampixIA server, no account.",
+      "Searches go straight from this computer to public search engines, or to your SearXNG: no Djinio server, no account.",
     privacyPages: "Pages are read directly by this computer, and addresses on your local network are refused.",
     privacyToggle: "The {globe} Web button in the message box turns the web off for your messages.",
   },
@@ -93,7 +93,7 @@ export default defineMessages({
     savedSearxng: "Enregistré : les recherches passent par votre instance SearXNG.",
     jsonHint: "L'instance doit accepter le format JSON : dans son fichier {file}, indiquez {setting}.",
     privacySearch:
-      "Les recherches partent directement de cet ordinateur vers des moteurs de recherche publics, ou vers votre SearXNG : aucun serveur LampixIA, aucun compte.",
+      "Les recherches partent directement de cet ordinateur vers des moteurs de recherche publics, ou vers votre SearXNG : aucun serveur Djinio, aucun compte.",
     privacyPages:
       "Les pages sont lues directement par cet ordinateur, et les adresses de votre réseau local sont refusées.",
     privacyToggle: "Le bouton {globe} Web de la zone de message coupe le web pour vos messages.",
@@ -140,7 +140,7 @@ export default defineMessages({
     savedSearxng: "Guardado: las búsquedas van a tu instancia de SearXNG.",
     jsonHint: "La instancia debe aceptar el formato JSON: en su archivo {file}, pon {setting}.",
     privacySearch:
-      "Las búsquedas van directamente de este equipo a buscadores públicos, o a tu SearXNG: sin servidor de LampixIA y sin cuenta.",
+      "Las búsquedas van directamente de este equipo a buscadores públicos, o a tu SearXNG: sin servidor de Djinio y sin cuenta.",
     privacyPages: "Las páginas las lee directamente este equipo, y se rechazan las direcciones de tu red local.",
     privacyToggle: "El botón {globe} Web del cuadro de mensaje desactiva la web para tus mensajes.",
   },

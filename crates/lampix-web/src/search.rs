@@ -24,7 +24,7 @@ use crate::{
     merge::{Hit, merge},
 };
 
-/// An engine that showed a CAPTCHA, or refused LampixIA, is left alone this long.
+/// An engine that showed a CAPTCHA, or refused Djinio, is left alone this long.
 const CHALLENGE_PAUSE: Duration = Duration::from_secs(30 * 60);
 /// After "too many requests", when the engine does not say how long to wait.
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(5 * 60);
@@ -121,9 +121,9 @@ impl fmt::Display for EngineFailure {
             }
             Self::Status(status) => tr!("answered {status}", "a répondu {status}", "respondió {status}"),
             Self::Refused { status, minutes } => tr!(
-                "refuses LampixIA ({status}); paused for {minutes} min",
-                "refuse LampixIA ({status}) ; en pause pour {minutes} min",
-                "rechaza LampixIA ({status}); en pausa durante {minutes} min",
+                "refuses Djinio ({status}); paused for {minutes} min",
+                "refuse Djinio ({status}) ; en pause pour {minutes} min",
+                "rechaza Djinio ({status}); en pausa durante {minutes} min",
             ),
             Self::RateLimited { minutes } => tr!(
                 "too many requests (429); paused for {minutes} min",
@@ -131,9 +131,9 @@ impl fmt::Display for EngineFailure {
                 "demasiadas solicitudes (429); en pausa durante {minutes} min",
             ),
             Self::Challenge { minutes } => tr!(
-                "asks to prove a human is searching (CAPTCHA), which LampixIA does not do; paused for {minutes} min",
-                "demande de prouver qu'un humain cherche (CAPTCHA), ce que LampixIA ne fait pas ; en pause pour {minutes} min",
-                "pide demostrar que busca una persona (CAPTCHA), algo que LampixIA no hace; en pausa durante {minutes} min",
+                "asks to prove a human is searching (CAPTCHA), which Djinio does not do; paused for {minutes} min",
+                "demande de prouver qu'un humain cherche (CAPTCHA), ce que Djinio ne fait pas ; en pause pour {minutes} min",
+                "pide demostrar que busca una persona (CAPTCHA), algo que Djinio no hace; en pausa durante {minutes} min",
             ),
             Self::Unrecognized(detail) => tr!(
                 "unrecognized answer, its layout may have changed ({detail})",

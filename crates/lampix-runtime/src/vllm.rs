@@ -1,4 +1,4 @@
-//! vLLM: a high-throughput server for recent NVIDIA GPUs, Linux only. LampixIA installs it
+//! vLLM: a high-throughput server for recent NVIDIA GPUs, Linux only. Djinio installs it
 //! in its own Python environment (`data_dir/runtimes/vllm/venv`), so nothing system-wide changes.
 
 use std::{

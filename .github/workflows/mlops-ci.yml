@@ -1,0 +1,51 @@
+# Tests the data-feed pipelines (mlops/) on every push that changes them.
+#
+# The tests are offline: recorded answers stand in for endoflife.date and Hugging
+# Face, and the network is cut. They also load the Dagster definitions as
+# `dagster dev` would. Publishing is knowledge.yml's job: this one only checks the code.
+#
+# Locked down like ci.yml: pushes to this repository and manual runs only, for the
+# owner, never in a fork; read-only token, no secret; hashed packages, wheels only;
+# third-party actions pinned to a full commit SHA.
+name: mlops CI
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "mlops/**"
+      - ".github/workflows/mlops-ci.yml"
+      - ".github/workflows/knowledge.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mlops-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python tests
+    if: ${{ !github.event.repository.fork && github.actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Python packages (pinned, hashed, wheels only)
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir \
+            --require-hashes --only-binary=:all: -r mlops/requirements.lock
+          python -m pip check
+
+      - name: Tests
+        working-directory: mlops
+        run: python -m pytest

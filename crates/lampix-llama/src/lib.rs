@@ -1,4 +1,4 @@
-//! The built-in runtime: LampixIA downloads the official llama.cpp build that suits
+//! The built-in runtime: Djinio downloads the official llama.cpp build that suits
 //! the machine (CUDA, Vulkan, Metal or plain CPU), keeps a library of local GGUF
 //! models, and runs `llama-server` on one of them. Nothing is installed system-wide:
 //! everything lives in the app's data folder.
@@ -12,15 +12,20 @@ mod download;
 mod library;
 mod llamacpp;
 mod server;
+mod storage;
 #[cfg(test)]
 mod testutil;
 
-use std::{fmt, path::Path};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use lampix_i18n::{pick, tr};
 
 pub use builds::{BuildVariant, Builds};
 pub use library::{Library, LocalModel};
+pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
 pub use llamacpp::{InstalledBuild, LlamaCpp};
 pub use server::{LlamaServer, ServerOptions};
 
@@ -44,6 +49,11 @@ pub enum Error {
     Cancelled,
     /// Hugging Face refused a file: gated repository, refused token… Shown as is.
     Hub(lampix_hub::Error),
+    /// Checked before downloading: the drive holding `folder` lacks room for what is
+    /// left to download, plus a margin for the system.
+    NoSpace { folder: PathBuf, drive: PathBuf, needed: u64, available: u64 },
+    /// The drive filled up while writing: what was written so far is kept.
+    DiskFull { folder: PathBuf },
 }
 
 impl fmt::Display for Error {
@@ -98,6 +108,32 @@ impl fmt::Display for Error {
             Self::Invalid(message) => message.clone(),
             Self::Cancelled => tr!("operation cancelled", "opération annulée", "operación cancelada"),
             Self::Hub(error) => error.to_string(),
+            Self::NoSpace { folder, drive, needed, available } => {
+                let (drive, folder) = (drive.display(), folder.display());
+                let (needed, available, reserve) = (size_text(*needed), size_text(*available), size_text(RESERVE));
+                tr!(
+                    "not enough space on {drive}: this needs {needed}, plus {reserve} kept free for the system, \
+                     and {available} are free. Free some space, or choose another drive for the models in \
+                     Settings → Storage (now {folder}).",
+                    "pas assez de place sur {drive} : il faut {needed}, plus {reserve} laissés libres pour le système, \
+                     et il reste {available}. Libérez de la place, ou choisissez un autre disque pour les modèles dans \
+                     Réglages → Stockage (actuellement {folder}).",
+                    "no hay espacio suficiente en {drive}: hacen falta {needed}, más {reserve} libres para el sistema, \
+                     y quedan {available}. Libera espacio o elige otro disco para los modelos en \
+                     Ajustes → Almacenamiento (ahora {folder}).",
+                )
+            }
+            Self::DiskFull { folder } => {
+                let folder = folder.display();
+                tr!(
+                    "the drive of {folder} is full. What was downloaded is kept: free some space, \
+                     then download again to resume where it stopped.",
+                    "le disque de {folder} est plein. Ce qui est déjà téléchargé est gardé : libérez de la place, \
+                     puis relancez le téléchargement pour reprendre là où il s'est arrêté.",
+                    "el disco de {folder} está lleno. Lo ya descargado se conserva: libera espacio \
+                     y vuelve a descargar para continuar donde se detuvo.",
+                )
+            }
         };
         f.write_str(&text)
     }
@@ -128,6 +164,23 @@ impl From<lampix_hub::Error> for Error {
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// A size as people read it on their computer: "18.2 GB", "18,2 Go" in French, in
+/// binary units like the file explorers and the app's screens.
+pub(crate) fn size_text(bytes: u64) -> String {
+    const UNITS: [[&str; 3]; 4] = [["KB", "Ko", "KB"], ["MB", "Mo", "MB"], ["GB", "Go", "GB"], ["TB", "To", "TB"]];
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let [en, fr, es] = UNITS[unit];
+    let digits = if value >= 100.0 { 0 } else { 1 };
+    let number = format!("{value:.digits$}");
+    let number = pick(number.clone(), number.replace('.', ","), number.replace('.', ","));
+    format!("{number} {}", pick(en, fr, es))
+}
 
 /// Between a message and its cause: ": ", or " : " in French.
 fn separator() -> &'static str {
@@ -199,7 +252,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 }
 
 /// GitHub and Hugging Face want a client name on every request.
-pub(crate) const USER_AGENT: &str = concat!("LampixIA/", env!("CARGO_PKG_VERSION"));
+pub(crate) const USER_AGENT: &str = concat!("Djinio/", env!("CARGO_PKG_VERSION"));
 
 #[cfg(test)]
 mod tests {

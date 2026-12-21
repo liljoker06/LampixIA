@@ -1,4 +1,4 @@
-//! Updates of LampixIA itself, from the project's GitHub releases.
+//! Updates of Djinio itself, from the project's GitHub releases.
 //!
 //! Each release carries a `latest.json` that lists, for every system, the file
 //! to download and its signature. The app checks it when the UI asks: shortly
@@ -23,7 +23,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::{error::CmdResult, models, state::AppState};
+use crate::{error::CmdResult, models, state::AppState, storage};
 
 pub const UPDATE_EVENT: &str = "lampix:update";
 
@@ -124,14 +124,15 @@ pub async fn update_install(
     state: State<'_, AppState>,
     updates: State<'_, Updates>,
 ) -> CmdResult<()> {
+    storage::refuse_while_moving(&state)?;
     let pending = lock(&updates.pending).clone();
     let update = match pending {
         Some(update) => update,
         None => check(&app).await?.ok_or_else(|| {
             anyhow!(tr!(
-                "LampixIA is up to date: there is nothing to install.",
-                "LampixIA est à jour : il n'y a rien à installer.",
-                "LampixIA está al día: no hay nada que instalar.",
+                "Djinio is up to date: there is nothing to install.",
+                "Djinio est à jour : il n'y a rien à installer.",
+                "Djinio está al día: no hay nada que instalar.",
             ))
         })?,
     };
@@ -168,6 +169,8 @@ async fn install(app: &AppHandle, state: &AppState, update: Update) -> CmdResult
             "Impossible de télécharger la mise à jour",
             "No se pudo descargar la actualización",
         ))?;
+    // Installing ends the app: a move started meanwhile would be cut short.
+    storage::refuse_while_moving(state)?;
     emit(app, UpdateEvent::Installing);
 
     // The built-in llama.cpp server must not outlive the app, and on Windows the

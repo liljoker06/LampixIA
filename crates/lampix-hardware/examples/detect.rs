@@ -1,4 +1,4 @@
-//! Prints what LampixIA detects on this machine: `cargo run -p lampix-hardware --example detect`.
+//! Prints what Djinio detects on this machine: `cargo run -p lampix-hardware --example detect`.
 
 fn main() {
     let hw = lampix_hardware::Hardware::detect();

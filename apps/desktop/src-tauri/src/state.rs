@@ -15,7 +15,7 @@ use lampix_web::Web;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use crate::{secrets, tasks::Tasks};
+use crate::{approvals::Approvals, compact::Known, secrets, tasks::Tasks};
 
 /// How long a model page or the llama.cpp release list stays cached.
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -65,20 +65,24 @@ pub struct AppState {
     pub web: Web,
     /// Models whose server refused tools during this session, by endpoint id and name.
     no_tools: Mutex<HashSet<(String, String)>>,
+    /// What this session learned of each model's context, by endpoint id and name.
+    contexts: Mutex<HashMap<(String, String), Known>>,
+    /// Changes to project files waiting for the user's decision.
+    pub approvals: Approvals,
 }
 
 impl AppState {
     pub fn new(store: Store, data_dir: PathBuf) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .user_agent(concat!("LampixIA/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("Djinio/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {
             store: Mutex::new(store),
             runs: Mutex::default(),
             engines: Engines::new(http.clone(), data_dir.clone()),
             llama: LlamaCpp::new(http.clone(), &data_dir),
-            library: Library::new(&data_dir),
+            library: crate::storage::library(&data_dir),
             http,
             data_dir,
             hardware: Mutex::default(),
@@ -90,11 +94,13 @@ impl AppState {
             hf: Mutex::default(),
             // Search engines and sites see who is asking: the app, honestly named.
             web: Web::new(concat!(
-                "LampixIA/",
+                "Djinio/",
                 env!("CARGO_PKG_VERSION"),
                 " (+https://github.com/liljoker06/LampixIA)"
             ))?,
             no_tools: Mutex::default(),
+            contexts: Mutex::default(),
+            approvals: Approvals::default(),
         })
     }
 
@@ -105,6 +111,14 @@ impl AppState {
 
     pub fn can_use_tools(&self, endpoint_id: &str, model: &str) -> bool {
         !lock(&self.no_tools).contains(&(endpoint_id.to_owned(), model.to_owned()))
+    }
+
+    pub fn known_context(&self, endpoint_id: &str, model: &str) -> Known {
+        lock(&self.contexts).get(&(endpoint_id.to_owned(), model.to_owned())).copied().unwrap_or_default()
+    }
+
+    pub fn learn_context(&self, endpoint_id: &str, model: &str, learn: impl FnOnce(&mut Known)) {
+        learn(lock(&self.contexts).entry((endpoint_id.to_owned(), model.to_owned())).or_default());
     }
 
     /// The context size of the built-in server, when it is the one behind this endpoint.

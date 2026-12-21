@@ -5,15 +5,15 @@ export default defineMessages({
   en: {
     title: "Runtimes",
     intro:
-      "Runtimes run the models. LampixIA has llama.cpp built in (nothing to install on the system, CPU or GPU as you choose) and can also install and manage Ollama, LM Studio and vLLM.",
+      "Runtimes run the models. Djinio has llama.cpp built in (nothing to install on the system, CPU or GPU as you choose) and can also install and manage Ollama, LM Studio and vLLM.",
     loadError: "Couldn't read the runtimes' status",
     detecting: "Detecting runtimes…",
-    confirmInstall: "LampixIA will install {name} on this system. Continue?",
-    confirmInstallPackage: "LampixIA will install {name} on this system with the package manager. Continue?",
-    confirmUninstallLlama: "Uninstall {name}? llama.cpp will be removed from the LampixIA folder. Your downloaded models are kept.",
+    confirmInstall: "Djinio will install {name} on this system. Continue?",
+    confirmInstallPackage: "Djinio will install {name} on this system with the package manager. Continue?",
+    confirmUninstallLlama: "Uninstall {name}? llama.cpp will be removed from the Djinio folder. Your downloaded models are kept.",
     confirmUninstallSystem: "Uninstall {name}? {name} will be removed from this system. The models it downloaded may stay on disk.",
     builtIn: "Built-in",
-    builtInHint: "Installed in the LampixIA folder, without touching the system",
+    builtInHint: "Installed in the Djinio folder, without touching the system",
     updateAvailable: "Update available: {version}",
     manualInstall: "Manual install:",
     unsupported: "Not supported here",
@@ -38,17 +38,17 @@ export default defineMessages({
   fr: {
     title: "Moteurs",
     intro:
-      "Les moteurs font tourner les modèles. LampixIA embarque llama.cpp (rien à installer sur le système, CPU ou GPU au choix) et sait aussi installer et piloter Ollama, LM Studio et vLLM.",
+      "Les moteurs font tourner les modèles. Djinio embarque llama.cpp (rien à installer sur le système, CPU ou GPU au choix) et sait aussi installer et piloter Ollama, LM Studio et vLLM.",
     loadError: "Impossible de lire l'état des moteurs",
     detecting: "Détection des moteurs…",
-    confirmInstall: "LampixIA va installer {name} sur ce système. Continuer ?",
-    confirmInstallPackage: "LampixIA va installer {name} sur ce système avec le gestionnaire de paquets. Continuer ?",
+    confirmInstall: "Djinio va installer {name} sur ce système. Continuer ?",
+    confirmInstallPackage: "Djinio va installer {name} sur ce système avec le gestionnaire de paquets. Continuer ?",
     confirmUninstallLlama:
-      "Désinstaller {name} ? llama.cpp sera retiré du dossier de LampixIA. Vos modèles téléchargés sont conservés.",
+      "Désinstaller {name} ? llama.cpp sera retiré du dossier de Djinio. Vos modèles téléchargés sont conservés.",
     confirmUninstallSystem:
       "Désinstaller {name} ? {name} sera désinstallé de ce système. Les modèles qu'il a téléchargés peuvent rester sur le disque.",
     builtIn: "Intégré",
-    builtInHint: "Installé dans le dossier de LampixIA, sans toucher au système",
+    builtInHint: "Installé dans le dossier de Djinio, sans toucher au système",
     updateAvailable: "Mise à jour disponible : {version}",
     manualInstall: "Installation manuelle :",
     unsupported: "Non pris en charge ici",
@@ -73,17 +73,17 @@ export default defineMessages({
   es: {
     title: "Motores",
     intro:
-      "Los motores ejecutan los modelos. LampixIA incluye llama.cpp (nada que instalar en el sistema, en CPU o GPU, como prefieras) y también puede instalar y gestionar Ollama, LM Studio y vLLM.",
+      "Los motores ejecutan los modelos. Djinio incluye llama.cpp (nada que instalar en el sistema, en CPU o GPU, como prefieras) y también puede instalar y gestionar Ollama, LM Studio y vLLM.",
     loadError: "No se pudo leer el estado de los motores",
     detecting: "Detectando motores…",
-    confirmInstall: "LampixIA instalará {name} en este sistema. ¿Continuar?",
-    confirmInstallPackage: "LampixIA instalará {name} en este sistema con el gestor de paquetes. ¿Continuar?",
+    confirmInstall: "Djinio instalará {name} en este sistema. ¿Continuar?",
+    confirmInstallPackage: "Djinio instalará {name} en este sistema con el gestor de paquetes. ¿Continuar?",
     confirmUninstallLlama:
-      "¿Desinstalar {name}? llama.cpp se quitará de la carpeta de LampixIA. Tus modelos descargados se conservan.",
+      "¿Desinstalar {name}? llama.cpp se quitará de la carpeta de Djinio. Tus modelos descargados se conservan.",
     confirmUninstallSystem:
       "¿Desinstalar {name}? {name} se desinstalará de este sistema. Los modelos que descargó pueden quedar en el disco.",
     builtIn: "Integrado",
-    builtInHint: "Instalado en la carpeta de LampixIA, sin tocar el sistema",
+    builtInHint: "Instalado en la carpeta de Djinio, sin tocar el sistema",
     updateAvailable: "Actualización disponible: {version}",
     manualInstall: "Instalación manual:",
     unsupported: "No compatible aquí",

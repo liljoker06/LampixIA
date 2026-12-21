@@ -1,13 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="lit" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#fcd34d"/>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="180" y1="260" x2="800" y2="880">
+      <stop offset="0" stop-color="#fde047"/>
+      <stop offset="0.45" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#ea580c"/>
+    </linearGradient>
+    <linearGradient id="spark" gradientUnits="userSpaceOnUse" x1="100" y1="420" x2="520" y2="130">
+      <stop offset="0" stop-color="#fde047"/>
+      <stop offset="0.5" stop-color="#fbbf24"/>
       <stop offset="1" stop-color="#f97316"/>
     </linearGradient>
   </defs>
-  <rect x="48" y="48" width="928" height="928" rx="208" fill="#121214"/>
-  <rect x="240" y="240" width="248" height="248" rx="56" fill="url(#lit)"/>
-  <rect x="536" y="240" width="248" height="248" rx="56" fill="url(#lit)" opacity="0.55"/>
-  <rect x="240" y="536" width="248" height="248" rx="56" fill="url(#lit)" opacity="0.55"/>
-  <rect x="536" y="536" width="248" height="248" rx="56" fill="url(#lit)" opacity="0.22"/>
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#121214"/>
+  <g fill="url(#gold)">
+    <path d="M118 462c66 0 122 18 168 54 34 27 70 38 122 38h284c54 0 80 32 64 78-30 84-120 138-232 138-134 0-218-58-266-158-30-62-76-98-146-104-36-3-34-46 6-46z"/>
+    <path d="M404 530c0-60 62-78 98-112 14-13 19-32 24-58 5 26 10 45 24 58 36 34 98 52 98 112 0 4-3 6-7 6H411c-4 0-7-2-7-6z"/>
+    <path d="M736 604c58-92 172-80 164 10-8 78-104 108-216 90" fill="none" stroke="url(#gold)" stroke-width="44" stroke-linecap="round"/>
+    <path d="M468 760h112c6 32 28 46 62 50 32 4 32 46-2 46H408c-34 0-34-42-2-46 34-4 56-18 62-50z"/>
+  </g>
+  <g fill="url(#spark)">
+    <rect x="98" y="340" width="76" height="76" rx="20"/>
+    <rect x="168" y="226" width="94" height="94" rx="24" opacity="0.9"/>
+    <rect x="286" y="134" width="116" height="116" rx="30" opacity="0.75"/>
+    <rect x="432" y="184" width="80" height="80" rx="20" opacity="0.5"/>
+  </g>
 </svg>

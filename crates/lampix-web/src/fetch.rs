@@ -402,7 +402,7 @@ mod tests {
         assert!(!page.truncated);
         let seen = server.seen();
         assert_eq!(seen[0].target, "/old");
-        assert_eq!(seen[0].user_agent.as_deref(), Some("LampixIA-tests"));
+        assert_eq!(seen[0].user_agent.as_deref(), Some("Djinio-tests"));
         assert!(seen[0].accept.as_deref().unwrap().starts_with("text/html"));
         assert_eq!(seen[1].referer, None);
     }
@@ -561,7 +561,7 @@ mod tests {
         assert!(server.seen().iter().all(|s| s.target != "/secret"), "{:?}", server.seen());
 
         // With the guard as shipped, the local server is out of reach, by address or by name.
-        let web = Web::new("LampixIA-tests").unwrap();
+        let web = Web::new("Djinio-tests").unwrap();
         for url in [server.url("/secret"), format!("http://localhost:{port}/secret"), format!("http://[::1]:{port}/")] {
             let error = web.fetch(&url, &FetchOptions::default()).await.unwrap_err();
             assert!(matches!(error, Error::Blocked { .. }), "{url}: {error:?}");

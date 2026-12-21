@@ -10,8 +10,10 @@ import { Composer } from "./Composer";
 import { Button, progressText } from "./controls";
 import { MessageList } from "./Messages";
 import { IconButton, ProjectBadge, cx } from "./ui";
+import { BranchBadge } from "./Worktree";
 
-export function ThreadView() {
+/** The open thread, or a new one; `panel` floats at its right, under the header. */
+export function ThreadView({ panel }: { panel?: ReactNode }) {
   const selectedId = useApp((s) => s.selectedId);
   const thread = useApp((s) => (s.selectedId ? s.details[s.selectedId] : undefined));
   const summary = useApp((s) => s.threads.find((t) => t.id === s.selectedId));
@@ -26,6 +28,7 @@ export function ThreadView() {
   const projectId = selectedId ? (thread?.projectId ?? summary?.projectId) : draftProjectId;
   const project = projects.find((p) => p.id === projectId);
   const savedTitle = thread?.title ?? summary?.title;
+  const worktree = selectedId ? (thread?.worktree ?? summary?.worktree) : undefined;
   const title = !selectedId
     ? t("chat.newThread")
     : savedTitle !== undefined
@@ -34,11 +37,12 @@ export function ThreadView() {
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-2 px-5">
+      <header className="view-header flex h-12 shrink-0 items-center gap-2 px-5">
         {project && <ProjectBadge name={project.name} />}
-        <span className="shrink-0 text-muted">{project?.name ?? t("chat.noProject")}</span>
+        <span className="max-w-[35%] shrink-0 truncate text-muted">{project?.name ?? t("chat.noProject")}</span>
         <span className="text-faint">/</span>
-        <span className="truncate font-medium">{title}</span>
+        <span className="min-w-0 truncate font-medium">{title}</span>
+        {worktree && <BranchBadge branch={worktree.branch} className="max-w-[240px]" />}
         <IconButton
           className={cx("ml-auto", (showPanel || showArtifact) && "text-text")}
           title={showPanel && !showArtifact ? t("chat.hidePanel") : t("chat.showPanel")}
@@ -52,17 +56,16 @@ export function ThreadView() {
         </IconButton>
       </header>
 
-      {selectedId ? (
-        thread ? (
-          <MessageList thread={thread} />
-        ) : (
-          <div className="flex-1" />
-        )
-      ) : (
-        <DraftIntro />
-      )}
-
-      <Composer />
+      <div className="thread-area min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-col">
+          {selectedId ? thread && <MessageList thread={thread} /> : <DraftIntro />}
+        </div>
+        {/* Placed in layout.css: at the left of the panel, or under it in a narrow window. */}
+        <div className="thread-composer min-w-0">
+          <Composer />
+        </div>
+        {panel}
+      </div>
     </main>
   );
 }

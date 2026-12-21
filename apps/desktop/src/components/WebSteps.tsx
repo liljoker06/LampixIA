@@ -1,9 +1,11 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, CircleAlert, FileText, Globe, Info, LoaderCircle, Search, Wrench } from "lucide-react";
+import { ChevronRight, CircleAlert, FileText, FolderOpen, Globe, History, Info, LoaderCircle, Search, Wrench } from "lucide-react";
 import { type ReactNode, memo, useState } from "react";
 import { useT } from "../i18n";
 import type { Source, ToolStep } from "../lib/types";
+import { FileStep, fileSummary, isFileTool } from "./FileSteps";
 import { cx } from "./ui";
+import { VersionStep, isVersionsTool, versionsSummary } from "./VersionSteps";
 
 const isWebUrl = (url: string) => /^https?:\/\//i.test(url);
 
@@ -21,8 +23,8 @@ function openPage(url: string) {
   if (isWebUrl(url)) void openUrl(url);
 }
 
-/** How a step reads: a step still "running" in an answer that is over was cut short. */
-type Shown = "running" | "done" | "failed" | "stopped";
+/** How a step reads: a step still "running" (or "waiting") in an answer that is over was cut short. */
+type Shown = "running" | "waiting" | "done" | "failed" | "rejected" | "stopped";
 
 /**
  * What the model did on the web before answering, in order: a one-line summary that opens
@@ -31,16 +33,22 @@ type Shown = "running" | "done" | "failed" | "stopped";
 export const WebSteps = memo(function WebSteps({ steps, running }: { steps: ToolStep[]; running: boolean }) {
   const { tn } = useT();
   const [open, setOpen] = useState<boolean | null>(null);
-  const shown = open ?? running;
+  // A change waiting for the user stays in sight until they decide.
+  const waiting = running && steps.some((s) => s.status === "waiting");
+  const shown = waiting || (open ?? running);
   const active = running && steps.some((s) => s.status === "running");
 
   const searches = steps.filter((s) => s.tool === "web_search").length;
   const pages = steps.filter((s) => s.tool === "fetch_url").length;
-  const others = steps.length - searches - pages;
+  const fileSteps = steps.filter((s) => isFileTool(s.tool)).length;
+  const versionSteps = steps.filter((s) => isVersionsTool(s.tool)).length;
+  const others = steps.length - searches - pages - fileSteps - versionSteps;
   const failed = steps.filter((s) => s.status === "failed").length;
   const summary = [
     searches > 0 && tn("web.searches", searches),
     pages > 0 && tn("web.pages", pages),
+    ...fileSummary(steps, tn),
+    ...versionsSummary(steps, tn),
     others > 0 && tn("web.otherSteps", others),
   ]
     .filter(Boolean)
@@ -55,7 +63,16 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
         className="flex items-center gap-1.5 self-start text-[12px] text-muted hover:text-text"
       >
         {/* While open, the running step shows its own spinner. */}
-        {active && !shown ? <LoaderCircle size={13} className="animate-spin" /> : <Globe size={13} />}
+        {active && !shown ? (
+          <LoaderCircle size={13} className="animate-spin" />
+        ) : fileSteps === steps.length ? (
+          <FolderOpen size={13} />
+        ) : versionSteps === steps.length ? (
+          // Looked up on this computer: no globe, which would say the web was used.
+          <History size={13} />
+        ) : (
+          <Globe size={13} />
+        )}
         <span>{summary}</span>
         {failed > 0 && <span className="text-red-300/70">· {tn("web.failed", failed)}</span>}
         <ChevronRight size={13} className={cx("transition-transform", shown && "rotate-90")} />
@@ -67,7 +84,7 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
             <Step
               key={`${i}:${step.id}`}
               step={step}
-              shown={step.status === "running" && !running ? "stopped" : step.status}
+              shown={(step.status === "running" || step.status === "waiting") && !running ? "stopped" : step.status}
             />
           ))}
         </ol>
@@ -77,6 +94,8 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
 });
 
 function Step({ step, shown }: { step: ToolStep; shown: Shown }) {
+  if (isFileTool(step.tool)) return <FileStep step={step} shown={shown} />;
+  if (isVersionsTool(step.tool)) return <VersionStep step={step} shown={shown} />;
   if (step.tool === "web_search") return <SearchStep step={step} shown={shown} />;
   if (step.tool === "fetch_url") return <PageStep step={step} shown={shown} />;
   return <OtherStep step={step} shown={shown} />;

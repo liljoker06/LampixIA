@@ -29,6 +29,10 @@ pub enum TaskKind {
     RuntimeUninstall,
     RuntimeUpdate,
     ModelInstall,
+    /// Downloading the software versions table (`knowledge.rs`).
+    KnowledgeUpdate,
+    /// Moving the models to another folder or drive (`storage.rs`).
+    ModelsMove,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

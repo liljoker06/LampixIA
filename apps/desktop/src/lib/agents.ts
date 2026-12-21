@@ -1,0 +1,62 @@
+import { create } from "zustand";
+import type { Project, ThreadSummary } from "./types";
+
+/** Hours a thread stays on the map once its answer is over. */
+export const RECENT_HOURS = 24;
+/** Threads at rest shown at most, all projects together. */
+const MAX_RESTING = 12;
+
+/**
+ * The agents of the map: the threads where a model works, and those that stopped lately.
+ * Those that need the user come first, then those at work, then the latest.
+ */
+export function agentsOf(threads: ThreadSummary[], now: number): ThreadSummary[] {
+  const rank = (thread: ThreadSummary) => (thread.waiting ? 0 : thread.status === "working" ? 1 : 2);
+  const since = now - RECENT_HOURS * 60 * 60 * 1000;
+  const working = threads.filter((thread) => thread.status === "working");
+  const resting = threads
+    .filter((thread) => thread.status !== "working" && thread.status !== "idle" && thread.updatedAt >= since)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_RESTING);
+  return [...working, ...resting].sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt);
+}
+
+export interface Branch {
+  /** `undefined`: the threads without a project. */
+  project: Project | undefined;
+  agents: ThreadSummary[];
+}
+
+/** The agents under their project, in the order of each project's first agent. */
+export function branchesOf(agents: ThreadSummary[], projects: Project[]): Branch[] {
+  const byProject = new Map<string | undefined, Branch>();
+  for (const agent of agents) {
+    const project = projects.find((p) => p.id === agent.projectId);
+    const branch = byProject.get(project?.id) ?? { project, agents: [] };
+    branch.agents.push(agent);
+    byProject.set(project?.id, branch);
+  }
+  return [...byProject.values()];
+}
+
+interface AgentsState {
+  /** What the right panel shows, kept until the app closes. */
+  tab: "thread" | "agents";
+  /** The agent whose details are open on the map. */
+  open: string | null;
+  setTab(tab: "thread" | "agents"): void;
+  toggle(threadId: string): void;
+}
+
+export const useAgents = create<AgentsState>()((set, get) => ({
+  tab: "thread",
+  open: null,
+
+  setTab(tab) {
+    set({ tab });
+  },
+
+  toggle(threadId) {
+    set({ open: get().open === threadId ? null : threadId });
+  },
+}));

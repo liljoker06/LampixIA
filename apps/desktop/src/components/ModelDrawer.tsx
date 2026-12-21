@@ -1,13 +1,26 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Check, Download, ExternalLink, KeyRound, Lock, RefreshCw, TriangleAlert, WifiOff, X } from "lucide-react";
+import {
+  Check,
+  Download,
+  ExternalLink,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  TriangleAlert,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type Translator, useT } from "../i18n";
 import { modelSubject, ollamaName, runningFor, useEngines } from "../lib/engines";
 import { activeParams, bytes, contextLabel, integer, params, shortDate, since } from "../lib/format";
 import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
+import { openSettings } from "../lib/settingsNav";
 import { useApp } from "../lib/store";
 import type { Fit, GgufMeta, HubModel, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
+import { CatalogBadges, UseTags } from "./CatalogBadges";
 import { Button, EmptyState, FitBadge, Pill, Segmented, Slotted, Spinner, fitExplanation } from "./controls";
 import { TaskProgress } from "./Tasks";
 import { IconButton, cx } from "./ui";
@@ -29,18 +42,18 @@ export function ModelDrawer() {
   const context = useHub((s) => s.context);
   const open = useHub((s) => s.open);
   const loadDetail = useHub((s) => s.loadDetail);
-  const setView = useApp((s) => s.setView);
   const hit = useHub((s) => s.hits.find((h) => h.model.id === s.openId));
+  const pick = useHub((s) => s.catalog?.models.find((m) => m.model.id === s.openId));
   if (!openId) return null;
 
-  const summary = detail?.detail.summary ?? hit?.model;
+  const summary = detail?.detail.summary ?? hit?.model ?? pick?.model;
   const name = summary?.name ?? openId.split("/").pop();
   const author = summary?.author ?? openId.split("/")[0];
 
   return (
     <>
       <div className="absolute inset-0 z-10 bg-black/40" onClick={() => open(null)} />
-      <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(560px,100%)] flex-col border-l border-line bg-bg shadow-2xl shadow-black/60">
+      <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(560px,100%)] flex-col border-l border-line bg-bg shadow-2xl shadow-shade">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13.5px] font-medium">{name}</div>
@@ -65,7 +78,7 @@ export function ModelDrawer() {
               action={
                 <div className="flex gap-2">
                   {ACCESS_ERROR.test(error) && (
-                    <Button icon={<KeyRound size={13} />} onClick={() => setView("settings")}>
+                    <Button icon={<KeyRound size={13} />} onClick={() => openSettings("huggingFace")}>
                       {t("model.settings")}
                     </Button>
                   )}
@@ -110,6 +123,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
   return (
     <div className="space-y-5 p-4">
       {summary.gated && <GatedNotice repoId={summary.id} target={effectiveTarget} />}
+      {model.catalog && <CatalogNote info={model.catalog} />}
 
       <Facts
         items={[
@@ -255,7 +269,7 @@ function VariantRow({
           </span>
           {recommended && <Pill className="border-accent/40 text-accent">{t("model.recommended")}</Pill>}
           {parts > 1 && <span className="text-[10.5px] text-faint">{tn("model.parts", parts)}</span>}
-          {installedLampix && <InstalledMark label="LampixIA" />}
+          {installedLampix && <InstalledMark label="Djinio" />}
           {installedOllama && <InstalledMark label="Ollama" />}
         </div>
         <span className="text-right text-[12px] text-muted">{bytes(variant.size)}</span>
@@ -297,10 +311,26 @@ function VariantRow({
 }
 
 /** What a gated repository needs before its files can be downloaded. */
+/** What the project's catalog says about the model: why it is recommended and what it can do. */
+function CatalogNote({ info }: { info: NonNullable<HubModel["catalog"]> }) {
+  const { t } = useT();
+  return (
+    <div className="rounded-lg border border-line bg-panel px-3 py-2.5">
+      <p className="flex items-center gap-1.5 text-[11.5px] text-faint">
+        <Sparkles size={12} className="shrink-0 text-accent" />
+        {t("hub.fromCatalog")}
+        {info.family && <span>· {info.family}</span>}
+      </p>
+      {info.note && <p className="mt-1 text-[12.5px] leading-relaxed text-text">{info.note}</p>}
+      <CatalogBadges info={info} className="mt-2" />
+      <UseTags uses={info.uses} className="mt-1.5" />
+    </div>
+  );
+}
+
 function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
   const { t } = useT();
   const hf = useSettings((s) => s.hf);
-  const setView = useApp((s) => s.setView);
   const modelPage = `https://huggingface.co/${repoId}`;
   const link = (label: string, url: string) => (
     <button
@@ -327,7 +357,7 @@ function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
             <Slotted text={t("model.gatedNoToken")} slots={{ link: link(t("model.modelPage"), modelPage) }} />
           </p>
           <div className="mt-2">
-            <Button icon={<KeyRound size={12} />} onClick={() => setView("settings")}>
+            <Button icon={<KeyRound size={12} />} onClick={() => openSettings("huggingFace")}>
               {t("model.addToken")}
             </Button>
           </div>

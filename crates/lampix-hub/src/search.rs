@@ -34,13 +34,19 @@ pub struct SearchQuery {
 }
 
 /// A model as listed by the hub (GGUF repositories only: what local runtimes load).
-#[derive(Debug, Clone, Serialize)]
+/// Also read back from the curated catalog (`lampix-knowledge`), which writes it the
+/// same way: missing counters read as 0.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelSummary {
     pub id: String,
+    #[serde(default)]
     pub author: String,
+    #[serde(default)]
     pub name: String,
+    #[serde(default)]
     pub downloads: u64,
+    #[serde(default)]
     pub likes: u64,
     pub last_modified: Option<String>,
     pub created_at: Option<String>,
@@ -54,6 +60,7 @@ pub struct ModelSummary {
     pub task: Option<String>,
     pub base_model: Option<String>,
     /// Access must be requested on Hugging Face before downloading.
+    #[serde(default)]
     pub gated: bool,
 }
 

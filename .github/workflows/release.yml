@@ -7,8 +7,15 @@
 # - builds start clean (no cache), so nothing from earlier runs ends up in an installer;
 # - third-party actions are pinned to a full commit SHA.
 #
-# The installers are not code-signed yet: the release notes tell users what to expect.
-# The updates are signed (a different, free key): the app installs only those.
+# Windows installers are code-signed through SignPath Foundation (free for open source)
+# once the repository variables below are set; until then they ship unsigned, and the
+# release notes tell users what to expect. macOS builds are not code-signed.
+# The updates are signed separately (minisign, free key): the app installs only those.
+#
+# Windows signing needs, in the repository settings:
+# - variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG;
+# - an environment "signpath" limited to v* tags, with the secret SIGNPATH_API_TOKEN.
+# SignPath then waits for the owner to approve each signing request.
 name: Release
 
 on:
@@ -135,12 +142,78 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # What SignPath signs: the two installers side by side, under the names the
+      # release uses, so its artifact configuration never changes between versions.
+      - name: Installers to sign (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p to-sign
+          cp target/release/bundle/nsis/*-setup.exe to-sign/LampixIA-windows-x64-setup.exe
+          cp target/release/bundle/msi/*.msi to-sign/LampixIA-windows-x64.msi
+
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: to-sign/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Authenticode signing of the Windows installers by SignPath Foundation. Skipped
+  # until SignPath is set up. SignPath only signs what this workflow built on
+  # GitHub-hosted runners (it checks the artifact's origin), and only after the
+  # owner approves the request on signpath.io: this job waits up to an hour.
+  sign-windows:
+    name: Sign the Windows installers
+    needs: build
+    if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: signpath
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Find the installers to sign
+        id: unsigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          id=$(gh api "repos/$REPO/actions/runs/$RUN/artifacts" \
+            --jq '.artifacts[] | select(.name == "windows-unsigned") | .id')
+          [ -n "$id" ] || { echo "::error::no windows-unsigned artifact in this run"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Sign with SignPath (approve the request on signpath.io)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
   # The only job that sees the updater's signing key: it lives in the "release"
   # environment, which only accepts v* tags. Nothing here builds code or runs
   # install scripts.
   release:
     name: Draft the release
-    needs: build
+    needs: [build, sign-windows]
+    # Also when signing is skipped (not set up), never when it failed.
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.sign-windows.result) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -180,6 +253,27 @@ jobs:
           done
           count=$(ls | wc -l)
           [ "$count" -eq 7 ] || { echo "expected 7 files, got $count" >&2; exit 1; }
+
+      - if: needs.sign-windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-signed
+          path: signed
+
+      # The signed installers replace the unsigned ones before the update signatures
+      # and checksums are made, so those cover the files users actually get.
+      - name: Signed Windows installers
+        if: needs.sign-windows.result == 'success'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends osslsigncode
+          for f in LampixIA-windows-x64-setup.exe LampixIA-windows-x64.msi; do
+            signed=$(find signed -type f -name "$f" | head -n1)
+            [ -n "$signed" ] || { echo "::error::$f missing from the signed files"; exit 1; }
+            osslsigncode verify -in "$signed" | tee verify.txt
+            grep -q "SignPath Foundation" verify.txt || { echo "::error::$f is not signed by SignPath Foundation"; exit 1; }
+            mv -f -- "$signed" "dist/$f"
+          done
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -271,5 +365,5 @@ jobs:
           gh release create "$TAG" dist/* \
             --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag \
-            --title "LampixIA $TAG" \
+            --title "Djinio $TAG" \
             --notes-file .github/release-notes.md

@@ -1,8 +1,8 @@
-//! External model runtimes LampixIA installs, updates, starts and stops for the user:
+//! External model runtimes Djinio installs, updates, starts and stops for the user:
 //! Ollama, LM Studio and vLLM. The built-in llama.cpp runtime lives in `lampix-llama`.
 //!
 //! Installs go through the system package manager (winget on Windows, Homebrew on macOS), and
-//! vLLM gets its own Python environment inside LampixIA's folder on Linux. Nothing here asks for
+//! vLLM gets its own Python environment inside Djinio's folder on Linux. Nothing here asks for
 //! elevated rights, and no console window ever flashes on Windows.
 
 mod brew;

@@ -8,6 +8,8 @@ repository.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+globset = "0.4.22"
+ignore = "0.4.35"
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
 lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
@@ -15,13 +17,16 @@ lampix-hardware = { version = "0.1.0", path = "../../../crates/lampix-hardware" 
 lampix-i18n = { version = "0.1.0", path = "../../../crates/lampix-i18n" }
 lampix-hub = { version = "0.1.0", path = "../../../crates/lampix-hub" }
 lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
+lampix-knowledge = { version = "0.1.0", path = "../../../crates/lampix-knowledge" }
 lampix-llama = { version = "0.1.0", path = "../../../crates/lampix-llama" }
 lampix-runtime = { version = "0.1.0", path = "../../../crates/lampix-runtime" }
 lampix-web = { version = "0.1.0", path = "../../../crates/lampix-web" }
+regex = "1.13.2"
 reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.230", features = ["derive"] }
 # The code generated from tauri.conf.json uses it for the plugins' settings.
 serde_json = "1.0.157"
+similar = "3.3.0"
 tauri = "2.13.1"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-opener = "2.7.3"

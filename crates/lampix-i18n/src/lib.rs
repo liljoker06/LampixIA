@@ -1,9 +1,9 @@
-//! The language of the messages LampixIA writes for the user: errors, task
+//! The language of the messages Djinio writes for the user: errors, task
 //! steps, runtime notes. English is the default; French and Spanish are offered
 //! too.
 //!
 //! The UI owns the choice (Settings) and passes it on with [`set_lang`]. It only
-//! changes what LampixIA itself writes: the model answers in whatever language
+//! changes what Djinio itself writes: the model answers in whatever language
 //! the user writes in (see the system prompt in `lampix-core`).
 //!
 //! Each message is written where it is emitted, in the three languages at once,
@@ -22,7 +22,7 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// A language LampixIA speaks.
+/// A language Djinio speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Lang {
     #[default]

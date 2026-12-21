@@ -3,24 +3,36 @@
 //! With the web on, an answer can take several rounds: the model asks for a
 //! search or a page, the app runs it and sends the result back, and the model
 //! goes on, until it answers without asking for anything (or after
-//! [`MAX_ROUNDS`] rounds, when it must answer with what it has).
+//! [`max_rounds`] rounds, when it must answer with what it has).
+//!
+//! Unless the mode the user chose lets it through, a change to the project's files waits
+//! for them: the step shows the diff, and the answer goes on once they accept or reject it
+//! (see `approvals.rs`).
+//!
+//! A conversation that fills the model's context is compacted first, and the oldest
+//! results of the tools give way when they fill it during the answer (see `compact.rs`).
 
 use std::{
     collections::HashSet,
+    path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
 };
 
-use lampix_core::{Message, Role, ThreadStatus, ToolStep};
-use lampix_i18n::tr;
-use lampix_inference::{ChatEvent, ChatMessage, ChatRole, Endpoint, ToolCall};
+use lampix_core::{Mode, Role, Thread, ThreadStatus, ToolStep};
+use lampix_i18n::{pick, tr};
+use lampix_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, ToolCall};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 
 use crate::{
+    approvals::Consent,
+    compact,
     events::{self, ThreadEvent},
+    knowledge::KnowledgeState,
+    modes::Effort,
     state::AppState,
-    tools::{self, Toolbox},
+    tools::{self, Toolbox, Toolsets, files},
     web,
 };
 
@@ -28,11 +40,14 @@ const FLUSH_EVERY: Duration = Duration::from_millis(50);
 
 /// Rounds of tool calls in one answer (llama.cpp makes one call per round). Small
 /// models sometimes loop: after this, they get no tools and are told to answer.
-const MAX_ROUNDS: usize = 8;
+/// Working on files takes many more calls than looking something up.
+fn max_rounds(tools: Toolsets) -> usize {
+    if tools.files { 24 } else { 8 }
+}
 
 /// Sent (not shown) when the tools are taken away: without it, some models keep
 /// thinking about what they would search next and never write the answer.
-const ANSWER_NOW: &str = "You have used all the searches for this answer. Do not call any tool: \
+const ANSWER_NOW: &str = "You have used all the tool calls for this answer. Do not call any tool: \
                           answer the question now with what you found, and say what you could not check.";
 
 pub struct Run {
@@ -41,12 +56,18 @@ pub struct Run {
     pub endpoint: Endpoint,
     pub model: String,
     pub history: Vec<ChatMessage>,
-    /// Whether the model gets the web tools.
-    pub web: bool,
+    /// The tool sets the model gets.
+    pub tools: Toolsets,
     /// The system prompt without the tools, for a model that turns out not to support them.
     pub offline_system: String,
-    /// The most text one page may add, sized to the model's context.
-    pub page_chars: usize,
+    /// The folder the file tools work in, when they are on.
+    pub files_root: Option<PathBuf>,
+    /// What the model may do to them, and when it asks first.
+    pub mode: Mode,
+    /// How hard a reasoning model thinks first.
+    pub effort: Effort,
+    /// Whether to compact the conversation when it fills the context.
+    pub auto_compact: bool,
 }
 
 /// The answer as it is built.
@@ -56,6 +77,8 @@ struct Answer {
     reasoning: String,
     steps: Vec<ToolStep>,
     notice: Option<String>,
+    /// A plan the user can have carried out (see [`lampix_core::Message::plan`]).
+    plan: bool,
 }
 
 enum Outcome {
@@ -67,16 +90,47 @@ enum Outcome {
 /// The note shown when the model cannot use tools.
 pub fn no_tools_notice() -> String {
     tr!(
-        "This model can't use tools, so it answered without searching the web.",
-        "Ce modèle ne sait pas utiliser d'outils : il a répondu sans chercher sur le web.",
-        "Este modelo no sabe usar herramientas, así que respondió sin buscar en la web.",
+        "This model can't use tools, so it answered without them (no web, no project files).",
+        "Ce modèle ne sait pas utiliser d'outils : il a répondu sans (ni web, ni fichiers du projet).",
+        "Este modelo no sabe usar herramientas, así que respondió sin ellas (sin web ni archivos del proyecto).",
     )
+}
+
+pub fn already_running() -> &'static str {
+    pick(
+        "An answer is already in progress in this thread.",
+        "Une réponse est déjà en cours dans ce fil.",
+        "Ya hay una respuesta en curso en este hilo.",
+    )
+}
+
+fn dropped_results_notice() -> String {
+    tr!(
+        "This answer filled the model's context: its oldest searches and reads were removed to make room.",
+        "Cette réponse a rempli le contexte du modèle : ses recherches et lectures les plus anciennes ont été retirées.",
+        "Esta respuesta llenó el contexto del modelo: se quitaron sus búsquedas y lecturas más antiguas.",
+    )
+}
+
+fn too_long() -> String {
+    tr!(
+        "This conversation no longer fits in the model's context. Compact it with /compact, or load the model with a longer context.",
+        "Cette conversation ne tient plus dans le contexte du modèle. Compactez-la avec /compact, ou chargez le modèle avec un contexte plus long.",
+        "Esta conversación ya no cabe en el contexto del modelo. Compáctala con /compact, o carga el modelo con un contexto más largo.",
+    )
+}
+
+/// How much text one page may add to the conversation: about a third of the model's
+/// context (a token is ~3.5 characters), within sensible bounds. Unknown context
+/// (a server that doesn't say): a size that fits the usual 8k-token default.
+fn page_chars(context_tokens: Option<u32>) -> usize {
+    context_tokens.map_or(8_000, |tokens| (tokens as usize * 7 / 6).clamp(2_000, 24_000))
 }
 
 pub fn spawn(app: AppHandle, run: Run, cancel: Arc<Notify>, notice: Option<String>) {
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
-        let mut answer = Answer { notice, ..Answer::default() };
+        let mut answer = Answer { notice, plan: run.tools.files && run.tools.read_only, ..Answer::default() };
 
         let outcome = {
             let work = converse(&app, &run, &mut answer);
@@ -98,29 +152,63 @@ pub fn spawn(app: AppHandle, run: Run, cancel: Arc<Notify>, notice: Option<Strin
 async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(), String> {
     let state = app.state::<AppState>();
     let http = state.http.clone();
+    let mut specs = run.tools.specs();
+    let mut messages = run.history.clone();
+    let known = || state.known_context(&run.endpoint.id, &run.model);
+
+    let needed = known().tokens(compact::size(&messages, &specs));
+    let window = compact::window(&state, &run.endpoint, &run.model, needed).await;
+    if run.auto_compact && window.is_some_and(|window| needed > compact::limit(window)) {
+        match make_room(app, run, window).await {
+            Ok(Some(history)) => messages = history,
+            Ok(None) => {}
+            // The answer matters more: the server may still take the whole conversation.
+            Err(error) => answer.notice = Some(compact::failed(&error)),
+        }
+    }
+
+    let knowledge = app.state::<KnowledgeState>();
     let toolbox = Toolbox {
+        sets: run.tools,
         web: &state.web,
         source: web::load(&state.data_dir).search_source(),
-        page_chars: run.page_chars,
+        page_chars: page_chars(window),
+        files_root: run.files_root.clone(),
+        knowledge: &knowledge.data,
     };
-    let mut specs = if run.web { tools::specs() } else { Vec::new() };
-    let mut messages = run.history.clone();
+    let mut consent = Consent::new(&state.approvals, &run.thread_id, run.mode);
     let mut last_flush = Instant::now();
     let mut round = 0;
+    let max_rounds = max_rounds(run.tools);
     let mut used_ids = HashSet::new();
+    // The model is out of tool calls: too many rounds, or no room left for a result.
+    let mut last_round = false;
+    let mut told_to_answer = false;
+    let mut shortened = false;
 
     loop {
-        let offered: &[_] = if round < MAX_ROUNDS { &specs } else { &[] };
-        if round == MAX_ROUNDS && !specs.is_empty() {
+        if round > 0 && !last_round && let Some(limit) = window.map(compact::limit) {
+            if compact::drop_old_results(&mut messages, &specs, known(), limit) {
+                answer.notice.get_or_insert_with(dropped_results_notice);
+            }
+            last_round = known().tokens(compact::size(&messages, &specs)) > limit;
+        }
+        last_round |= round >= max_rounds;
+        let offered: &[_] = if last_round { &[] } else { &specs };
+        if last_round && !specs.is_empty() && !told_to_answer {
+            told_to_answer = true;
             messages.push(ChatMessage::user(ANSWER_NOW));
         }
         let before = answer.content.len();
-        let result = lampix_inference::chat_stream_tools(
+        let used = known().tokens(compact::size(&messages, offered));
+        let thinking = run.effort.thinking(window.map(|window| window.saturating_sub(used)));
+        let options = ChatOptions { tools: offered, thinking, max_tokens: None };
+        let result = lampix_inference::chat_stream_with(
             &http,
             &run.endpoint,
             &run.model,
             &messages,
-            offered,
+            &options,
             |event| {
                 match event {
                     ChatEvent::Content(text) => answer.content.push_str(&text),
@@ -137,20 +225,46 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
         let outcome = match result {
             Ok(outcome) => outcome,
             // The server refuses tools for this model: answer without them, and remember.
-            Err(lampix_inference::Error::ToolsUnsupported(_)) if !offered.is_empty() => {
+            // Once a tool has run, the model does support them: that error is about something else.
+            Err(lampix_inference::Error::ToolsUnsupported(_)) if !offered.is_empty() && answer.steps.is_empty() => {
                 state.forget_tools(&run.endpoint.id, &run.model);
                 specs.clear();
                 if let Some(system) = messages.first_mut().filter(|m| m.role == ChatRole::System) {
                     system.content.clone_from(&run.offline_system);
                 }
-                answer.notice = Some(no_tools_notice());
+                answer.plan = false; // It could not read the project, nor change it afterwards.
+                // Only the sets the user asked for are worth a note (not the versions table).
+                if run.tools.chosen() {
+                    answer.notice = Some(no_tools_notice());
+                }
                 progress(app, run, answer);
                 continue;
             }
+            // Longer than we thought, or than the server told: make room once, and ask again.
+            Err(error) if error.is_too_long() => {
+                if !std::mem::replace(&mut shortened, true) {
+                    if compact::drop_old_results(&mut messages, &specs, known(), 0) {
+                        answer.notice.get_or_insert_with(dropped_results_notice);
+                        continue;
+                    }
+                    if round == 0
+                        && run.auto_compact
+                        && let Ok(Some(history)) = make_room(app, run, window).await
+                    {
+                        messages = history;
+                        continue;
+                    }
+                }
+                return Err(too_long());
+            }
             Err(error) => return Err(error.to_string()),
         };
+        if let Some(usage) = outcome.usage {
+            let bytes = compact::size(&messages, offered);
+            state.learn_context(&run.endpoint.id, &run.model, |known| known.learn(bytes, usage));
+        }
         // Calls the model was not offered (a server parsing them anyway) end the answer too.
-        if outcome.tool_calls.is_empty() || specs.is_empty() || round >= MAX_ROUNDS {
+        if outcome.tool_calls.is_empty() || specs.is_empty() || last_round {
             return Ok(());
         }
         let calls = with_unique_ids(outcome.tool_calls, &mut used_ids, round);
@@ -162,11 +276,30 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             answer.steps.push(tools::start(call));
             progress(app, run, answer);
             let mut step = answer.steps.last().cloned().expect("just pushed");
-            let result = tools::run(&toolbox, call, &mut step).await;
+            let change = tools::changes_project(run.tools, call);
+            let result = if change {
+                match tools::propose(&toolbox, call, &mut step).await {
+                    Ok(proposed) => {
+                        let risky = proposed.risk.is_some();
+                        if run.mode == Mode::Auto {
+                            step.reason = proposed.risk.map(files::Risk::reason);
+                        }
+                        let decision = consent.decide(&step.id, risky, || show_change(app, run, answer, &step)).await;
+                        tools::conclude(proposed, decision.accepts(), &mut step).await
+                    }
+                    Err(error) => error,
+                }
+            } else {
+                tools::run(&toolbox, call, &mut step).await
+            };
             if let Some(last) = answer.steps.last_mut() {
                 *last = step;
             }
             progress(app, run, answer);
+            if change {
+                // The thread no longer needs the user.
+                send_summary(app, run);
+            }
             messages.push(ChatMessage::tool(call.id.clone(), result));
         }
         // Keep the text of each round apart in the answer.
@@ -175,6 +308,27 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
         }
         round += 1;
     }
+}
+
+/// Compacts the thread before its answer: the history to send instead, or `None` when
+/// there is nothing to gain.
+async fn make_room(app: &AppHandle, run: &Run, window: Option<u32>) -> Result<Option<Vec<ChatMessage>>, String> {
+    let request = compact::Request {
+        thread_id: &run.thread_id,
+        endpoint: &run.endpoint,
+        model: &run.model,
+        auto: true,
+        window,
+        focus: None,
+    };
+    if !compact::compact(app, &request).await? {
+        return Ok(None);
+    }
+    let state = app.state::<AppState>();
+    let store = state.store();
+    let thread = store.thread(&run.thread_id).map_err(|error| error.to_string())?;
+    let system = run.history.first().map(|m| m.content.clone()).unwrap_or_default();
+    Ok(Some(chat_history(system, thread)))
 }
 
 /// Gives each call an id no earlier call of this answer had. Servers that don't
@@ -235,6 +389,28 @@ fn progress(app: &AppHandle, run: &Run, answer: &Answer) {
     );
 }
 
+/// Puts a change in front of the user: its step waits, with the diff, and the thread list
+/// shows that the thread needs them.
+fn show_change(app: &AppHandle, run: &Run, answer: &mut Answer, step: &ToolStep) {
+    if let Some(last) = answer.steps.last_mut() {
+        last.clone_from(step);
+    }
+    progress(app, run, answer);
+    send_summary(app, run);
+}
+
+/// The thread as the list shows it, from the in-memory thread that `progress` keeps current.
+/// Newer than the reply to `send_message`, which can reach the UI after this.
+fn send_summary(app: &AppHandle, run: &Run) {
+    let summary = app.state::<AppState>().store().thread_mut(&run.thread_id).ok().map(|thread| {
+        thread.touch();
+        thread.summary()
+    });
+    if let Some(thread) = summary {
+        events::emit(app, ThreadEvent::Updated { thread });
+    }
+}
+
 fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed: Duration) {
     let state = app.state::<AppState>();
     let updated = {
@@ -250,11 +426,13 @@ fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed:
                 m.reasoning = answer.reasoning;
                 m.steps = answer.steps;
                 m.notice = answer.notice;
+                m.plan = answer.plan;
                 m.duration_ms = Some(elapsed.as_millis() as u64);
                 m.error = error;
                 m.clone()
             });
             thread.status = status;
+            thread.compacting = false; // stopped while the summary was being written
             thread.touch();
             (message, thread.summary())
         });
@@ -278,10 +456,15 @@ fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed:
 
 /// Turns the thread into the messages sent to the model.
 ///
-/// Empty answers (failed or stopped runs) are skipped, and consecutive messages
-/// with the same role merged: several chat templates reject non-alternating roles.
-pub fn chat_history(system: String, messages: &[Message]) -> Vec<ChatMessage> {
+/// The last summary goes first, instead of the messages it covers. Empty answers
+/// (failed or stopped runs) are skipped, and consecutive messages with the same role
+/// merged: several chat templates reject non-alternating roles.
+pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
+    let (compaction, messages) = thread.live();
     let mut history = vec![ChatMessage::system(system)];
+    if let Some(compaction) = compaction {
+        history.push(ChatMessage::user(compact::as_message(&compaction.summary)));
+    }
     for message in messages.iter().filter(|m| !m.content.trim().is_empty()) {
         let role = match message.role {
             Role::User => ChatRole::User,
@@ -303,7 +486,7 @@ pub fn chat_history(system: String, messages: &[Message]) -> Vec<ChatMessage> {
 
 #[cfg(test)]
 mod tests {
-    use lampix_core::ModelRef;
+    use lampix_core::{Compaction, Message, ModelRef};
 
     use super::*;
 
@@ -314,10 +497,10 @@ mod tests {
         failed.error = Some("boom".into());
         let mut answer = Message::assistant(model);
         answer.content = "answer".into();
-        let messages =
-            [Message::user("q1"), failed, Message::user("q2"), answer, Message::user("q3")];
+        let mut thread = Thread::new(None, None);
+        thread.messages = vec![Message::user("q1"), failed, Message::user("q2"), answer, Message::user("q3")];
 
-        let history = chat_history("sys".into(), &messages);
+        let history = chat_history("sys".into(), &thread);
         let roles: Vec<_> = history.iter().map(|m| m.role).collect();
         assert_eq!(
             roles,
@@ -325,6 +508,39 @@ mod tests {
         );
         assert_eq!(history[1].content, "q1\n\nq2");
         assert_eq!(history[3].content, "q3");
+    }
+
+    #[test]
+    fn a_summary_goes_with_the_first_message_it_leaves() {
+        let model = ModelRef { endpoint_id: "e".into(), model: "m".into() };
+        let mut answer = Message::assistant(model.clone());
+        answer.content = "a1".into();
+        let mut thread = Thread::new(None, None);
+        thread.messages = vec![Message::user("q1"), answer, Message::user("q2")];
+        thread.compactions.push(Compaction {
+            id: "c".into(),
+            through: thread.messages[1].id.clone(),
+            summary: "They asked q-one.".into(),
+            model,
+            auto: true,
+            tokens_before: 2,
+            tokens_after: 1,
+            created_at: 1,
+        });
+        let history = chat_history("sys".into(), &thread);
+        let roles: Vec<_> = history.iter().map(|m| m.role).collect();
+        assert_eq!(roles, [ChatRole::System, ChatRole::User], "roles still alternate");
+        assert_eq!(history[0].content, "sys", "the summary has no authority over the model");
+        assert!(history[1].content.contains("They asked q-one."), "{}", history[1].content);
+        assert!(history[1].content.ends_with("\n\nq2") && !history[1].content.contains("q1"));
+    }
+
+    #[test]
+    fn pages_take_about_a_third_of_the_context() {
+        assert_eq!(page_chars(None), 8_000);
+        assert_eq!(page_chars(Some(8_192)), 9_557);
+        assert_eq!(page_chars(Some(512)), 2_000, "never too small to be useful");
+        assert_eq!(page_chars(Some(131_072)), 24_000, "never more than a long page");
     }
 
     #[test]
