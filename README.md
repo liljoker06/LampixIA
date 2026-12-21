@@ -199,6 +199,21 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 <img src="docs/media/model.webp" alt="A model's page: quantizations, memory estimate and the verdict for each one" width="100%" />
 
+### 🖼️ Pictures, made on your machine
+
+- **Describe a picture, and an image model makes it.** Choose its shape, its size and how many
+  you want. You see each one take shape, and **Stop** keeps those that are ready. Open them
+  large, save them, copy them, or ask for the same again.
+- The **Images** tab of the hub lists the models Djinio can run: Qwen Image, Z-Image, FLUX.2
+  klein, FLUX.3 Image klein and Krea 2, with the same verdict on your hardware.
+- An image model needs two more files, one that reads your description and one that turns the
+  result into pixels, and an engine of its own. Djinio downloads what is missing with the model,
+  and models of a family share it.
+- Nothing leaves your computer, and the files don't carry your description. Without a graphics
+  card it works too, but one picture can take many minutes.
+- On Windows, 64-bit Linux and Apple silicon Macs with a recent macOS: the engine has no build
+  for Intel Macs.
+
 ### ⚙️ Runtimes, managed from the app
 
 <img src="docs/media/runtimes.webp" alt="The Runtimes page: built-in llama.cpp, Ollama, LM Studio and vLLM" width="100%" />
@@ -206,6 +221,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - **Built-in llama.cpp.** Djinio downloads the official build that suits your machine
   (CUDA, Vulkan, Metal or CPU) into its own folder, then loads models from its library
   with it. Nothing is installed system-wide.
+- **Built-in stable-diffusion.cpp**, for the models that make pictures. It comes with the first
+  one you download, in the version this Djinio was made for, checked file by file.
 - **Ollama and LM Studio.** Install, update, start, stop and remove them from the app,
   through winget on Windows and Homebrew on macOS. On Linux, the app shows the official
   command.
@@ -242,7 +259,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - On the first launch, nothing goes online before you choose what may.
 - The app goes online for six things only:
   - the model hub: the Hugging Face API, and model downloads from Hugging Face;
-  - llama.cpp builds: the GitHub API;
+  - the built-in engines, llama.cpp and stable-diffusion.cpp: GitHub;
   - runtime installs, through your package manager;
   - the recommended models and the table of software versions, two public files on this
     project's GitHub Pages;
@@ -299,7 +316,10 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Themes**, and settings sorted by category with one search.
 - [x] **Run commands**, with your approval (tests, builds, linters).
 - [x] **Sub-agents** and their lineage.
+- [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
+- [ ] **Show a picture** to the models that can read one, and change pictures with a sentence.
+- [ ] **Voice.** Dictate your messages, with Whisper on your machine.
 
 ## Build from source
 
@@ -351,6 +371,7 @@ is a secret of the `release` environment, which only `v*` tags can use.
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
+The pictures you make are in `images/`, one folder per thread; they go away with their thread.
 
 ## Architecture
 
@@ -359,7 +380,7 @@ flowchart LR
   UI["React UI<br/>(apps/desktop/src)"] <-->|Tauri commands and events| App["Rust backend<br/>(src-tauri)"]
   App --> Core["djinio-core<br/>threads, store, context"]
   App --> Hub["djinio-hub<br/>search, GGUF, fit"]
-  App --> Llama["djinio-llama<br/>built-in llama.cpp"]
+  App --> Llama["djinio-llama<br/>built-in llama.cpp and<br/>stable-diffusion.cpp"]
   App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["djinio-inference<br/>OpenAI-compatible client"]
   App --> Shell["djinio-shell<br/>commands you accept"]
@@ -382,7 +403,7 @@ flowchart LR
 | `crates/djinio-shell/` | Runs a command line and ends everything it started with it |
 | `crates/djinio-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
 | `crates/djinio-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
-| `crates/djinio-llama/` | Built-in llama.cpp: builds, local model library, server |
+| `crates/djinio-llama/` | Built-in llama.cpp and stable-diffusion.cpp: builds, local model library, servers |
 | `crates/djinio-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
 | `crates/djinio-knowledge/` | Software versions and recommended models: download, checks, look-ups |
 | `crates/djinio-i18n/` | The language of the backend's messages |
