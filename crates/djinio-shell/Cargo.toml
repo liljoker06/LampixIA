@@ -1,0 +1,19 @@
+[package]
+name = "djinio-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tokio = { version = "1.54.2", features = ["process", "io-util", "time", "macros"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_System_JobObjects"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.192"
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
