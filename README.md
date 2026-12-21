@@ -2,7 +2,6 @@
 
 <img src="docs/media/logo.svg" width="260" alt="The Djinio logo: a magic lamp, with pixels rising from its spout" />
 
-# Djinio
 
 **Open-weight models on your own machine, CPU or GPU, and aware of today's date.**
 
