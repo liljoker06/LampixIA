@@ -19,7 +19,7 @@ import { siteOf } from "../lib/format";
 import { useApp } from "../lib/store";
 import type { Source, ToolStep } from "../lib/types";
 import { AgentStep, agentSummary, isAgentTool } from "./AgentSteps";
-import { CommandStep, commandSummary, isCommandTool } from "./CommandSteps";
+import { CommandStep, FollowStep, commandSummary, isCommandTool, isFollowTool } from "./CommandSteps";
 import { FileStep, fileSummary, isFileTool } from "./FileSteps";
 import { Failure, Line, type Shown, Spinning } from "./steps";
 import { cx } from "./ui";
@@ -35,7 +35,7 @@ function openPage(url: string) {
 const isWebTool = (tool: string) => tool === "web_search" || tool === "fetch_url";
 const KINDS: [(tool: string) => boolean, LucideIcon][] = [
   [isFileTool, FolderOpen],
-  [isCommandTool, SquareTerminal],
+  [(tool) => isCommandTool(tool) || isFollowTool(tool), SquareTerminal],
   [isAgentTool, Network],
   [isVersionsTool, History],
 ];
@@ -111,6 +111,7 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
 function Step({ step, shown }: { step: ToolStep; shown: Shown }) {
   if (isFileTool(step.tool)) return <FileStep step={step} shown={shown} />;
   if (isCommandTool(step.tool)) return <CommandStep step={step} shown={shown} />;
+  if (isFollowTool(step.tool)) return <FollowStep step={step} shown={shown} />;
   if (isAgentTool(step.tool)) return <AgentStep step={step} shown={shown} />;
   if (isVersionsTool(step.tool)) return <VersionStep step={step} shown={shown} />;
   if (step.tool === "web_search") return <SearchStep step={step} shown={shown} />;

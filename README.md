@@ -131,6 +131,11 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   something out or leaves the project says so. Allow one command for good in a project, and take
   it back in **Settings → Conversations**, or run everything in one answer. **Stop** ends the
   command and every program it started.
+- **It starts your server and goes on.** A dev server, a watcher or a long build runs in the
+  background while the model works, and after its answer. When one ends, the model hears of it
+  and picks up from there by itself. The right panel lists them with their address, their
+  output and a button to stop them; click **Don't wait** to send a slow command there yourself.
+  They end with their thread, or when you close Djinio.
 
 <img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one that asks to run the tests, one writing; the map on the right shows the same family" width="100%" />
 
@@ -319,7 +324,8 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
       the agents at work.
 - [x] **Long conversations.** Automatic or manual summaries when the context fills up.
 - [x] **Themes**, and settings sorted by category with one search.
-- [x] **Run commands** (tests, builds, linters), with your approval or as the mode says.
+- [x] **Run commands** (tests, builds, linters), with your approval or as the mode says, and
+      servers in the background.
 - [x] **Sub-agents** and their lineage.
 - [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
 - [ ] **Signed installers**, so systems stop warning on the first launch.

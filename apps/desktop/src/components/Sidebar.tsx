@@ -27,6 +27,7 @@ import { type View, threadTitle, useApp } from "../lib/store";
 import type { Project, ThreadSummary } from "../lib/types";
 import { cardVisible, useUpdates } from "../lib/updates";
 import { confirmThreadDelete } from "../lib/worktrees";
+import { BackgroundBadge } from "./Background";
 import { ModelIcon } from "./panel";
 import { TasksTray } from "./Tasks";
 import { UpdateCard } from "./UpdateCard";
@@ -349,6 +350,7 @@ function ThreadRow({
           {worktree?.branch ?? model?.model ?? "—"}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-1 pl-1">
+          <BackgroundBadge threadId={thread.id} />
           <button
             type="button"
             title={t("sidebar.deleteThread")}

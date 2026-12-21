@@ -52,6 +52,8 @@ export interface AppState {
   /** The open thread; `null` shows the new-thread view. */
   selectedId: string | null;
   draftProjectId: string | null;
+  /** The user is writing a message. */
+  drafting: boolean;
   showPanel: boolean;
   search: string;
   toasts: Toast[];
@@ -67,6 +69,8 @@ export interface AppState {
   removeProject(projectId: string): Promise<void>;
   /** `picture`: what to ask of an image model, when it isn't the choice made in the message box. */
   send(content: string, picture?: PictureOptions): Promise<boolean>;
+  /** Tells a thread's model that its commands in the background ended: it answers, when it can. */
+  report(threadId: string): Promise<void>;
   stop(): Promise<void>;
   /** Compacts the open conversation; `focus`: what the summary must keep above all. */
   compact(focus: string | null): Promise<void>;
@@ -103,6 +107,10 @@ const isAvailable = (endpoints: EndpointStatus[], model: ModelRef) =>
   endpoints.some(
     (e) => e.online && e.endpoint.id === model.endpointId && e.models.includes(model.model),
   );
+
+/** Whether this model writes and can be asked right now. */
+export const canAnswer = (s: AppState, model?: ModelRef | null): model is ModelRef =>
+  !!model && !makesPictures(model) && isAvailable(s.endpoints, model);
 
 const byRecent = (a: ThreadSummary, b: ThreadSummary) => b.updatedAt - a.updatedAt;
 
@@ -145,6 +153,15 @@ function mergeSent(thread: Thread, sent: SendResult): Thread {
     { ...thread, messages: [...others, userMessage, answer] },
     sent.thread,
   );
+}
+
+/** The state once two messages were added to a thread, which may not have been read yet. */
+function withSent(s: AppState, sent: SendResult): Partial<AppState> {
+  const { id } = sent.thread;
+  return {
+    details: s.details[id] ? { ...s.details, [id]: mergeSent(s.details[id], sent) } : s.details,
+    threads: upsertSummary(s.threads, sent.thread),
+  };
 }
 
 /** Whether two lists of tool steps show the same thing. */
@@ -382,6 +399,7 @@ export const useApp = create<AppState>((set, get) => ({
   model: null,
   selectedId: null,
   draftProjectId: null,
+  drafting: false,
   showPanel: true,
   search: "",
   toasts: [],
@@ -546,17 +564,30 @@ export const useApp = create<AppState>((set, get) => ({
           picture,
         },
       );
-      const id = threadId;
-      set((s) => ({
-        details: s.details[id] ? { ...s.details, [id]: mergeSent(s.details[id], sent) } : s.details,
-        threads: upsertSummary(s.threads, sent.thread),
-      }));
+      set((s) => withSent(s, sent));
       return true;
     } catch (error) {
       if (threadId) useMode.getState().setRunning(threadId, null);
       get().notify(error);
       return false;
     }
+  },
+
+  async report(threadId) {
+    const { threads } = get();
+    const model = threads.find((t) => t.id === threadId)?.model;
+    if (!canAnswer(get(), model)) return;
+    const { mode, agents, effort, setRunning } = useMode.getState();
+    setRunning(threadId, mode);
+    try {
+      const options = { web: useWeb.getState().enabled, agents, mode, effort, autoCompact: useCompact.getState().auto };
+      const sent = await api.backgroundReport(threadId, model, options);
+      if (sent) return set((s) => withSent(s, sent));
+    } catch {
+      // The model will hear of it with the user's next message.
+    }
+    // It didn't start: the mode is the next message's again.
+    if (get().threads.find((t) => t.id === threadId)?.status !== "working") setRunning(threadId, null);
   },
 
   async stop() {

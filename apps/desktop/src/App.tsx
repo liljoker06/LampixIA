@@ -12,6 +12,7 @@ import { IconButton } from "./components/ui";
 import { Welcome } from "./components/Welcome";
 import { useT } from "./i18n";
 import { useArtifacts } from "./lib/artifacts";
+import { useBackground } from "./lib/background";
 import { useEngines } from "./lib/engines";
 import { useKnowledge } from "./lib/knowledge";
 import { useSettings } from "./lib/settings";
@@ -34,6 +35,7 @@ export default function App() {
 
   useEffect(() => {
     void init();
+    void useBackground.getState().init();
     void initEngines(); // tasks keep running and reporting whatever the view
     void useKnowledge.getState().init(); // what catalog models can do, for the model picker
   }, [init, initEngines]);

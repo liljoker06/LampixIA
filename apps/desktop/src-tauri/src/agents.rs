@@ -141,6 +141,7 @@ async fn run_all(app: &AppHandle, parent: &Run, agents: &[AgentRef], tasks: Vec<
                 asked: Asked { web: parent.tools.web, files: parent.tools.files, agents: false, mode },
                 effort: parent.effort,
                 auto_compact: parent.auto_compact,
+                ended: Vec::new(),
                 report: Some(sender),
             };
             // Not on another thread: were this answer stopped meanwhile, the sub-agent would

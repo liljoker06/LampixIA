@@ -9,8 +9,8 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use djinio_core::{
-    AllowedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
-    system_prompt,
+    AllowedCommand, EndedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Role, Thread, ThreadStatus,
+    ThreadSummary, local_now, system_prompt,
 };
 use djinio_git::RepoInfo;
 use djinio_i18n::{pick, tr};
@@ -21,6 +21,7 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::{
     agents::Report,
+    background::{self, Overview},
     error::CmdResult,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
@@ -83,6 +84,7 @@ pub fn get_thread(state: State<'_, AppState>, thread_id: String) -> CmdResult<Th
 /// (the UI asks; absent or `false` keeps it, folder and branch).
 #[tauri::command]
 pub async fn delete_thread(
+    app: AppHandle,
     state: State<'_, AppState>,
     thread_id: String,
     remove_worktree: Option<bool>,
@@ -95,6 +97,8 @@ pub async fn delete_thread(
         stopped.iter().for_each(|cancel| cancel.notify_one());
         !stopped.is_empty()
     };
+    // Its commands too: they would hold on to the worktree's folder.
+    state.background.close(&background::teller(&app), &thread_id).await;
     if remove_worktree.unwrap_or(false) {
         if stopped {
             // A command that was running there must let go of the folder.
@@ -131,6 +135,8 @@ pub struct Setup {
     /// The instructions without the tools, for a model that turns out not to support them.
     offline_system: String,
     files_root: Option<PathBuf>,
+    /// The commands in the background whose end the instructions tell.
+    over: Vec<String>,
     /// The user asked for tools, but this model's server already refused them in this session.
     refused: bool,
 }
@@ -146,12 +152,13 @@ pub fn setup(
     asked: Asked,
 ) -> anyhow::Result<Setup> {
     let files_root = files_root(state, thread_id)?;
-    let (project, worktree, sub_agent) = {
+    let (project, worktree, sub_agent, root) = {
         let store = state.store();
         let thread = store.thread(thread_id)?;
         let project = thread.project_id.as_deref().and_then(|id| store.project(id)).cloned();
         // A sub-agent works where the thread it works for does.
-        (project, store.root(thread_id)?.worktree.clone(), thread.parent.is_some())
+        let root = store.root(thread_id)?;
+        (project, root.worktree.clone(), thread.parent.is_some(), root.id.clone())
     };
     // The date of the software versions table, offered whenever it is installed and allowed.
     let versions = app.state::<KnowledgeState>().for_models(&state.data_dir);
@@ -167,6 +174,8 @@ pub fn setup(
     };
     let tools = if state.can_use_tools(&endpoint.id, model) { wanted } else { Toolsets::default() };
 
+    let Overview { lines, over } =
+        if tools.commands { state.background.overview(&root) } else { Overview::default() };
     let context = |tools: Toolsets| PromptContext {
         now: local_now(),
         os: std::env::consts::OS,
@@ -175,6 +184,7 @@ pub fn setup(
         files: tools.files,
         mode: asked.mode,
         commands: tools.commands.then(djinio_shell::shell),
+        background: &lines,
         agents: tools.agents,
         sub_agent,
         worktree: worktree.as_ref(),
@@ -185,6 +195,7 @@ pub fn setup(
         system: system_prompt(&context(tools)),
         offline_system: system_prompt(&context(Toolsets::default())),
         files_root: files_root.filter(|_| tools.files),
+        over,
         // The versions table isn't asked for: without tools, the model just doesn't get it.
         refused: wanted.chosen() && !tools.chosen(),
     })
@@ -239,10 +250,48 @@ pub fn send_message(
             asked,
             effort: effort.unwrap_or_default(),
             auto_compact: auto_compact.unwrap_or(true),
+            ended: Vec::new(),
             report: None,
         },
     )?;
     Ok(launched)
+}
+
+/// Answers in a row that the end of a command may start, without a word from the user: a model
+/// that starts again what ends would never stop.
+const MAX_REPORTS: usize = 8;
+
+/// Tells the model which commands ended in the background since its last answer, and starts a new
+/// one. `None`: nothing to tell, or nothing to say now (it is at work, or the user stopped it);
+/// what ended then goes with their next message.
+#[tauri::command(async)]
+#[allow(clippy::too_many_arguments)] // a Tauri command takes its arguments one by one
+pub fn background_report(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    model: ModelRef,
+    web: bool,
+    agents: bool,
+    mode: Mode,
+    effort: Effort,
+    auto_compact: bool,
+) -> CmdResult<Option<SendResult>> {
+    refuse_sub_agent(&state, &thread_id)?;
+    let waits = {
+        let store = state.store();
+        let thread = store.thread(&thread_id)?;
+        let reports = thread.messages.iter().rev().filter(|m| m.role == Role::User).take_while(|m| !m.ended.is_empty());
+        thread.status == ThreadStatus::Done && reports.count() < MAX_REPORTS
+    };
+    if !waits {
+        return Ok(None);
+    }
+    let Some((content, ended)) = state.background.report(&thread_id) else { return Ok(None) };
+    let asked = Asked { web, files: true, agents, mode };
+    let launched =
+        launch(&app, Launch { thread_id, content, model, asked, effort, auto_compact, ended, report: None })?;
+    Ok(Some(launched))
 }
 
 /// The user talks to the thread a sub-agent works for, not to the sub-agent: its report has
@@ -266,6 +315,8 @@ pub struct Launch {
     pub asked: Asked,
     pub effort: Effort,
     pub auto_compact: bool,
+    /// The message tells the end of these commands: the app wrote it.
+    pub ended: Vec<EndedCommand>,
     /// Who waits for the end of a sub-agent.
     pub report: Option<oneshot::Sender<Report>>,
 }
@@ -273,7 +324,7 @@ pub struct Launch {
 /// Adds the message to its thread and starts the answer in the background.
 pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
     let state = app.state::<AppState>();
-    let Launch { thread_id, content, model, asked, effort, auto_compact, report } = launch;
+    let Launch { thread_id, content, model, asked, effort, auto_compact, ended, report } = launch;
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
     // Until the answer is registered as running, no worktree action may start in this thread.
     let _claim = worktrees::claim_for_answer(&thread_id)?;
@@ -289,7 +340,7 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         let root = store.root(&thread_id)?.id.clone();
         let thread = store.thread_mut(&thread_id)?;
         thread.title_from(&content);
-        let user_message = Message::user(content);
+        let user_message = Message::ended(content, ended);
         thread.messages.push(user_message.clone());
         let history = runner::chat_history(setup.system, thread);
         let mut assistant_message = Message::assistant(model.clone());
@@ -307,6 +358,7 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
 
     if report.is_none() {
         state.approvals.start(&root, asked.mode);
+        state.background.told(&background::teller(app), &setup.over);
     }
     let cancel = Arc::new(Notify::new());
     runs.insert(thread_id.clone(), cancel.clone());

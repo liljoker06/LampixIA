@@ -15,7 +15,7 @@ use djinio_web::Web;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use crate::{approvals::Approvals, compact::Known, secrets, tasks::Tasks};
+use crate::{approvals::Approvals, background::Background, compact::Known, secrets, tasks::Tasks};
 
 /// How long a model page or the llama.cpp release list stays cached.
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -113,6 +113,8 @@ pub struct AppState {
     contexts: Mutex<HashMap<(String, String), Known>>,
     /// Changes to project files waiting for the user's decision.
     pub approvals: Approvals,
+    /// The commands that go on once their answer moved on.
+    pub background: Background,
 }
 
 impl AppState {
@@ -146,6 +148,7 @@ impl AppState {
             no_tools: Mutex::default(),
             contexts: Mutex::default(),
             approvals: Approvals::default(),
+            background: Background::default(),
         })
     }
 

@@ -13,6 +13,9 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
   and what was waiting goes on.
 - **Answer sub-agents from the main thread.** What they ask shows right there, with its buttons.
   **Run everything in this answer** covers them too.
+- **Servers and long commands go on in the background.** The model starts your dev server, uses
+  it and keeps working. When a long build ends, it hears of it and continues by itself. The
+  right panel shows what is running, its address and its output, with a button to stop it.
 
 Coming from LampixIA (0.1.4 or older)? The app is now called **Djinio**. The update replaces the
 old one and keeps your conversations, models and settings.

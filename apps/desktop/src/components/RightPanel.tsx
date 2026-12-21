@@ -21,6 +21,7 @@ import { rootOf } from "../lib/lineage";
 import { useApp } from "../lib/store";
 import type { Project, RepoInfo, Thread, ThreadStatus } from "../lib/types";
 import { AgentsMap, PanelTabs } from "./AgentsMap";
+import { BackgroundSection } from "./Background";
 import { Expand, ModelIcon, Row, Section } from "./panel";
 import { IconButton, StatusIcon, useNow } from "./ui";
 import { Counts, WorktreeSection, WorktreeSetup } from "./Worktree";
@@ -88,6 +89,7 @@ function ThreadSide() {
         project && repo && <CheckoutSection repo={repo} loading={loading} refresh={refresh} />
       )}
 
+      {rootId && <BackgroundSection threadId={rootId} />}
       {thread && <RunsSection thread={thread} />}
       <ContextSection />
     </>

@@ -22,6 +22,7 @@ mod system {
 
     /// A Windows job object: the programs a member starts are members too, and closing the
     /// job ends them all, even if the app itself is killed.
+    #[derive(Debug)]
     pub struct Tree(HANDLE);
 
     // SAFETY: a job handle can be used and closed from any thread.
@@ -60,8 +61,6 @@ mod system {
                 Ok(tree)
             }
         }
-
-        pub fn end(self) {}
     }
 
     /// Nothing to do: the system closes the jobs when the app goes, however it goes.
@@ -89,6 +88,7 @@ mod system {
     }
 
     /// A process group of its own, that the programs it starts join.
+    #[derive(Debug)]
     pub struct Tree(Option<libc::pid_t>);
 
     impl Tree {
@@ -97,8 +97,6 @@ mod system {
             held().extend(group);
             Ok(Self(group))
         }
-
-        pub fn end(self) {}
     }
 
     impl Drop for Tree {

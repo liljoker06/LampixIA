@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useT } from "../i18n";
 import { useApp } from "../lib/store";
 import type { AllowedCommand, Project } from "../lib/types";
-import { CommandFolder } from "./CommandSteps";
+import { CommandFolder } from "./CommandOutput";
 import { Spinner } from "./controls";
 import { IconButton, ProjectBadge } from "./ui";
 

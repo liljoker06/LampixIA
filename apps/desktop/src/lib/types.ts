@@ -50,7 +50,41 @@ export interface Message {
   pictures?: Picture[];
   /** What was asked of an image model; set from the start on its answers. */
   drawing?: PictureOptions;
+  /** The commands whose end this message tells the model: the app wrote it, not the user. */
+  ended?: EndedCommand[];
 }
+
+/** A command that ran in the background and ended by itself. */
+export interface EndedCommand {
+  command: string;
+  /** Absent when something ended it from outside. */
+  exitCode?: number;
+}
+
+/** A command that goes on in the background (src-tauri/src/background.rs), or that ended there. */
+export interface BackgroundCommand {
+  id: string;
+  /** The user's thread it works for, even when a sub-agent started it. */
+  threadId: string;
+  command: string;
+  /** Relative to the project's root; empty: the root. */
+  folder: string;
+  /** `ended`: by itself; `stopped`: by the user or the model. */
+  state: "running" | "ended" | "stopped";
+  exitCode: number | null;
+  startedAt: number;
+  endedAt: number | null;
+  /** The end of what it printed. */
+  output: string;
+  /** The beginning of the output is not shown. */
+  cut: boolean;
+  /** Where the server it started answers, on this computer. */
+  address: string | null;
+  /** The model knows that it is over. */
+  told: boolean;
+}
+
+export type BackgroundEvent = { type: "changed"; command: BackgroundCommand } | { type: "gone"; id: string };
 
 /** A picture made by an image model, kept in the app's data folder with its thread. */
 export interface Picture {
@@ -492,7 +526,15 @@ export type UpdateEvent =
 // ── Web search and page reading (milestone 3) ──────────────────────────────
 
 /** The tools the model may call while it answers; other names may come from newer backends. */
-export type ToolName = "web_search" | "fetch_url" | FileToolName | "run_command" | "run_agents" | "software_versions";
+export type ToolName =
+  | "web_search"
+  | "fetch_url"
+  | FileToolName
+  | "run_command"
+  | "read_output"
+  | "stop_command"
+  | "run_agents"
+  | "software_versions";
 /** `waiting`: a change or a command waits for the user to accept or reject it; `rejected`: they did. */
 export type StepStatus = "running" | "waiting" | "done" | "failed" | "rejected";
 
@@ -542,6 +584,10 @@ export interface CommandRun {
   allowed?: boolean;
   /** The user may allow it once and for all (never for a command that looks dangerous). */
   canAllow?: boolean;
+  /** It goes on in the background, or is meant to. */
+  background?: boolean;
+  /** Its id among the commands in the background, once it is there. They end with the app. */
+  job?: string;
 }
 
 /** A sub-agent as its parent's step shows it: a thread of its own (`ThreadSummary.parent`). */

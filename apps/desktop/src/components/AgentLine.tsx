@@ -118,8 +118,24 @@ export function stepLabel(step: ToolStep, t: T): string {
       if (step.status === "rejected") return t("commands.rejected", { command });
       return pick(
         () => t("commands.running", { command }),
-        () => t("commands.ran", { command }),
+        () => t(step.command?.job ? "commands.sent" : "commands.ran", { command }),
         () => t("commands.failed", { command }),
+      );
+    }
+    case "read_output": {
+      const command = step.input;
+      return pick(
+        () => t("commands.reading", { command }),
+        () => t("commands.read", { command }),
+        () => t("commands.readFailed"),
+      );
+    }
+    case "stop_command": {
+      const command = step.input;
+      return pick(
+        () => t("commands.stopping", { command }),
+        () => t("commands.stopped", { command }),
+        () => t("commands.stopFailed"),
       );
     }
     case "run_agents": {

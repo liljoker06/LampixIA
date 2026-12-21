@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AllowedCommand,
+  BackgroundCommand,
+  BackgroundEvent,
   Device,
   Effort,
   EndpointStatus,
@@ -94,6 +96,21 @@ export const api = {
     invoke<void>("forget_command", { projectId, command }),
   /** Ends the answer; its sub-agents stop with it. */
   stopThread: (threadId: string) => invoke<void>("stop_thread", { threadId }),
+
+  // Commands that go on in the background (src-tauri/src/background.rs)
+  backgroundList: () => invoke<BackgroundCommand[]>("background_list"),
+  backgroundStop: (id: string) => invoke<void>("background_stop", { id }),
+  /** Takes a command that is over off the list. */
+  backgroundForget: (id: string) => invoke<void>("background_forget", { id }),
+  /** Sends the command an answer waits for to the background: the answer goes on. */
+  backgroundSend: (threadId: string, stepId: string) => invoke<void>("background_send", { threadId, stepId }),
+  /** Tells the model which commands ended since its last answer, in a new one; `null`: not now. */
+  backgroundReport: (
+    threadId: string,
+    model: ModelRef,
+    options: { web: boolean; agents: boolean; mode: Mode; effort: Effort; autoCompact: boolean },
+  ) => invoke<SendResult | null>("background_report", { threadId, model, ...options }),
+
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
 
@@ -203,6 +220,9 @@ export const api = {
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
   listen<ThreadEvent>("djinio:thread", (event) => handler(event.payload));
+
+export const onBackgroundEvent = (handler: (event: BackgroundEvent) => void) =>
+  listen<BackgroundEvent>("djinio:background", (event) => handler(event.payload));
 
 export const onTaskEvent = (handler: (task: Task) => void) =>
   listen<Task>("djinio:task", (event) => handler(event.payload));

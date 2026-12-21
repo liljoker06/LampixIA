@@ -6,6 +6,7 @@ import { makesPictures } from "../lib/picture";
 import { useApp } from "../lib/store";
 import type { Message, PictureOptions, Thread } from "../lib/types";
 import { waitingAt } from "./AgentDecision";
+import { EndedMark } from "./Background";
 import { CompactionMark } from "./Compaction";
 import { Button } from "./controls";
 import { Markdown } from "./Markdown";
@@ -64,7 +65,9 @@ export function MessageList({ thread }: { thread: Thread }) {
       <div className="mx-auto flex max-w-3xl flex-col gap-7 px-6 pt-4 pb-8">
         {thread.messages.map((m, i) => (
           <Fragment key={m.id}>
-            {m.role === "user" ? (
+            {m.ended ? (
+              <EndedMark ended={m.ended} />
+            ) : m.role === "user" ? (
               <UserMessage message={m} />
             ) : (
               <AssistantMessage

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
 use crate::{
-    commands,
+    background, commands,
     error::CmdResult,
     events::{self, ThreadEvent},
     state::AppState,
@@ -228,6 +228,8 @@ pub async fn worktree_remove(
     refuse_while_running(&state, &thread_id)?;
     let target = Target::of(&state, &thread_id)?;
     let removal = Removal { delete_branch, discard_uncommitted, discard_commits };
+    // A server at work there would hold on to the folder.
+    state.background.close(&background::teller(&app), &thread_id).await;
     let leftover = blocking(move || target.remove(removal)).await?;
 
     let summary = {

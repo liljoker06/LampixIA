@@ -51,6 +51,9 @@ export function Composer() {
 
   useEffect(() => input.current?.focus(), [selectedId]);
 
+  const drafting = !!text.trim() && !isSubAgent;
+  useEffect(() => useApp.setState({ drafting }), [drafting]);
+
   async function submit() {
     if (!canSend) return;
     const content = text;

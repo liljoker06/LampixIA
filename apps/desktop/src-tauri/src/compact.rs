@@ -163,6 +163,9 @@ fn transcript(messages: &[Message]) -> String {
             let code = step.command.as_ref().and_then(|run| run.exit_code);
             let outcome = match step.status {
                 StepStatus::Done if step.command.as_ref().is_some_and(|run| run.timed_out) => "stopped, it took too long",
+                StepStatus::Done if step.command.as_ref().is_some_and(|run| run.background) => {
+                    "it went on in the background"
+                }
                 StepStatus::Done if code.is_some_and(|code| code != 0) => "it reported a problem",
                 StepStatus::Done => "done",
                 StepStatus::Failed => "failed",

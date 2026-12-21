@@ -31,12 +31,13 @@ use tokio::sync::{Notify, oneshot};
 use crate::{
     agents::{self, Report},
     approvals::{Act, Consent, Decision, Stakes},
+    background::{self, Owner},
     compact,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
     modes::Effort,
     state::AppState,
-    tools::{self, Toolbox, Toolsets, files},
+    tools::{self, Toolbox, Toolsets, command::Outcome as CommandOutcome, files},
     web,
 };
 
@@ -311,6 +312,9 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
                 }
             } else if tools::runs_command(run.tools, call) {
                 run_command(app, run, &toolbox, &consent, call, answer, &mut step).await
+            } else if tools::background::handles(run.tools, call) {
+                let show = |step: &ToolStep| show_step(app, run, answer, step);
+                background::run(app, run, call, toolbox.page_chars, &mut step, show).await
             } else if tools::agents::handles(run.tools, call) {
                 let show = |step: &ToolStep| show_step(app, run, answer, step);
                 agents::run(app, run, call, &mut step, window, toolbox.page_chars, show).await
@@ -326,6 +330,14 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
                 send_summary(app, run);
             }
             messages.push(ChatMessage::tool(call.id.clone(), result));
+        }
+        let working: HashSet<_> = state.runs().keys().cloned().collect();
+        let owner = Owner { root: &run.root, starter: &run.thread_id };
+        if let Some(news) = state.background.news(&background::teller(app), &owner, &working)
+            && let Some(result) = messages.last_mut()
+        {
+            result.content.push_str("\n\n");
+            result.content.push_str(&news);
         }
         // Keep the text of each round apart in the answer.
         if answer.content.len() > before && !answer.content.ends_with("\n\n") {
@@ -351,6 +363,16 @@ async fn run_command(
         Err(error) => return error,
     };
     let state = app.state::<AppState>();
+    let owner = Owner { root: &run.root, starter: &run.thread_id };
+    if let Some((id, text)) = state.background.twin(&owner, &ready.allowed, toolbox.page_chars) {
+        goes_on(step, id);
+        step.status = StepStatus::Done;
+        return text;
+    }
+    let may_go_on = state.background.has_room(&run.root);
+    if ready.background && !may_go_on {
+        return tools::failed(step, background::too_many());
+    }
     let project = state.store().thread(&run.thread_id).ok().and_then(|thread| thread.project_id.clone());
     let project = project.filter(|_| ready.stakes() == Stakes::Ordinary);
     let allowed = project
@@ -378,7 +400,26 @@ async fn run_command(
     // The thread no longer waits for the user.
     step.status = StepStatus::Running;
     show_change(app, run, answer, step);
-    tools::run_command(&ready, step, |step| show_step(app, run, answer, step)).await
+    let foreground = state.background.foreground(&run.thread_id, &step.id);
+    let to_background = may_go_on.then_some(&*foreground.wanted);
+    let outcome = tools::run_command(&ready, step, to_background, |step| show_step(app, run, answer, step)).await;
+    match outcome {
+        CommandOutcome::Ended(text) => text,
+        CommandOutcome::GoesOn(going) => {
+            let tell = background::teller(app);
+            let (id, text) = state.background.adopt(tell, &owner, ready.allowed, *going, toolbox.page_chars);
+            goes_on(step, id);
+            text
+        }
+    }
+}
+
+/// The step's command is in the background, under this id.
+fn goes_on(step: &mut ToolStep, id: String) {
+    if let Some(command) = &mut step.command {
+        command.background = true;
+        command.job = Some(id);
+    }
 }
 
 /// Compacts the thread before its answer: the history to send instead, or `None` when

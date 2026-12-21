@@ -5,28 +5,40 @@ import {
   Clock,
   type LucideIcon,
   Play,
+  ScrollText,
   ShieldCheck,
+  Square,
   SquareTerminal,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { type Translator, useT } from "../i18n";
+import { api } from "../lib/api";
 import { duration } from "../lib/format";
-import type { CommandRun, ToolStep } from "../lib/types";
+import { useApp } from "../lib/store";
+import type { ToolStep } from "../lib/types";
+import { BackgroundStep } from "./Background";
+import { CommandFolder, CommandOutput } from "./CommandOutput";
 import { Button, Slotted } from "./controls";
-import { CARD_BUTTONS, Failure, Line, type Shown, Spinning, useDecision } from "./steps";
+import { CARD_BUTTONS, Failure, Line, type Shown, Spinning, useDecision, useStepThread } from "./steps";
 import { cx } from "./ui";
 
 export const isCommandTool = (tool: string) => tool === "run_command";
+/** The tools that follow the commands in the background. */
+export const isFollowTool = (tool: string) => tool === "read_output" || tool === "stop_command";
 
 /** Whether a command that is over told of a problem: another code than 0, or none (it was cut short). */
 export const hadProblem = (step: ToolStep) =>
-  isCommandTool(step.tool) && step.status === "done" && (!!step.command?.timedOut || step.command?.exitCode !== 0);
+  isCommandTool(step.tool) &&
+  step.status === "done" &&
+  !step.command?.background &&
+  (!!step.command?.timedOut || step.command?.exitCode !== 0);
 
-/** The part of the steps' summary line about commands: "2 commands". */
+/** The part of the steps' summary line about commands: "2 commands", "1 background check". */
 export function commandSummary(steps: ToolStep[], tn: Translator["tn"]): string[] {
-  const count = steps.filter((s) => isCommandTool(s.tool)).length;
-  return count > 0 ? [tn("commands.runs", count)] : [];
+  const runs = steps.filter((s) => isCommandTool(s.tool)).length;
+  const checks = steps.filter((s) => isFollowTool(s.tool)).length;
+  return [...(runs ? [tn("commands.runs", runs)] : []), ...(checks ? [tn("commands.checks", checks)] : [])];
 }
 
 /** A command: to decide on while it waits, with what it prints while it runs, then how it ended. */
@@ -49,7 +61,31 @@ export function CommandStep({ step, shown }: { step: ToolStep; shown: Shown }) {
       </Line>
     );
   }
+  if (step.command?.job) return <BackgroundStep step={step} />;
   return <EndedCommand step={step} stopped={shown === "stopped"} />;
+}
+
+/** The model reads what a command in the background wrote, or ends it. */
+export function FollowStep({ step, shown }: { step: ToolStep; shown: Shown }) {
+  const { t } = useT();
+  const command = step.input;
+  const stops = step.tool === "stop_command";
+  if (shown === "running") {
+    return (
+      <Line icon={<Spinning />} title={command}>
+        {t(stops ? "commands.stopping" : "commands.reading", { command })}
+      </Line>
+    );
+  }
+  if (shown !== "done") {
+    return <Failure step={step} shown={shown} label={t(stops ? "commands.stopFailed" : "commands.readFailed")} />;
+  }
+  const Icon = stops ? Square : ScrollText;
+  return (
+    <Line icon={<Icon size={12} className="shrink-0 text-faint" />} title={command}>
+      {t(stops ? "commands.stopped" : "commands.read", { command })}
+    </Line>
+  );
 }
 
 /** A command the model asks to run: all of it, and the user's answers. */
@@ -76,6 +112,7 @@ function ApprovalCard({ step }: { step: ToolStep }) {
           </p>
         )}
         {run?.folder && <CommandFolder path={run.folder} />}
+        {run?.background && <p>{t("commands.willGoOn")}</p>}
         <p>{t("commands.approvalHint")}</p>
       </div>
       <div className={CARD_BUTTONS}>
@@ -121,21 +158,34 @@ function spelledOut(command: string): string {
 
 function RunningCommand({ step }: { step: ToolStep }) {
   const { t } = useT();
+  const threadId = useStepThread();
+  const notify = useApp((s) => s.notify);
   const run = step.command;
   return (
     <li className="text-[12px]">
-      <div title={step.input} className="flex min-w-0 items-center gap-1.5 text-muted">
+      <div className="flex min-w-0 items-center gap-1.5 text-muted">
         <Spinning />
-        <span className="truncate">
+        <span title={step.input} className="truncate">
           <Slotted
             text={t("commands.running")}
             slots={{ command: <span className="font-mono text-[11.5px]">{step.input}</span> }}
           />
         </span>
+        {/* One meant for the background goes there by itself, once it said how it starts. */}
+        {threadId && !run?.background && (
+          <button
+            type="button"
+            title={t("commands.toBackgroundHint")}
+            onClick={() => void api.backgroundSend(threadId, step.id).catch(notify)}
+            className="ml-auto shrink-0 rounded px-1 text-[11px] text-faint hover:bg-hover hover:text-text"
+          >
+            {t("commands.toBackground")}
+          </button>
+        )}
       </div>
       {run?.output && (
         <div className="mt-1 mb-1.5 pl-[18px]">
-          <Output run={run} className="max-h-32" />
+          <CommandOutput output={run.output} cut={run.cut} className="max-h-32" />
         </div>
       )}
     </li>
@@ -198,56 +248,13 @@ function EndedCommand({ step, stopped }: { step: ToolStep; stopped: boolean }) {
       {open && (
         <div className="mt-1 mb-1.5 space-y-1 pl-[18px] text-[11.5px] text-muted">
           {run?.folder && <CommandFolder path={run.folder} />}
-          {run?.output ? <Output run={run} className="max-h-72" /> : <p className="text-faint italic">{t("commands.noOutput")}</p>}
+          {run?.output ? (
+            <CommandOutput output={run.output} cut={run.cut} className="max-h-72" />
+          ) : (
+            <p className="text-faint italic">{t("commands.noOutput")}</p>
+          )}
         </div>
       )}
     </li>
-  );
-}
-
-/** The folder a command runs in, when it is not the project's own. */
-export function CommandFolder({ path }: { path: string }) {
-  const { t } = useT();
-  return (
-    <p className="break-words">
-      <Slotted text={t("commands.inFolder")} slots={{ folder: <span className="font-mono text-[11px]">{path}</span> }} />
-    </p>
-  );
-}
-
-/** What a command printed, from its end: followed as it grows, unless the user scrolled up to read. */
-function Output({ run, className }: { run: CommandRun; className: string }) {
-  const { t } = useT();
-  const box = useRef<HTMLPreElement>(null);
-  const following = useRef(true);
-  const text = run.output?.trimEnd();
-
-  useLayoutEffect(() => {
-    if (box.current && following.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [text]);
-
-  function onScroll() {
-    const el = box.current!;
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  }
-
-  return (
-    <div>
-      {run.cut && <p className="mb-1 text-[11px] text-faint">{t("commands.cut")}</p>}
-      {/* Reached with the keyboard too, to scroll it. */}
-      <pre
-        ref={box}
-        tabIndex={0}
-        role="region"
-        aria-label={t("commands.output")}
-        onScroll={onScroll}
-        className={cx(
-          "selectable overflow-y-auto rounded-md border border-line bg-bg/70 px-2.5 py-1.5 font-mono text-[11.5px] leading-[1.5] break-words whitespace-pre-wrap text-muted outline-none focus-visible:border-line-strong",
-          className,
-        )}
-      >
-        {text}
-      </pre>
-    </div>
   );
 }

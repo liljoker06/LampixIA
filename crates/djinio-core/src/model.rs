@@ -96,6 +96,19 @@ pub struct Message {
     /// What was asked of an image model; set from the start on its answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawing: Option<PictureOptions>,
+    /// The commands whose end this message tells the model: the app wrote it, not the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ended: Vec<EndedCommand>,
+}
+
+/// A command that ran in the background and ended by itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EndedCommand {
+    pub command: String,
+    /// `None` when something stopped it from outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
 }
 
 /// A picture made by an image model, kept in the app's data folder with its thread.
@@ -180,6 +193,12 @@ pub struct CommandRun {
     /// The user may allow it once and for all (never for a command that looks dangerous).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_allow: bool,
+    /// It goes on in the background, or is meant to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub background: bool,
+    /// Its id among the commands in the background, once it is there. They end with the app.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 /// A sub-agent as its parent's step shows it: a thread of its own.
@@ -233,6 +252,11 @@ impl Message {
         Self::new(Role::User, content.into(), None)
     }
 
+    /// Tells the model that these commands ended: `content` is for the model alone.
+    pub fn ended(content: impl Into<String>, ended: Vec<EndedCommand>) -> Self {
+        Self { ended, ..Self::user(content) }
+    }
+
     /// An empty answer, filled while the model streams.
     pub fn assistant(model: ModelRef) -> Self {
         Self::new(Role::Assistant, String::new(), Some(model))
@@ -253,6 +277,7 @@ impl Message {
             plan: false,
             pictures: Vec::new(),
             drawing: None,
+            ended: Vec::new(),
         }
     }
 

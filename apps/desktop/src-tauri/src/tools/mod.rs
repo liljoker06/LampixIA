@@ -14,10 +14,12 @@
 //! Calls that change the project (`edit_file`, `write_file`) don't go through `run`:
 //! [`propose`] checks them and makes their diff, the runner waits for the user if it has to,
 //! then [`conclude`] makes the change, or not. Commands go the same way: [`propose_command`],
-//! then [`run_command`] or [`refuse_command`]. Sub-agents are threads of their own: the app
-//! runs them (see `agents.rs` at the root of the app).
+//! then [`run_command`] or [`refuse_command`]. The commands that go on in the background, and the
+//! sub-agents, which are threads of their own, belong to the app (see `background.rs` and
+//! `agents.rs` at its root).
 
 pub mod agents;
+pub mod background;
 pub mod command;
 mod danger;
 pub mod files;
@@ -32,6 +34,7 @@ use djinio_inference::{ToolCall, ToolSpec};
 use djinio_knowledge::Knowledge;
 use djinio_web::{SearchSource, Web};
 use serde::de::DeserializeOwned;
+use tokio::sync::Notify;
 
 /// The tool sets offered in one answer.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,7 +46,8 @@ pub struct Toolsets {
     pub files: bool,
     /// Plan mode: the files can be read, not changed.
     pub read_only: bool,
-    /// `run_command`, in the same folder: with the files, except in Plan mode.
+    /// `run_command`, in the same folder, with `read_output` and `stop_command`: with the files,
+    /// except in Plan mode.
     pub commands: bool,
     /// `run_agents`.
     pub agents: bool,
@@ -68,6 +72,7 @@ impl Toolsets {
         }
         if self.commands {
             specs.extend(command::specs());
+            specs.extend(background::specs());
         }
         if self.versions {
             specs.extend(versions::specs());
@@ -126,7 +131,10 @@ pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) ->
         files::run(toolbox, call, step).await
     } else if sets.versions && versions::handles(&call.name) {
         versions::run(toolbox, call, step).await
-    } else if sets.files && sets.read_only && (files::is_change(&call.name) || command::handles(&call.name)) {
+    } else if sets.files
+        && sets.read_only
+        && (files::is_change(&call.name) || command::handles(&call.name) || background::is_one(&call.name))
+    {
         Err(plan_only())
     } else {
         Err(unknown_tool(&call.name))
@@ -209,16 +217,22 @@ pub async fn propose_command(
     }
 }
 
-/// Runs a command the user accepted, and returns the text for the model. `show` gets the
-/// step as the output comes. Whatever its exit code, a command that ran is a step done.
-pub async fn run_command(ready: &command::Ready, step: &mut ToolStep, show: impl FnMut(&ToolStep)) -> String {
+/// Runs a command the user accepted, and returns the text for the model, or the command when it
+/// goes on in the background (see [`command::run`]). Whatever its exit code, a command that ran is
+/// a step done.
+pub async fn run_command(
+    ready: &command::Ready,
+    step: &mut ToolStep,
+    to_background: Option<&Notify>,
+    show: impl FnMut(&ToolStep),
+) -> command::Outcome {
     step.status = StepStatus::Running;
-    match command::run(ready, step, show).await {
-        Ok(text) => {
+    match command::run(ready, step, to_background, show).await {
+        Ok(outcome) => {
             step.status = StepStatus::Done;
-            text
+            outcome
         }
-        Err(error) => failed(step, error),
+        Err(error) => command::Outcome::Ended(failed(step, error)),
     }
 }
 

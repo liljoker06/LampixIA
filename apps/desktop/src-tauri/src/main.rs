@@ -4,6 +4,7 @@
 mod agents;
 mod approvals;
 mod artifacts;
+mod background;
 mod commands;
 mod compact;
 mod error;
@@ -68,6 +69,11 @@ fn main() {
             commands::discover_models,
             commands::send_message,
             commands::stop_thread,
+            commands::background_report,
+            background::background_list,
+            background::background_stop,
+            background::background_forget,
+            background::background_send,
             compact::compact_thread,
             compact::context_usage,
             commands::repo_info,

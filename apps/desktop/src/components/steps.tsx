@@ -68,10 +68,15 @@ let decidedAt = 0;
 /** The thread whose steps are shown, when it isn't the open one: a sub-agent's. */
 export const StepThread = createContext<string | null>(null);
 
+/** The thread the steps shown belong to. */
+export function useStepThread(): string | null {
+  const selected = useApp((s) => s.selectedId);
+  return useContext(StepThread) ?? selected;
+}
+
 /** The answers to a step that waits for the user: what each button of its card needs. */
 export function useDecision(step: ToolStep) {
-  const selected = useApp((s) => s.selectedId);
-  const threadId = useContext(StepThread) ?? selected;
+  const threadId = useStepThread();
   const [sent, setSent] = useState<Decision | null>(null);
   const [settled, setSettled] = useState(false);
 

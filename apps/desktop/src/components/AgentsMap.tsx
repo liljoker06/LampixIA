@@ -197,7 +197,7 @@ function Details({ agent, current }: { agent: ThreadSummary; current: boolean })
   const select = useApp((s) => s.select);
   const notify = useApp((s) => s.notify);
   const answer = messages?.at(-1);
-  const asked = messages?.filter((m) => m.role === "user").at(-1)?.content;
+  const asked = messages?.filter((m) => m.role === "user" && !m.ended).at(-1)?.content;
   const steps = answer?.steps ?? [];
   const shown = steps.slice(-SHOWN_STEPS);
   const earlier = steps.length - shown.length;
