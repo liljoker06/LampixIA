@@ -76,5 +76,17 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # All of them, even after a failure. What failed is repeated as an annotation, which
+      # can be read without signing in, unlike the log.
       - name: Tests
-        run: cargo test --workspace --locked
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/tests.log"
+          status=0
+          cargo test --workspace --locked --no-fail-fast 2>&1 | tee "$log" || status=$?
+          if [ "$status" -ne 0 ]; then
+            failed=$(grep -E -A 5 '\.\.\. FAILED$|panicked at|^error' "$log" | tr -d '\r' | cut -c 1-300 | head -n 60 || true)
+            failed=${failed//'%'/'%25'}
+            echo "::error title=Failed tests::${failed//$'\n'/'%0A'}"
+          fi
+          exit "$status"

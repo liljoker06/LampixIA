@@ -522,12 +522,15 @@ mod tests {
             "pytest -q tests", "python -m pytest", "python manage.py test", "git status", "git diff --stat",
             "git log --oneline main..dev", "git add -A && git commit -m \"Fix the cart (again) & more\"", "git checkout -b fix",
             "git show HEAD~1", "git stash", "git remote -v", "go build ./...", "npm run tsc -- --noEmit", "ls -la src",
-            "dir /b src", "make", "CI=1 npm test", "cargo clippy -- -D warnings 2>&1", "docker compose up -d",
+            "make", "CI=1 npm test", "cargo clippy -- -D warnings 2>&1", "docker compose up -d",
             "node scripts/build.js", "echo done > out.txt", "cat .env.example", "if exist dist echo built",
             "npm test 2>/dev/null",
         ] {
             assert_eq!(Danger::of(line), None, "{line}");
         }
+        // An option for the Windows shell, a folder at the root of the disk for the others.
+        let expected = if cfg!(windows) { None } else { Some(Danger::Outside) };
+        assert_eq!(Danger::of("dir /b src"), expected);
     }
 
     #[test]
@@ -573,7 +576,6 @@ mod tests {
             ("dir %USERPROFILE%", Outside),
             ("python -c \"import os; os.remove('a')\"", Inline),
             ("powershell -enc SQBFAFgA", Inline),
-            ("%COMSPEC% /c x", Inline),
         ] {
             assert_eq!(Danger::of(line), Some(danger), "{line}");
         }
@@ -584,6 +586,7 @@ mod tests {
                 (r"C:\Windows\System32\reg.exe add HKCU\x", System),
                 (r"type config\secrets.yml", Secrets),
                 (r"dir \\server\share", Outside),
+                ("%COMSPEC% /c x", Inline),
             ]
         } else {
             &[
@@ -592,6 +595,7 @@ mod tests {
                 ("cat /etc/hosts", Outside),
                 ("echo $(whoami)", Inline),
                 ("echo `whoami`", Inline),
+                ("$SHELL -c x", Inline),
             ]
         };
         for (line, danger) in of_this_system {
