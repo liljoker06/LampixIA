@@ -280,7 +280,7 @@ pub async fn hub_model(
     let image = family.map(|family| ImageNeeds {
         family: family.name,
         parts: image_parts(family, &library),
-        edits: family.edits,
+        edits: family.edits.is_some(),
         eyes: eyes_part(family, &library),
         engine: ImageEngine {
             name: SD,
@@ -906,7 +906,7 @@ fn installations(models: &[LocalModel], engine_missing: bool) -> Vec<Installatio
             image: (model.kind == ModelKind::Image).then(|| LocalImage {
                 family: family.map(|family| family.name),
                 parts: family.map(|family| image_parts(family, models)).unwrap_or_default(),
-                edits: family.is_some_and(|family| family.edits),
+                edits: family.is_some_and(|family| family.edits.is_some()),
                 eyes: family.and_then(|family| eyes_part(family, models)),
                 engine_missing,
             }),

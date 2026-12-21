@@ -61,8 +61,9 @@ pub struct Family {
     pub sigmas: &'static [f32],
     /// Widths and heights are multiples of this.
     pub multiple: u32,
-    /// Whether they can also start from pictures, and change them as the description says.
-    pub edits: bool,
+    /// Whether they can also start from pictures, and change them as the description says: the
+    /// guidance for that.
+    pub edits: Option<f32>,
     /// What the encoder needs for that. `None`: nothing, it only reads the description.
     pub eyes: Option<&'static Eyes>,
 }
@@ -181,19 +182,22 @@ const fn family(
     guidance: f32,
     multiple: u32,
 ) -> Family {
-    Family { id, name, encoder, decoder, steps, guidance, flow_shift: None, sigmas: &[], multiple, edits: false, eyes: None }
+    Family { id, name, encoder, decoder, steps, guidance, flow_shift: None, sigmas: &[], multiple, edits: None, eyes: None }
 }
 
 /// The same weights draw and change pictures.
 const fn edits(family: Family) -> Family {
-    Family { edits: true, ..family }
+    Family { edits: Some(family.guidance), ..family }
 }
 
 const QWEN_21: Family = Family {
     eyes: Some(&QWEN3_VL_8B_EYES),
+    // Tried on six edits, with one of those reworked versions: at 1 it botches what it adds; at
+    // 5, "make it night" often drowns the subject in the dark. At 2.5 both hold better.
+    edits: Some(2.5),
     // Its authors run it at 1, but the versions reworked by others then lose the subject and the
     // words: they ask for 5 or 6. The engine's own page runs the original at 6.
-    ..edits(family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 5.0, 32))
+    ..family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 5.0, 32)
 };
 
 static FAMILIES: [Family; 14] = [
@@ -203,6 +207,7 @@ static FAMILIES: [Family; 14] = [
         name: "Qwen Image 2.1 Turbo",
         steps: 8,
         guidance: 1.0,
+        edits: Some(1.0),
         sigmas: &TURBO_21,
         ..QWEN_21
     },
@@ -415,9 +420,9 @@ mod tests {
                 assert!(part.size > 100_000_000 && part.sha256.len() == 64 && part.revision.len() == 40, "{}", part.name);
             }
             assert_eq!(family.side(1000) % family.multiple, 0);
-            assert!(family.eyes.is_none_or(|eyes| family.edits && eyes.sha256.len() == 64), "{}", family.id);
+            assert!(family.eyes.is_none_or(|eyes| family.edits.is_some() && eyes.sha256.len() == 64), "{}", family.id);
         }
-        let edits: Vec<_> = FAMILIES.iter().filter(|family| family.edits).map(|family| family.id).collect();
+        let edits: Vec<_> = FAMILIES.iter().filter(|family| family.edits.is_some()).map(|family| family.id).collect();
         assert_eq!(edits.len(), 8);
         assert!(edits.iter().all(|id| id.contains("klein") || id.starts_with("qwen-image-21")));
         assert_eq!((FAMILIES[0].side(1000), FAMILIES[0].side(10), FAMILIES[0].side(9000)), (992, 256, 2048));

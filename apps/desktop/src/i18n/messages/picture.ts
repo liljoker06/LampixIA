@@ -4,7 +4,9 @@ import { defineMessages } from "../define";
 export default defineMessages({
   en: {
     placeholder: "Describe the picture you want…",
-    placeholderChange: "Say what to change: “make it night”, “remove the car”…",
+    // In the other languages, it says that English is better understood: some requests fail in French
+    // and work in English with the same model.
+    placeholderChange: "Say what to change: “make the car blue”, “remove the tree”…",
     button: "Shape, size and number of pictures",
     title: "Picture",
     shape: "Shape",
@@ -54,7 +56,7 @@ export default defineMessages({
   },
   fr: {
     placeholder: "Décrivez l'image que vous voulez…",
-    placeholderChange: "Dites ce qu'il faut changer : « mets-la de nuit », « enlève la voiture »…",
+    placeholderChange: "Dites ce qu'il faut changer, plutôt en anglais : « remove the tree »…",
     button: "Forme, taille et nombre d'images",
     title: "Image",
     shape: "Forme",
@@ -101,7 +103,7 @@ export default defineMessages({
   },
   es: {
     placeholder: "Describe la imagen que quieres…",
-    placeholderChange: "Di qué hay que cambiar: «ponla de noche», «quita el coche»…",
+    placeholderChange: "Di qué hay que cambiar, mejor en inglés: «remove the tree»…",
     button: "Forma, tamaño y número de imágenes",
     title: "Imagen",
     shape: "Forma",

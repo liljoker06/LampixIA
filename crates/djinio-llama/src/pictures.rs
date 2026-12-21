@@ -103,7 +103,7 @@ impl PictureServer {
         let started = async {
             let engine = spawn(build, &args, &env, log_path)?;
             let mut painter = Painter::new(format!("http://127.0.0.1:{port}"), key, setup.family, log_path)?;
-            painter.edits = setup.family.edits && (setup.family.eyes.is_none() || setup.eyes.is_some());
+            painter.edits = setup.family.edits.is_some() && (setup.family.eyes.is_none() || setup.eyes.is_some());
             let mut server = Self { engine, port, painter };
             server.wait_ready().await?;
             Ok(server)
@@ -221,10 +221,11 @@ impl Painter {
 
     fn order(&self, prompt: &str, from: &[String], canvas: Canvas) -> Value {
         let family = self.family;
+        let guidance = family.edits.filter(|_| !from.is_empty()).unwrap_or(family.guidance);
         let mut sampling = json!({
             "sample_method": "euler",
             "sample_steps": family.steps,
-            "guidance": { "txt_cfg": family.guidance },
+            "guidance": { "txt_cfg": guidance },
         });
         if !family.sigmas.is_empty() {
             sampling["custom_sigmas"] = json!(family.sigmas);
@@ -532,6 +533,16 @@ mod tests {
         assert_eq!((&body["embed_image_metadata"], &body["ref_images"]), (&json!(false), &json!(from)));
         assert!(asked[1].starts_with("GET /sdcpp/v1/jobs/job_1 "));
         assert_eq!(asked.len(), 5, "a finished picture isn't cancelled");
+    }
+
+    #[test]
+    fn a_change_has_a_guidance_of_its_own() {
+        let family = Family::of("", "Qwen-Image-2.1", None).unwrap();
+        let painter = Painter::new(String::new(), String::new(), family, Path::new("sd.log")).unwrap();
+        let guidance = |from: &[String]| {
+            painter.order("make it night", from, CANVAS)["sample_params"]["guidance"]["txt_cfg"].as_f64()
+        };
+        assert_eq!((guidance(&[]), guidance(&["data:".into()])), (Some(5.0), Some(2.5)));
     }
 
     #[tokio::test]

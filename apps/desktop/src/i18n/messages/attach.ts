@@ -57,7 +57,7 @@ export default defineMessages({
     sees: "Lit les images",
     seesHint: "Vous pouvez lui montrer des images : joignez-les à votre message",
     changes: "Modifie les images",
-    changesHint: "Joignez une image à votre message, et dites ce qu'il faut changer",
+    changesHint: "Joignez une image à votre message, et dites ce qu'il faut changer (l'anglais est mieux compris)",
   },
   es: {
     add: "Adjuntar imágenes (también puedes pegarlas o soltarlas aquí)",
@@ -84,6 +84,6 @@ export default defineMessages({
     sees: "Lee imágenes",
     seesHint: "Puedes mostrarle imágenes: adjúntalas a tu mensaje",
     changes: "Modifica imágenes",
-    changesHint: "Adjunta una imagen a tu mensaje y di qué hay que cambiar",
+    changesHint: "Adjunta una imagen a tu mensaje y di qué hay que cambiar (el inglés se entiende mejor)",
   },
 });

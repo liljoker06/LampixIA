@@ -219,8 +219,9 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   you want. You see each one take shape, and **Stop** keeps those that are ready. Open them
   large, save them, copy them, or ask for the same again.
 - **Change a picture with a sentence.** Join yours, or press the wand on one the model made, and
-  say what to change: "make it night", "remove the car". The result keeps its shape, and you can
-  join several to bring them together. FLUX.2 klein, FLUX.3 Image klein and Qwen Image 2.1 can
+  say what to change: "make the car blue", "remove the tree". The result keeps its shape, and you
+  can join several to bring them together, like a logo and the wall to put it on. English is
+  better understood than other languages. FLUX.2 klein, FLUX.3 Image klein and Qwen Image 2.1 can
   do it; when the model you chose can't, Djinio says so before you send.
 - The **Images** tab of the hub lists the models Djinio can run: Qwen Image, Z-Image, FLUX.2
   klein, FLUX.3 Image klein and Krea 2, with the same verdict on your hardware.

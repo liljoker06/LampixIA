@@ -20,8 +20,9 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
   Many models can read them: new ones come with the file they need for that, and Djinio offers to
   download it for those you already have.
 - **Change a picture with a sentence.** Join yours, or take one the model just made, and say what
-  to change. It works with FLUX.2 klein, FLUX.3 Image klein and Qwen Image 2.1. If you already
-  have Qwen Image 2.1, Djinio offers to download the one file it lacks for that.
+  to change, in English if you can: these models understand it better. It works with FLUX.2 klein,
+  FLUX.3 Image klein and Qwen Image 2.1. If you already have Qwen Image 2.1, Djinio offers to
+  download the one file it lacks for that.
 - **No model left behind (Windows).** If Djinio crashes or is killed, the engine that runs the
   model now stops with it, and gives the graphics memory back.
 
