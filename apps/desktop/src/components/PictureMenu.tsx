@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { type Key, useT } from "../i18n";
-import { COUNTS, DIMENSIONS, PICTURE_SIZES, type PictureSize, SHAPES, type Shape, usePicture } from "../lib/picture";
+import { useDraft } from "../lib/draft";
+import { COUNTS, DIMENSIONS, PICTURE_SIZES, type PictureSize, SHAPES, type Shape, dimensions, usePicture } from "../lib/picture";
 import { Segmented } from "./controls";
 import { cx } from "./ui";
 
@@ -14,17 +15,23 @@ const SHAPE_NAMES: Record<Shape, Key> = {
 const SIZE_NAMES: Record<PictureSize, Key> = { small: "picture.small", normal: "picture.normal" };
 const SIZE_HINTS: Record<PictureSize, Key> = { small: "picture.smallHint", normal: "picture.normalHint" };
 
-/** What to ask of an image model with the messages sent: shape, size and number of pictures (remembered). */
+/**
+ * What to ask of an image model with the messages sent: shape, size and number of pictures
+ * (remembered). With pictures to change, the result has the shape of the first one.
+ */
 export function PictureMenu() {
   const { t } = useT();
   const shape = usePicture((s) => s.shape);
   const size = usePicture((s) => s.size);
   const count = usePicture((s) => s.count);
   const choose = usePicture((s) => s.choose);
+  const from = useDraft((s) => s.pictures[0]);
+  const several = useDraft((s) => s.pictures.length > 1);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const shapes = useRef<HTMLDivElement>(null);
-  const [width, height] = DIMENSIONS[size][shape];
+  const [width, height] = dimensions(size, shape, from);
+  const likeIt = t(several ? "picture.likeFirst" : "picture.likeJoined");
 
   // Like the other panels of the message box: open until a click elsewhere or Escape.
   useEffect(() => {
@@ -54,8 +61,8 @@ export function PictureMenu() {
         onClick={() => setOpen((value) => !value)}
         className="flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted transition-colors hover:bg-hover hover:text-text"
       >
-        <Frame shape={shape} box={13} className="border-accent" />
-        <span className="hidden whitespace-nowrap @lg:inline">{t(SHAPE_NAMES[shape])}</span>
+        <Frame width={width} height={height} box={13} className="border-accent" />
+        <span className="hidden whitespace-nowrap @lg:inline">{from ? likeIt : t(SHAPE_NAMES[shape])}</span>
         <span className="tabular-nums">× {count}</span>
       </button>
 
@@ -71,29 +78,39 @@ export function PictureMenu() {
               {t("picture.dimensions", { width: String(width), height: String(height) })}
             </span>
           </div>
-          <div ref={shapes} role="radiogroup" aria-label={t("picture.shape")} className="mt-1.5 grid grid-cols-5 gap-1">
-            {SHAPES.map((value) => {
-              const chosen = value === shape;
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={chosen}
-                  onClick={() => choose({ shape: value })}
-                  className={cx(
-                    "flex min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 pt-2.5 pb-1.5 outline-none hover:bg-hover focus-visible:bg-hover",
-                    chosen ? "bg-hover text-text" : "text-muted",
-                  )}
-                >
-                  <span className="flex h-7 items-center">
-                    <Frame shape={value} box={26} className={chosen ? "border-accent bg-accent/15" : "border-faint"} />
-                  </span>
-                  <span className="max-w-full truncate text-[11px]">{t(SHAPE_NAMES[value])}</span>
-                </button>
-              );
-            })}
-          </div>
+          {from ? (
+            <p className="mt-1.5 flex items-center gap-2.5 text-muted">
+              <span className="flex size-7 shrink-0 items-center justify-center">
+                <Frame width={width} height={height} box={26} className="border-accent bg-accent/15" />
+              </span>
+              {likeIt}
+            </p>
+          ) : (
+            <div ref={shapes} role="radiogroup" aria-label={t("picture.shape")} className="mt-1.5 grid grid-cols-5 gap-1">
+              {SHAPES.map((value) => {
+                const chosen = value === shape;
+                const [w, h] = DIMENSIONS.normal[value];
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={chosen}
+                    onClick={() => choose({ shape: value })}
+                    className={cx(
+                      "flex min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 pt-2.5 pb-1.5 outline-none hover:bg-hover focus-visible:bg-hover",
+                      chosen ? "bg-hover text-text" : "text-muted",
+                    )}
+                  >
+                    <span className="flex h-7 items-center">
+                      <Frame width={w} height={h} box={26} className={chosen ? "border-accent bg-accent/15" : "border-faint"} />
+                    </span>
+                    <span className="max-w-full truncate text-[11px]">{t(SHAPE_NAMES[value])}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
             <span className="text-[12.5px] text-text">{t("picture.size")}</span>
@@ -123,8 +140,7 @@ export function PictureMenu() {
 }
 
 /** A small frame with the shape of a picture; `box` is the side it fits in. */
-function Frame({ shape, box, className }: { shape: Shape; box: number; className?: string }) {
-  const [width, height] = DIMENSIONS.normal[shape];
+function Frame({ width, height, box, className }: { width: number; height: number; box: number; className?: string }) {
   const scale = box / Math.max(width, height);
   return (
     <span

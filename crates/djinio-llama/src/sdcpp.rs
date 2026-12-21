@@ -177,9 +177,9 @@ impl SdCpp {
                 "stable-diffusion.cpp (integrado)",
             ),
             summary: tr!(
-                "Makes the pictures. Djinio installs it with the first image model you download.",
-                "Crée les images. Djinio l'installe avec le premier modèle d'images que vous téléchargez.",
-                "Crea las imágenes. Djinio lo instala con el primer modelo de imágenes que descargues.",
+                "Makes and changes pictures. Djinio installs it with the first image model you download.",
+                "Crée et modifie des images. Djinio l'installe avec le premier modèle d'images que vous téléchargez.",
+                "Crea y modifica imágenes. Djinio lo instala con el primer modelo de imágenes que descargues.",
             ),
             website: "https://github.com/leejet/stable-diffusion.cpp".into(),
             supported,

@@ -4,6 +4,7 @@ import {
   Check,
   Download,
   ExternalLink,
+  Eye,
   Image,
   KeyRound,
   Lock,
@@ -15,14 +16,14 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { type Translator, useT } from "../i18n";
+import { type Key, type Translator, useT } from "../i18n";
 import { modelSubject, ollamaName, runningFor, useEngines } from "../lib/engines";
 import { activeParams, bytes, contextLabel, integer, params, shortDate, since } from "../lib/format";
 import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
 import { openSettings } from "../lib/settingsNav";
 import { useApp } from "../lib/store";
-import type { Fit, GgufMeta, HubModel, ImageNeeds, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
+import type { Fit, GgufMeta, HubModel, ImageNeeds, ImagePart, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
 import { CatalogBadges, UseTags } from "./CatalogBadges";
 import { Button, EmptyState, FitBadge, Pill, Segmented, Slotted, Spinner, fitExplanation } from "./controls";
 import { TaskProgress } from "./Tasks";
@@ -154,9 +155,11 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
             t("model.pictures"),
             projector
               ? t("model.readsPictures", { size: bytes(projector.size) })
-              : model.catalog?.capabilities.vision
-                ? t("model.readsPicturesPlain")
-                : null,
+              : needs
+                ? t(needs.edits ? "model.changesPictures" : "model.makesPictures")
+                : model.catalog?.capabilities.vision
+                  ? t("model.readsPicturesPlain")
+                  : null,
           ],
           [t("model.architecture"), summary.architecture],
           [t("model.license"), summary.license],
@@ -349,9 +352,18 @@ function VariantRow({
   );
 }
 
+/** Everything it works with, what it changes pictures with included. */
+const piecesOf = (needs: ImageNeeds) => (needs.eyes ? [...needs.parts, needs.eyes] : needs.parts);
+
+const PIECES: Record<ImagePart["role"], { icon: ReactNode; title: Key; hint: Key }> = {
+  encoder: { icon: <BookOpenText size={14} />, title: "model.encoder", hint: "model.encoderHint" },
+  decoder: { icon: <Image size={14} />, title: "model.decoder", hint: "model.decoderHint" },
+  eyes: { icon: <Eye size={14} />, title: "model.eyes", hint: "model.eyesHint" },
+};
+
 /** What an image model would download besides its own file, in bytes. */
 function lacking(needs: ImageNeeds): number {
-  const parts = needs.parts.reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0);
+  const parts = piecesOf(needs).reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0);
   return parts + (needs.engine.installed ? 0 : (needs.engine.size ?? 0));
 }
 
@@ -363,12 +375,12 @@ function NeedsSection({ needs }: { needs: ImageNeeds }) {
       <h3 className="text-[12px] font-medium text-text">{t("model.needs")}</h3>
       <p className="mt-0.5 text-[11px] leading-relaxed text-faint">{t("model.needsHint")}</p>
       <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-panel">
-        {needs.parts.map((part) => (
+        {piecesOf(needs).map((part) => (
           <Need
-            key={part.id}
-            icon={part.role === "encoder" ? <BookOpenText size={14} /> : <Image size={14} />}
-            title={t(part.role === "encoder" ? "model.encoder" : "model.decoder")}
-            hint={t(part.role === "encoder" ? "model.encoderHint" : "model.decoderHint")}
+            key={part.role}
+            icon={PIECES[part.role].icon}
+            title={t(PIECES[part.role].title)}
+            hint={t(PIECES[part.role].hint)}
             name={part.name}
             size={part.size}
             installed={part.installed}

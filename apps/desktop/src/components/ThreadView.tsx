@@ -113,6 +113,7 @@ function DraftIntro() {
   const endpoints = useApp((s) => s.endpoints);
   const discovering = useApp((s) => s.discovering);
   const draws = useApp((s) => makesPictures(s.model));
+  const edits = useEngines((s) => !!s.server?.sees);
   const { t } = useT();
   const hasModels = endpoints.some((e) => e.online && e.models.length > 0);
 
@@ -129,7 +130,7 @@ function DraftIntro() {
       <div className="w-full max-w-xl text-center">
         <img src="/logo.svg" alt="" className="mx-auto size-12" />
         <h1 className="mt-4 text-xl font-semibold tracking-tight">{t("chat.newThread")}</h1>
-        <p className="mt-1.5 text-muted">{t(draws ? "chat.introPictures" : "chat.intro")}</p>
+        <p className="mt-1.5 text-muted">{t(!draws ? "chat.intro" : edits ? "chat.introChanges" : "chat.introPictures")}</p>
 
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {projects.map((p) => (

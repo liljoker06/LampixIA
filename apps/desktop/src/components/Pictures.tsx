@@ -1,8 +1,9 @@
-import { Check, ChevronLeft, ChevronRight, Copy, Download, ImageOff, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, Download, ImageOff, ImagePlus, WandSparkles, X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type Translator, useT } from "../i18n";
-import { canCopyPictures, copyPicture, pictureUrl, savePicture } from "../lib/picture";
+import { useDraft } from "../lib/draft";
+import { canCopyPictures, copyPicture, makesPictures, pictureUrl, savePicture } from "../lib/picture";
 import { useApp } from "../lib/store";
 import type { Attachment, DrawingProgress, Message } from "../lib/types";
 import { ProgressBar, Spinner } from "./controls";
@@ -225,19 +226,23 @@ function PictureTile({
   );
 }
 
-/** Save as, and copy where the webview knows how to. */
+/** Put it in the message box, to change it or show it; save as; copy where the webview knows how to. */
 function PictureActions({
   threadId,
   picture,
   prompt,
   number,
+  onReuse,
 }: {
   threadId: string;
   picture: Shown;
   prompt: string;
   number: number;
+  /** Before the picture goes to the message box. */
+  onReuse?: () => void;
 }) {
   const { t } = useT();
+  const draws = useApp((s) => makesPictures(s.model));
   const { notify, inform } = useApp.getState();
   const [copied, setCopied] = useState(false);
 
@@ -261,6 +266,15 @@ function PictureActions({
 
   return (
     <>
+      <IconButton
+        title={t(draws ? "picture.change" : "picture.joinAgain")}
+        onClick={() => {
+          onReuse?.();
+          void useDraft.getState().bringBack(threadId, picture);
+        }}
+      >
+        {draws ? <WandSparkles size={14} /> : <ImagePlus size={14} />}
+      </IconButton>
       <IconButton title={t("picture.saveAs")} onClick={() => void keep()}>
         <Download size={14} />
       </IconButton>
@@ -330,7 +344,14 @@ function LargeView({
         <span className="min-w-0 flex-1 truncate pl-1 text-[12px] text-muted" title={prompt}>
           {prompt}
         </span>
-        <PictureActions key={picture.file} threadId={threadId} picture={picture} prompt={prompt} number={index + 1} />
+        <PictureActions
+          key={picture.file}
+          threadId={threadId}
+          picture={picture}
+          prompt={prompt}
+          number={index + 1}
+          onReuse={onClose}
+        />
         <IconButton title={t("common.close")} onClick={onClose}>
           <X size={15} />
         </IconButton>

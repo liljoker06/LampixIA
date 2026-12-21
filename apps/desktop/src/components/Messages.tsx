@@ -1,10 +1,11 @@
 import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { asSent, fromThread } from "../lib/draft";
 import { duration } from "../lib/format";
 import { makesPictures } from "../lib/picture";
 import { useApp } from "../lib/store";
-import type { Message, PictureOptions, Thread } from "../lib/types";
+import type { Message, Thread } from "../lib/types";
 import { waitingAt } from "./AgentDecision";
 import { EndedMark } from "./Background";
 import { CompactionMark } from "./Compaction";
@@ -84,7 +85,7 @@ export function MessageList({ thread }: { thread: Thread }) {
               <AssistantMessage
                 threadId={thread.id}
                 message={m}
-                prompt={thread.messages[i - 1]?.content ?? ""}
+                request={thread.messages[i - 1]}
                 running={running && m.id === last?.id}
                 compacting={!!thread.compacting && m.id === last?.id}
                 atTheEnd={m.id === last?.id && !thread.parent}
@@ -138,7 +139,7 @@ function UserMessage({ threadId, message }: { threadId: string; message: Message
 function AssistantMessage({
   threadId,
   message,
-  prompt,
+  request,
   running,
   compacting,
   atTheEnd,
@@ -146,7 +147,8 @@ function AssistantMessage({
   threadId: string;
   message: Message;
   /** The message it answers: the description, for pictures. */
-  prompt: string;
+  /** The user's message it answers. */
+  request?: Message;
   running: boolean;
   /** The conversation is being summarised first, to make room for this answer. */
   compacting: boolean;
@@ -200,7 +202,7 @@ function AssistantMessage({
       {message.notice && <WebNotice text={message.notice} />}
 
       {message.content && <Markdown text={message.content} />}
-      {drawn && <Pictures threadId={threadId} message={message} prompt={prompt} running={running} />}
+      {drawn && <Pictures threadId={threadId} message={message} prompt={request?.content ?? ""} running={running} />}
 
       {message.error && (
         <div className="selectable rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
@@ -209,29 +211,49 @@ function AssistantMessage({
       )}
 
       {!running && atTheEnd && message.plan && message.content && !message.error && <PlanActions />}
-      {!running && atTheEnd && message.drawing && prompt && <OnceMore prompt={prompt} asked={message.drawing} />}
+      {!running && atTheEnd && message.drawing && request?.content && (
+        <OnceMore threadId={threadId} request={request} asked={message.drawing} />
+      )}
       {!running && <MessageMeta message={message} />}
     </div>
   );
 }
 
 /** Under the last pictures: the same request again, while an image model is at hand. */
-function OnceMore({ prompt, asked }: { prompt: string; asked: PictureOptions }) {
+function OnceMore({
+  threadId,
+  request,
+  asked,
+}: {
+  threadId: string;
+  request: Message;
+  asked: NonNullable<Message["drawing"]>;
+}) {
   const { t } = useT();
   const possible = useApp((s) => makesPictures(s.model));
-  const send = useApp((s) => s.send);
+  const { send, notify } = useApp.getState();
   const [sending, setSending] = useState(false);
   if (!possible) return null;
+
+  async function again() {
+    setSending(true);
+    try {
+      const joined = await Promise.all((request.attachments ?? []).map((picture) => fromThread(threadId, picture)));
+      await send(request.content, asSent(joined), asked);
+    } catch (error) {
+      notify(error);
+    } finally {
+      setSending(false);
+    }
+  }
+
   return (
     <Button
       className="self-start"
       icon={<RefreshCw size={12} />}
       busy={sending}
       title={t("picture.againHint")}
-      onClick={() => {
-        setSending(true);
-        void send(prompt, [], asked).finally(() => setSending(false));
-      }}
+      onClick={() => void again()}
     >
       {t("picture.again")}
     </Button>

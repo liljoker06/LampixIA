@@ -28,7 +28,7 @@ use djinio_i18n::{pick, tr};
 
 pub use builds::{BuildVariant, Builds};
 pub use installer::InstalledBuild;
-pub use library::{Library, LocalModel, Projector, find_part};
+pub use library::{Library, LocalModel, Projector, find_eyes, find_part};
 pub use llamacpp::LlamaCpp;
 pub use pictures::{Canvas, Painter, PictureServer, PictureSetup, Sketch, Stage};
 pub use sdcpp::SdCpp;

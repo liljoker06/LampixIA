@@ -18,7 +18,7 @@ pub use fit::{Fit, FitInput, Verdict, estimate, estimated_q4_size};
 pub use gguf::{GgufMeta, parse_metadata};
 pub use kind::ModelKind;
 pub use naming::{params_from_name, quant_label};
-pub use picture::{Family, Part, PartRole, estimate_picture, is_encoder};
+pub use picture::{Eyes, Family, Part, PartRole, estimate_picture, is_encoder};
 pub use search::{ModelSummary, SearchQuery, SearchResults, SortBy, search};
 
 pub const HF_BASE: &str = "https://huggingface.co";

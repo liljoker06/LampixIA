@@ -1,5 +1,5 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, Download, Eye, Image, Play, Power, Trash2, Unplug } from "lucide-react";
+import { Boxes, Download, Eye, Image, Play, Power, Trash2, Unplug, WandSparkles } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Translator, backendLanguage, useI18n, useT } from "../i18n";
 import { modelSubject, runningFor, useEngines } from "../lib/engines";
@@ -144,7 +144,7 @@ function LoadedServer({ server }: { server: ServerInfo }) {
           {[
             DEVICE_LABEL[server.device],
             ...(server.kind === "image"
-              ? [t("local.makesPictures")]
+              ? [t(server.sees ? "local.changesPictures" : "local.makesPictures")]
               : [
                   t("local.context", { size: contextLabel(server.context) }),
                   server.gpuLayers > 0 ? tn("local.gpuLayers", server.gpuLayers) : `${percent(1)} CPU`,
@@ -219,7 +219,9 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
         ? null
         : t("model.notForChat");
   const lacks = pictures && !unusable && model.image ? lackingWords(t, model.image) : [];
-  const missing = model.image?.parts.reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0) ?? 0;
+  // The file it changes pictures with comes along, but isn't needed to run it.
+  const { parts = [], eyes = null } = model.image ?? {};
+  const missing = [...parts, ...(eyes ? [eyes] : [])].reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0);
   const blocked = unusable ?? (model.kind === "text" && llama && !llama.installed ? t("local.noEngine") : null);
 
   return (
@@ -234,6 +236,11 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
             {pictures && (
               <Pill title={t("runtimes.picturesHint")}>
                 <Image size={11} /> {t("local.pictures")}
+              </Pill>
+            )}
+            {model.image?.edits && (!eyes || eyes.installed) && (
+              <Pill title={t("attach.changesHint")}>
+                <WandSparkles size={11} /> {t("attach.changes")}
               </Pill>
             )}
             {model.projector && (
@@ -346,7 +353,7 @@ function PieceRow({ piece }: { piece: LocalModel }) {
           <span className="shrink-0 font-mono text-[11px] text-faint">{piece.quant}</span>
         </div>
         <div className="mt-0.5 text-[11px] text-faint">
-          {bytes(piece.size)} ·{" "}
+          {bytes(sizeOnDisk(piece))} ·{" "}
           {piece.usedBy.length > 0
             ? t("local.pieceUsedBy", { names: piece.usedBy.join(", ") })
             : t("local.pieceUnused")}
@@ -414,7 +421,7 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-/** With the file it reads pictures with. */
+/** With the file it looks at pictures with. */
 const sizeOnDisk = (model: LocalModel) => model.size + (model.projector?.size ?? 0);
 
 /** "unsloth/Qwen3-8B-GGUF" → "Qwen3-8B-GGUF". */

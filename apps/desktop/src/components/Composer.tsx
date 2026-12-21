@@ -47,19 +47,22 @@ export function Composer() {
   const setText = useDraft((s) => s.setText);
   const pictures = useDraft((s) => s.pictures);
   const reading = useDraft((s) => s.reading > 0);
+  const broughtBack = useDraft((s) => s.broughtBack);
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const { t } = useT();
 
   const running = status === "working";
   const isSubAgent = parentId !== undefined;
-  // An image model reads one description: no files, no web, no mode, and no context to fill.
+  // An image model reads one message: no files, no web, no mode, and no context to fill.
   const draws = makesPictures(model);
   const command = compactCommand(text);
-  const sight = useSight(pictures.length > 0 && !draws);
-  const blocked = pictures.length > 0 && (draws || blocksPictures(sight));
+  const sight = useSight(pictures.length > 0);
+  const blocked = pictures.length > 0 && blocksPictures(sight);
   const something = !!text.trim() || pictures.length > 0;
-  const canSend = something && !!model && !running && !sending && (!!command || (!reading && !blocked));
+  // An image model has to be told what to change.
+  const enough = draws ? !!text.trim() : something;
+  const canSend = enough && !!model && !running && !sending && (!!command || (!reading && !blocked));
   const dropping = usePictureDrop(!isSubAgent);
 
   // Grow with the text, up to a limit (measured again when the box comes back after a sub-agent).
@@ -70,7 +73,7 @@ export function Composer() {
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [text, isSubAgent]);
 
-  useEffect(() => input.current?.focus(), [selectedId]);
+  useEffect(() => input.current?.focus(), [selectedId, broughtBack]);
 
   const drafting = something && !isSubAgent;
   useEffect(() => useApp.setState({ drafting }), [drafting]);
@@ -101,6 +104,14 @@ export function Composer() {
       </div>
     );
   }
+
+  const placeholder = !model
+    ? "chat.placeholderNoModel"
+    : !draws
+      ? "chat.placeholder"
+      : pictures.length > 0
+        ? "picture.placeholderChange"
+        : "picture.placeholder";
 
   return (
     <div className="shrink-0 px-6 pb-5">
@@ -141,16 +152,14 @@ export function Composer() {
                 nextMode();
               }
             }}
-            placeholder={t(!model ? "chat.placeholderNoModel" : draws ? "picture.placeholder" : "chat.placeholder")}
+            placeholder={t(placeholder)}
             className="block w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint"
           />
           {/* When the panels leave little room, the hint goes first, then the labels, then the model's name. */}
           <div className="relative mt-2 flex items-center gap-2">
-            {!draws && (
-              <span className="-ml-1.5 shrink-0">
-                <AttachButton />
-              </span>
-            )}
+            <span className="-ml-1.5 shrink-0">
+              <AttachButton draws={draws} />
+            </span>
             <span className="hidden min-w-0 flex-1 truncate text-[11px] text-faint @2xl:block">
               {text.startsWith("/") && !draws ? t("compact.slashHint") : t("chat.keyHint")}
             </span>

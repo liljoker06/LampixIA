@@ -1,7 +1,9 @@
 import { create } from "zustand";
 import { i18n } from "../i18n";
+import { api } from "./api";
+import { extensionOf } from "./picture";
 import { useApp } from "./store";
-import type { JoinedPicture } from "./types";
+import type { Attachment, JoinedPicture } from "./types";
 
 /** A picture about to be sent. */
 export interface DraftPicture {
@@ -45,6 +47,20 @@ async function prepare(file: Blob): Promise<DraftPicture> {
   }
 }
 
+/** A picture of a thread, to send again. */
+export async function fromThread(threadId: string, picture: Attachment): Promise<DraftPicture> {
+  const type = extensionOf(picture.file) === "png" ? "image/png" : "image/jpeg";
+  const file = new Blob([await api.pictureBytes(threadId, picture.file)], { type });
+  // As it is: one changed again and again would lose a little each time.
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error ?? new Error("unreadable"));
+    reader.readAsDataURL(file);
+  });
+  return { id: ++lastId, url, width: picture.width, height: picture.height };
+}
+
 /** The pictures as the backend takes them. */
 export const asSent = (pictures: DraftPicture[]): JoinedPicture[] =>
   pictures.map(({ url, width, height }) => ({ data: url.slice(url.indexOf(",") + 1), width, height }));
@@ -55,8 +71,11 @@ interface DraftState {
   pictures: DraftPicture[];
   /** Pictures being read. */
   reading: number;
+  /** Goes up when a picture of the thread comes in: the message box takes the focus. */
+  broughtBack: number;
   setText(text: string): void;
   join(files: File[]): Promise<void>;
+  bringBack(threadId: string, picture: Attachment): Promise<void>;
   remove(id: number): void;
   /** Leaves the text, or puts back what could not be sent. */
   put(text: string, pictures: DraftPicture[]): void;
@@ -66,6 +85,7 @@ export const useDraft = create<DraftState>()((set, get) => ({
   text: "",
   pictures: [],
   reading: 0,
+  broughtBack: 0,
 
   setText(text) {
     set({ text });
@@ -85,6 +105,23 @@ export const useDraft = create<DraftState>()((set, get) => ({
       const picture = await prepare(file).catch(() => null);
       set((s) => ({ reading: s.reading - 1, pictures: picture ? [...s.pictures, picture] : s.pictures }));
       if (!picture) notify(t("attach.unreadable", { name: file.name }));
+    }
+  },
+
+  async bringBack(threadId, picture) {
+    const { notify } = useApp.getState();
+    if (get().pictures.length + get().reading >= MAX_PICTURES) {
+      notify(i18n().t("attach.tooMany", { count: MAX_PICTURES }));
+      return;
+    }
+    set((s) => ({ reading: s.reading + 1 }));
+    try {
+      const kept = await fromThread(threadId, picture);
+      set((s) => ({ pictures: [...s.pictures, kept], broughtBack: s.broughtBack + 1 }));
+    } catch (error) {
+      notify(error);
+    } finally {
+      set((s) => ({ reading: s.reading - 1 }));
     }
   },
 

@@ -11,13 +11,14 @@ import { Button, Spinner } from "./controls";
 import { TaskProgress } from "./Tasks";
 import { IconButton } from "./ui";
 
-/** Chooses pictures to join to the message. */
-export function AttachButton() {
+/** Chooses pictures to join to the message; `draws`: for the model to change them. */
+export function AttachButton({ draws }: { draws: boolean }) {
   const { t } = useT();
   const input = useRef<HTMLInputElement>(null);
+  const title = t(draws ? "attach.addToChange" : "attach.add");
   return (
     <>
-      <IconButton title={t("attach.add")} aria-label={t("attach.add")} onClick={() => input.current?.click()}>
+      <IconButton title={title} aria-label={title} onClick={() => input.current?.click()}>
         <ImagePlus size={15} />
       </IconButton>
       <input
@@ -108,7 +109,7 @@ export function DraftPictures() {
   );
 }
 
-/** Whether the chosen model can look at pictures; `null` until it is known, or when `wanted` is off. */
+/** Whether the chosen model can do something with pictures; `null` until it is known, or when `wanted` is off. */
 export function useSight(wanted: boolean): Sight | null {
   const model = useApp((s) => s.model);
   // Loading a model, or giving one its file, changes the answer.
@@ -135,7 +136,7 @@ export function useSight(wanted: boolean): Sight | null {
 export const blocksPictures = (sight: Sight | null) =>
   !!sight && sight.state !== "sees" && sight.state !== "unknown";
 
-/** Why the pictures can't be sent yet, and what to do about it. */
+/** Why the pictures can't be sent yet, and what to do about it; `draws`: the model would change them. */
 export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolean }) {
   const { t } = useT();
   const modelId = sight && "modelId" in sight ? sight.modelId : null;
@@ -150,11 +151,10 @@ export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolea
     if (unlisted) void useEngines.getState().refreshLocal();
   }, [unlisted]);
 
-  if (draws) return <Note>{t("attach.draws")}</Note>;
   if (task) return <TaskProgress task={task} className="mb-2.5" />;
   switch (sight?.state) {
     case "blind":
-      return <Note>{t("attach.blind")}</Note>;
+      return <Note>{t(draws ? "attach.cannotChange" : "attach.blind")}</Note>;
     case "lacks":
       return (
         <Note
@@ -169,7 +169,7 @@ export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolea
             </Button>
           }
         >
-          {t("attach.lacks", { size: bytes(sight.size) })}
+          {t(draws ? "attach.lacksToChange" : "attach.lacks", { size: bytes(sight.size) })}
         </Note>
       );
     case "reload":
@@ -187,7 +187,7 @@ export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolea
             </Button>
           }
         >
-          {t("attach.reload")}
+          {t(draws ? "attach.reloadToChange" : "attach.reload")}
         </Note>
       );
     case "failed":
@@ -199,7 +199,7 @@ export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolea
             </Button>
           }
         >
-          {t("attach.failed")}
+          {t(draws ? "attach.failedToChange" : "attach.failed")}
         </Note>
       );
     default:

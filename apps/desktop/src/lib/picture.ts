@@ -3,7 +3,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { i18n } from "../i18n";
 import { api } from "./api";
-import type { ModelRef, PictureOptions } from "./types";
+import type { Attachment, ModelRef, PictureOptions } from "./types";
 
 /** The endpoint of the built-in server while it holds an image model. */
 export const IMAGE_ENDPOINT = "djinio-images";
@@ -35,6 +35,24 @@ export const DIMENSIONS: Record<PictureSize, Record<Shape, [number, number]>> = 
     wide: [1024, 576],
   },
 };
+
+/** Image models take sides that are multiples of this one. */
+const SIDE_STEP = 32;
+/** The longest side they are asked for. */
+const LONGEST_SIDE = 2048;
+/** A result longer than this would leave too little room on its other side. */
+const LONGEST_SHAPE = 8;
+
+/** What a picture has: the shape chosen, or the one of the picture it is made from. */
+export function dimensions(size: PictureSize, shape: Shape, from?: Omit<Attachment, "file">): [number, number] {
+  if (!from) return DIMENSIONS[size][shape];
+  const ratio = Math.min(LONGEST_SHAPE, Math.max(1 / LONGEST_SHAPE, from.width / from.height));
+  const [side] = DIMENSIONS[size].square;
+  const [width, height] = [side * Math.sqrt(ratio), side / Math.sqrt(ratio)];
+  const scale = Math.min(1, LONGEST_SIDE / Math.max(width, height));
+  const rounded = (length: number) => Math.round((length * scale) / SIDE_STEP) * SIDE_STEP;
+  return [rounded(width), rounded(height)];
+}
 
 const STORAGE_KEY = "djinio.picture";
 
@@ -77,10 +95,10 @@ export const usePicture = create<PictureState>()((set, get) => ({
   },
 }));
 
-/** The choices of the message box, as the backend takes them. */
-export function pictureOptions(): PictureOptions {
+/** The choices of the message box, as the backend takes them; `from`: the first picture to change. */
+export function pictureOptions(from?: Omit<Attachment, "file">): PictureOptions {
   const { shape, size, count } = usePicture.getState();
-  const [width, height] = DIMENSIONS[size][shape];
+  const [width, height] = dimensions(size, shape, from);
   return { width, height, count };
 }
 
@@ -88,7 +106,7 @@ export function pictureOptions(): PictureOptions {
 export const pictureUrl = (threadId: string, file: string) => convertFileSrc(`${threadId}/${file}`, "picture");
 
 /** The pictures made are PNG files, some of those the user joins are JPEG ones. */
-const extensionOf = (file: string) => (file.endsWith(".jpg") ? "jpg" : "png");
+export const extensionOf = (file: string) => (file.endsWith(".jpg") ? "jpg" : "png");
 
 /** A file name from the description: "a red boat at dawn 2.png". */
 function fileName(prompt: string, number: number, extension: string): string {

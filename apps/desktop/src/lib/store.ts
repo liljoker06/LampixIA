@@ -526,7 +526,7 @@ export const useApp = create<AppState>((set, get) => ({
       get().notify(i18n().t("chat.noModelChosen"));
       return false;
     }
-    const picture = makesPictures(model) ? (asked ?? pictureOptions()) : null;
+    const picture = makesPictures(model) ? (asked ?? pictureOptions(attachments[0])) : null;
     let threadId = selectedId;
     try {
       if (!threadId) {

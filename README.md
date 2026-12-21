@@ -218,11 +218,15 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - **Describe a picture, and an image model makes it.** Choose its shape, its size and how many
   you want. You see each one take shape, and **Stop** keeps those that are ready. Open them
   large, save them, copy them, or ask for the same again.
+- **Change a picture with a sentence.** Join yours, or press the wand on one the model made, and
+  say what to change: "make it night", "remove the car". The result keeps its shape, and you can
+  join several to bring them together. FLUX.2 klein, FLUX.3 Image klein and Qwen Image 2.1 can
+  do it; when the model you chose can't, Djinio says so before you send.
 - The **Images** tab of the hub lists the models Djinio can run: Qwen Image, Z-Image, FLUX.2
   klein, FLUX.3 Image klein and Krea 2, with the same verdict on your hardware.
 - An image model needs two more files, one that reads your description and one that turns the
-  result into pixels, and an engine of its own. Djinio downloads what is missing with the model,
-  and models of a family share it.
+  result into pixels, and an engine of its own. Qwen Image 2.1 needs a third one to change
+  pictures. Djinio downloads what is missing with the model, and models of a family share it.
 - Nothing leaves your computer, and the files don't carry your description. Without a graphics
   card it works too, but one picture can take many minutes.
 - On Windows, 64-bit Linux and Apple silicon Macs with a recent macOS: the engine has no build
@@ -333,8 +337,8 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Sub-agents** and their lineage.
 - [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
 - [x] **Show a picture** to the models that can read one.
+- [x] **Change a picture** with a sentence.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
-- [ ] **Change a picture** with a sentence.
 - [ ] **Voice.** Dictate your messages, with Whisper on your machine.
 
 ## Build from source
@@ -387,7 +391,7 @@ is a secret of the `release` environment, which only `v*` tags can use.
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
-The pictures you make, and those you show a model, are in `images/`, one folder per thread; they
+The pictures you make, and those you join to a message, are in `images/`, one folder per thread; they
 go away with their thread.
 
 ## Architecture

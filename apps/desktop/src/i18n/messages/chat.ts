@@ -15,6 +15,8 @@ export default defineMessages({
       "Chat with an open-weight model running on this machine. It gets today's date and the project's context with every message.",
     introPictures:
       "Describe a picture: the model makes it on this machine. Each message is a new description, it doesn't read the ones before.",
+    introChanges:
+      "Describe a picture, or join one and say what to change: the model makes it on this machine. It doesn't read the messages before.",
     startTitle: "Get started",
     startBody: "Two steps to chat with a model on this computer.",
     runtimeStep: "Install the built-in runtime",
@@ -69,6 +71,8 @@ export default defineMessages({
       "Discutez avec un modèle open-weight qui tourne sur cette machine. Il reçoit la date du jour et le contexte du projet à chaque message.",
     introPictures:
       "Décrivez une image : le modèle la crée sur cette machine. Chaque message est une nouvelle description, il ne lit pas les précédents.",
+    introChanges:
+      "Décrivez une image, ou joignez-en une et dites ce qu'il faut changer : le modèle la crée sur cette machine. Il ne lit pas les messages précédents.",
     startTitle: "Pour commencer",
     startBody: "Deux étapes pour discuter avec un modèle sur cet ordinateur.",
     runtimeStep: "Installer le moteur intégré",
@@ -123,6 +127,8 @@ export default defineMessages({
       "Chatea con un modelo de pesos abiertos que se ejecuta en este equipo. Recibe la fecha de hoy y el contexto del proyecto con cada mensaje.",
     introPictures:
       "Describe una imagen: el modelo la crea en este equipo. Cada mensaje es una descripción nueva, no lee las anteriores.",
+    introChanges:
+      "Describe una imagen, o adjunta una y di qué hay que cambiar: el modelo la crea en este equipo. No lee los mensajes anteriores.",
     startTitle: "Primeros pasos",
     startBody: "Dos pasos para chatear con un modelo en este equipo.",
     runtimeStep: "Instala el motor integrado",

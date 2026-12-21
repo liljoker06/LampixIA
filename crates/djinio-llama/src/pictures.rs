@@ -36,6 +36,8 @@ const LOST: u32 = 4;
 pub struct PictureSetup {
     pub model: PathBuf,
     pub encoder: PathBuf,
+    /// What the encoder looks at the pictures to change with, for the families that need it.
+    pub eyes: Option<PathBuf>,
     pub decoder: PathBuf,
     pub family: &'static Family,
     pub device: Device,
@@ -45,14 +47,15 @@ pub struct PictureSetup {
 /// is left to the server, which measures the memory better than we could.
 fn arguments(setup: &PictureSetup, backend: &str, port: u16, key_file: &Path) -> (Vec<OsString>, Vec<(&'static str, String)>) {
     let mut args: Vec<OsString> = Vec::new();
-    let files: [(&str, &Path); 4] = [
-        ("--diffusion-model", &setup.model),
-        ("--llm", &setup.encoder),
-        ("--vae", &setup.decoder),
-        ("--api-key-file", key_file),
+    let files: [(&str, Option<&Path>); 5] = [
+        ("--diffusion-model", Some(&setup.model)),
+        ("--llm", Some(&setup.encoder)),
+        ("--llm_vision", setup.eyes.as_deref()),
+        ("--vae", Some(&setup.decoder)),
+        ("--api-key-file", Some(key_file)),
     ];
     for (flag, path) in files {
-        args.extend([flag.into(), path.into()]);
+        args.extend(path.into_iter().flat_map(|path| [flag.into(), path.into()]));
     }
     let port = port.to_string();
     args.extend(
@@ -77,7 +80,7 @@ pub struct PictureServer {
 impl PictureServer {
     /// Starts the server and waits until the model is in memory.
     pub async fn start(build: &InstalledBuild, setup: PictureSetup, log_path: &Path) -> Result<Self> {
-        for path in [&setup.model, &setup.encoder, &setup.decoder] {
+        for path in [&setup.model, &setup.encoder, &setup.decoder].into_iter().chain(&setup.eyes) {
             if !path.is_file() {
                 let path = path.display();
                 return Err(Error::Invalid(tr!(
@@ -99,7 +102,8 @@ impl PictureServer {
         let (args, env) = arguments(&setup, &build.backend, port, &key_file);
         let started = async {
             let engine = spawn(build, &args, &env, log_path)?;
-            let painter = Painter::new(format!("http://127.0.0.1:{port}"), key, setup.family, log_path)?;
+            let mut painter = Painter::new(format!("http://127.0.0.1:{port}"), key, setup.family, log_path)?;
+            painter.edits = setup.family.edits && (setup.family.eyes.is_none() || setup.eyes.is_some());
             let mut server = Self { engine, port, painter };
             server.wait_ready().await?;
             Ok(server)
@@ -184,6 +188,7 @@ pub struct Painter {
     base: String,
     key: String,
     family: &'static Family,
+    edits: bool,
     log_path: PathBuf,
     /// The model was unloaded: its server ends on purpose.
     stopped: Arc<AtomicBool>,
@@ -192,7 +197,7 @@ pub struct Painter {
 impl Painter {
     fn new(base: String, key: String, family: &'static Family, log_path: &Path) -> Result<Self> {
         let http = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(30)).build()?;
-        Ok(Self { http, base, key, family, log_path: log_path.to_owned(), stopped: Arc::default() })
+        Ok(Self { http, base, key, family, edits: false, log_path: log_path.to_owned(), stopped: Arc::default() })
     }
 
     fn url(&self, path: &str) -> String {
@@ -204,12 +209,17 @@ impl Painter {
         (self.family.side(width), self.family.side(height))
     }
 
+    /// Whether it can start from pictures, with the files it was loaded with.
+    pub fn edits(&self) -> bool {
+        self.edits
+    }
+
     async fn ask(&self, path: &str) -> Result<Value> {
         let answer = self.http.get(self.url(path)).bearer_auth(&self.key).send().await?;
         read(answer).await
     }
 
-    fn order(&self, prompt: &str, canvas: Canvas) -> Value {
+    fn order(&self, prompt: &str, from: &[String], canvas: Canvas) -> Value {
         let family = self.family;
         let mut sampling = json!({
             "sample_method": "euler",
@@ -224,6 +234,7 @@ impl Painter {
         }
         json!({
             "prompt": prompt,
+            "ref_images": from,
             "width": canvas.width,
             "height": canvas.height,
             "seed": canvas.seed,
@@ -237,10 +248,16 @@ impl Painter {
         })
     }
 
-    /// Makes one picture, a PNG. `show` is told whenever it moves on. Dropping the future
-    /// tells the server to stop.
-    pub async fn draw(&self, prompt: &str, canvas: Canvas, mut show: impl FnMut(&Sketch)) -> Result<Vec<u8>> {
-        let answer = self.http.post(self.url("img_gen")).bearer_auth(&self.key).json(&self.order(prompt, canvas));
+    /// Makes one picture, a PNG, from words alone or by changing the pictures `from` (`data:`
+    /// URLs). `show` is told whenever it moves on. Dropping the future tells the server to stop.
+    pub async fn draw(
+        &self,
+        prompt: &str,
+        from: &[String],
+        canvas: Canvas,
+        mut show: impl FnMut(&Sketch),
+    ) -> Result<Vec<u8>> {
+        let answer = self.http.post(self.url("img_gen")).bearer_auth(&self.key).json(&self.order(prompt, from, canvas));
         let job = read(answer.send().await.map_err(|error| self.gone(error))?).await?;
         let id = job["id"].as_str().filter(|id| !id.is_empty() && !id.contains('/')).ok_or_else(unexpected)?;
         let mut running = Running { painter: self, id: Some(id.to_owned()) };
@@ -401,6 +418,7 @@ mod tests {
         PictureSetup {
             model: "model.gguf".into(),
             encoder: "encoder.gguf".into(),
+            eyes: None,
             decoder: "vae.safetensors".into(),
             family: family("Z-Image-Turbo"),
             device,
@@ -423,6 +441,9 @@ mod tests {
         let (cpu, env) = line(Device::Cpu, "cuda");
         assert!(cpu.ends_with("--backend cpu") && env == 2, "{cpu}");
         assert_eq!(line(Device::Cpu, "cpu").1, 0, "a build for the CPU alone needs no more");
+        let sees = PictureSetup { eyes: Some("eyes.gguf".into()), ..setup(Device::Auto) };
+        let (args, _) = arguments(&sees, "cuda", 4242, Path::new("a.key"));
+        assert_eq!(&args[2..6], ["--llm", "encoder.gguf", "--llm_vision", "eyes.gguf"]);
     }
 
     /// Answers the requests with these bodies, in order, and tells what was asked.
@@ -488,7 +509,8 @@ mod tests {
         ])
         .await;
         let mut seen = Vec::new();
-        let picture = painter.draw("a lighthouse", CANVAS, |s| seen.push(s.clone())).await.unwrap();
+        let from = ["data:image/png;base64,QQ==".to_owned()];
+        let picture = painter.draw("a lighthouse", &from, CANVAS, |s| seen.push(s.clone())).await.unwrap();
         assert_eq!(picture, b"picture");
         let stages: Vec<_> = seen.iter().map(|s| (s.stage, s.steps, s.preview.is_some())).collect();
         assert_eq!(
@@ -507,7 +529,7 @@ mod tests {
         assert_eq!((&body["prompt"], &body["seed"], &body["height"]), (&json!("a lighthouse"), &json!(7), &json!(768)));
         assert_eq!(body["sample_params"]["sample_steps"], 8);
         assert_eq!(body["sample_params"]["custom_sigmas"].as_array().unwrap().len(), 9);
-        assert_eq!(body["embed_image_metadata"], false);
+        assert_eq!((&body["embed_image_metadata"], &body["ref_images"]), (&json!(false), &json!(from)));
         assert!(asked[1].starts_with("GET /sdcpp/v1/jobs/job_1 "));
         assert_eq!(asked.len(), 5, "a finished picture isn't cancelled");
     }
@@ -524,7 +546,7 @@ mod tests {
             (vec![(200, json!({}))], "unexpected answer"),
         ] {
             let (painter, _) = script(answers).await;
-            let error = painter.draw("a lighthouse", CANVAS, |_| {}).await.unwrap_err().to_string();
+            let error = painter.draw("a lighthouse", &[], CANVAS, |_| {}).await.unwrap_err().to_string();
             assert!(error.contains(said), "{error}");
         }
     }
@@ -537,7 +559,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(500)).await;
             stopped.store(true, Ordering::Relaxed);
         };
-        let (error, ()) = tokio::join!(painter.draw("a lighthouse", CANVAS, |_| {}), unload);
+        let (error, ()) = tokio::join!(painter.draw("a lighthouse", &[], CANVAS, |_| {}), unload);
         assert!(error.unwrap_err().to_string().contains("unloaded before the end"));
         assert!(!asked.lock().unwrap().iter().any(|request| request.contains("/cancel")), "nobody left to tell");
     }
@@ -545,7 +567,7 @@ mod tests {
     #[tokio::test]
     async fn giving_up_stops_the_server() {
         let (painter, asked) = script(vec![(202, json!({ "id": "job_9" }))]).await;
-        let drawing = painter.draw("a lighthouse", CANVAS, |_| {});
+        let drawing = painter.draw("a lighthouse", &[], CANVAS, |_| {});
         assert!(tokio::time::timeout(Duration::from_millis(900), drawing).await.is_err());
         for _ in 0..100 {
             if asked.lock().unwrap().iter().any(|r| r.starts_with("POST /sdcpp/v1/jobs/job_9/cancel ")) {

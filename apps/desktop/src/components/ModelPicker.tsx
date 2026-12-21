@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Cpu, Eye, Image, RefreshCw, WrenchOff } from "lucide-react";
+import { Check, ChevronDown, Cpu, Eye, Image, RefreshCw, WandSparkles, WrenchOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { useEngines } from "../lib/engines";
@@ -45,7 +45,9 @@ export function ModelPicker() {
     !makesPictures(ref) && capabilitiesOf(capabilities, ref.model)?.tools === false;
   // The built-in runtime knows for sure: the catalog doesn't say whether the file for it is there.
   const sees = (ref: ModelRef) =>
-    ref.endpointId === BUILT_IN ? builtInSees : !!capabilitiesOf(capabilities, ref.model)?.vision;
+    ref.endpointId === BUILT_IN || makesPictures(ref)
+      ? builtInSees
+      : !!capabilitiesOf(capabilities, ref.model)?.vision;
 
   return (
     <div ref={root} className="relative min-w-0">
@@ -99,8 +101,8 @@ export function ModelPicker() {
                     )}
                     <span className="truncate">{name}</span>
                     {sees(ref) && (
-                      <span title={t("attach.sees")} className="shrink-0 text-muted">
-                        <Eye size={13} />
+                      <span title={t(makesPictures(ref) ? "attach.changes" : "attach.sees")} className="shrink-0 text-muted">
+                        {makesPictures(ref) ? <WandSparkles size={13} /> : <Eye size={13} />}
                       </span>
                     )}
                     {noTools(ref) && (

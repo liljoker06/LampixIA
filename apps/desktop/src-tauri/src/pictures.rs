@@ -1,10 +1,10 @@
 //! Pictures: what an answer is when an image model makes it. Each message is a description
-//! of its own (these models don't read the conversation), and its pictures are made one
-//! after the other, each kept as soon as it is ready in `images/<thread>/` of the app's
-//! data folder. They go away with the thread.
+//! of its own (these models don't read the conversation), or says what to change in the
+//! pictures joined to it. Its pictures are made one after the other, each kept as soon as it
+//! is ready in `images/<thread>/` of the app's data folder. They go away with the thread.
 //!
 //! The pictures the user joins to a message are kept there too, for the models that can look
-//! at them.
+//! at them or change them.
 //!
 //! [`SCHEME`] serves them to the app, by thread and name, and nothing else: names are
 //! checked, never a path. A page written by a model can't reach it (see the CSP in
@@ -56,6 +56,8 @@ struct Drawing {
     thread_id: String,
     message_id: String,
     prompt: String,
+    /// The pictures to change; none: it is made from the words alone.
+    from: Vec<Attachment>,
     options: PictureOptions,
     /// The first picture's; the next ones follow.
     seed: u32,
@@ -67,8 +69,16 @@ pub fn launch(
     app: &AppHandle,
     thread_id: String,
     prompt: String,
+    from: Vec<Attachment>,
     options: Option<PictureOptions>,
 ) -> anyhow::Result<SendResult> {
+    if prompt.is_empty() {
+        return Err(anyhow!(pick(
+            "Say in a few words what to change in the picture.",
+            "Dites en quelques mots ce qu'il faut changer dans l'image.",
+            "Di en pocas palabras qué hay que cambiar en la imagen.",
+        )));
+    }
     let state = app.state::<AppState>();
     let (painter, model) = {
         let loaded = state.loaded();
@@ -82,6 +92,13 @@ pub fn launch(
         })?;
         (painter, ModelRef { endpoint_id: IMAGES_ENDPOINT.into(), model: info.alias.clone() })
     };
+    if !from.is_empty() && !painter.edits() {
+        return Err(anyhow!(pick(
+            "This model makes pictures from words: it can't change yours.",
+            "Ce modèle crée des images à partir de mots : il ne peut pas modifier les vôtres.",
+            "Este modelo crea imágenes a partir de palabras: no puede modificar las tuyas.",
+        )));
+    }
     let asked = options.unwrap_or(PictureOptions { width: 1024, height: 1024, count: 1 });
     let (width, height) = painter.size(asked.width, asked.height);
     let options = PictureOptions { width, height, count: asked.count.clamp(1, MAX_COUNT) };
@@ -95,7 +112,7 @@ pub fn launch(
         let mut store = state.store();
         let thread = store.thread_mut(&thread_id)?;
         thread.title_from(&prompt);
-        let user_message = Message::user(prompt.clone());
+        let user_message = Message { attachments: from.clone(), ..Message::user(prompt.clone()) };
         let mut assistant_message = Message::assistant(model.clone());
         assistant_message.drawing = Some(options);
         thread.messages.extend([user_message.clone(), assistant_message.clone()]);
@@ -111,8 +128,8 @@ pub fn launch(
     runs.insert(thread_id.clone(), cancel.clone());
     drop(runs);
 
-    let drawing =
-        Drawing { thread_id, message_id: assistant_message.id.clone(), prompt, options, seed: seed(), painter };
+    let message_id = assistant_message.id.clone();
+    let drawing = Drawing { thread_id, message_id, prompt, from, options, seed: seed(), painter };
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
@@ -147,10 +164,17 @@ async fn draw(app: &AppHandle, drawing: &Drawing) -> anyhow::Result<()> {
             },
         );
     };
+    let (data_dir, thread_id, from) = (state.data_dir.clone(), drawing.thread_id.clone(), drawing.from.clone());
+    let from = tauri::async_runtime::spawn_blocking(move || {
+        let read = |picture| shown(&data_dir, &thread_id, picture).map(|picture| picture.url.to_string());
+        from.iter().map(read).collect::<Option<Vec<_>>>().ok_or_else(missing)
+    })
+    .await??;
     let PictureOptions { width, height, count } = drawing.options;
     for number in 1..=count {
         let canvas = Canvas { width, height, seed: drawing.seed.wrapping_add(number - 1) };
-        let png = drawing.painter.draw(&drawing.prompt, canvas, |sketch| show(&pictures, number, sketch)).await?;
+        let show = |sketch: &Sketch| show(&pictures, number, sketch);
+        let png = drawing.painter.draw(&drawing.prompt, &from, canvas, show).await?;
         let file = format!("{}-{number}.png", drawing.message_id);
         let folder = folder(&state.data_dir, &drawing.thread_id)?;
         let path = folder.join(&file);

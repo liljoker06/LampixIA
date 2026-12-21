@@ -235,16 +235,14 @@ pub fn send_message(
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     refuse_sub_agent(&state, &thread_id)?;
+    let attachments = pictures::join(&state.data_dir, &thread_id, joined)?;
+    let (thread, kept) = (thread_id.clone(), attachments.clone());
     if model.endpoint_id == models::IMAGES_ENDPOINT {
-        if !joined.is_empty() {
-            return Err(anyhow!(pick(
-                "This model makes pictures from words: it can't look at yours.",
-                "Ce modèle crée des images à partir de mots : il ne peut pas regarder les vôtres.",
-                "Este modelo crea imágenes a partir de palabras: no puede mirar las tuyas.",
-            ))
-            .into());
+        let launched = pictures::launch(&app, thread_id, content, attachments, picture);
+        if launched.is_err() {
+            pictures::leave(&state.data_dir, &thread, &kept);
         }
-        return Ok(pictures::launch(&app, thread_id, content, picture)?);
+        return Ok(launched?);
     }
     let asked = Asked {
         web: web.unwrap_or(false),
@@ -252,8 +250,6 @@ pub fn send_message(
         agents: agents.unwrap_or(false),
         mode: mode.unwrap_or_default(),
     };
-    let attachments = pictures::join(&state.data_dir, &thread_id, joined)?;
-    let (thread, kept) = (thread_id.clone(), attachments.clone());
     let launched = launch(
         &app,
         Launch {

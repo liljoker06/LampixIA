@@ -182,6 +182,15 @@ pub fn find_part<'a>(models: &'a [LocalModel], part: &Part) -> Option<&'a LocalM
     models.iter().filter(|model| model.is_part(part)).min_by_key(|model| model.quant != part.label)
 }
 
+/// What the text encoder of `family` looks at the pictures to change with, if it is there.
+pub fn find_eyes<'a>(models: &'a [LocalModel], family: &Family) -> Option<&'a Projector> {
+    family.eyes.and(find_part(models, family.encoder)?.projector.as_ref())
+}
+
+fn gone(model: &str) -> Error {
+    Error::Invalid(tr!("model not found: {model}", "modèle introuvable : {model}", "modelo no encontrado: {model}"))
+}
+
 /// Clones share the models folder: moving it moves it for all of them.
 #[derive(Clone)]
 pub struct Library {
@@ -333,16 +342,42 @@ impl Library {
         progress: &(dyn Fn(Progress) + Send + Sync),
         cancel: &Cancel,
     ) -> Result<LocalModel> {
+        self.add_projector(client, model, (file, None), token, progress, cancel).await
+    }
+
+    /// The same for the text encoder of image models that change pictures. It must be there.
+    pub async fn install_eyes(
+        &self,
+        client: &reqwest::Client,
+        family: &Family,
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<()> {
+        let (Some(eyes), encoder) = (family.eyes, family.encoder) else { return Ok(()) };
+        let installed = self.list()?;
+        let model = find_part(&installed, encoder).ok_or_else(|| gone(encoder.name))?;
+        let file = RemoteFile { path: eyes.path.into(), size: eyes.size, sha256: Some(eyes.sha256.into()) };
+        self.add_projector(client, model, (&file, Some(encoder.revision)), token, progress, cancel).await?;
+        Ok(())
+    }
+
+    async fn add_projector(
+        &self,
+        client: &reqwest::Client,
+        model: &LocalModel,
+        (file, revision): (&RemoteFile, Option<&str>),
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
         let (id, repo) = (&model.id, &model.repo);
         check_id(id)?;
         let root = self.root();
         let dir = root.join(id);
         let name = repo.rsplit('/').next().unwrap_or(repo);
         let _turn = self.turn(id, name, progress, cancel).await?;
-        let gone = || {
-            Error::Invalid(tr!("model not found: {id}", "modèle introuvable : {id}", "modelo no encontrado: {id}"))
-        };
-        let installed = self.load(&dir).ok_or_else(gone)?;
+        let installed = self.load(&dir).ok_or_else(|| gone(id))?;
         if installed.projector.is_some() {
             return Ok(installed);
         }
@@ -363,7 +398,7 @@ impl Library {
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
         }
-        let url = self.address(repo, None, &file.path);
+        let url = self.address(repo, revision, &file.path);
         let spec = FileSpec {
             token: djinio_hub::token_for(&url, token),
             url,
@@ -376,13 +411,13 @@ impl Library {
 
         // Read again: the manifest says everything else of the model.
         let path = manifest_path(&dir);
-        let text = std::fs::read_to_string(&path).map_err(|_| gone())?;
-        let mut manifest: Manifest = serde_json::from_str(&text).map_err(|_| gone())?;
+        let text = std::fs::read_to_string(&path).map_err(|_| gone(id))?;
+        let mut manifest: Manifest = serde_json::from_str(&text).map_err(|_| gone(id))?;
         manifest.projector =
             Some(ManifestFile { path: file.path.clone(), size: file.size, sha256: file.sha256.clone() });
         let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
         write_atomic(&path, &bytes).await?;
-        self.load(&dir).ok_or_else(gone)
+        self.load(&dir).ok_or_else(|| gone(id))
     }
 
     /// Checks that an image model fits on the drive along with its pieces, before the first
@@ -392,17 +427,22 @@ impl Library {
         let installed = self.list()?;
         let mut targets = Vec::new();
         let mut sizes = Vec::new();
-        let mut add = |repo: &str, quant: &str, path: &str, size| -> Result<()> {
-            targets.push(root.join(Self::id_for(repo, quant)).join(relative_path(path)?));
+        let mut add = |id: &str, path: &str, size| -> Result<()> {
+            targets.push(root.join(id).join(relative_path(path)?));
             sizes.push(size);
             Ok(())
         };
         for part in family.parts().into_iter().filter(|part| find_part(&installed, part).is_none()) {
-            add(part.repo, part.label, part.path, part.size)?;
+            add(&Self::id_for(part.repo, part.label), part.path, part.size)?;
+        }
+        if let Some(eyes) = family.eyes.filter(|_| find_eyes(&installed, family).is_none()) {
+            let encoder = find_part(&installed, family.encoder).map(|encoder| encoder.id.clone());
+            let id = encoder.unwrap_or_else(|| Self::id_for(family.encoder.repo, family.encoder.label));
+            add(&id, eyes.path, eyes.size)?;
         }
         if let Some((repo, variant)) = model {
             for file in &variant.files {
-                add(repo, &variant.quant, &file.path, file.size)?;
+                add(&Self::id_for(repo, &variant.quant), &file.path, file.size)?;
             }
         }
         crate::storage::ensure_space(&root, crate::storage::left_to_download(&targets, &sizes))
@@ -892,6 +932,43 @@ mod tests {
 
         std::fs::remove_file(library.root().join(&model.id).join("mmproj-F16.gguf")).unwrap();
         assert_eq!(library.get(&model.id).unwrap(), Some(model), "deleted by hand: it no longer sees");
+    }
+
+    #[tokio::test]
+    async fn the_encoder_gets_what_it_looks_at_pictures_with() {
+        use crate::testutil::{FakeServer, payload, sha256_hex};
+        fn leak(text: impl Into<String>) -> &'static str {
+            Box::leak(text.into().into_boxed_str())
+        }
+        let (body, sight) = (payload(60_000), payload(20_000));
+        let known = Family::of("", "Qwen-Image-2.1", None).unwrap();
+        let encoder = Box::leak(Box::new(Part {
+            size: body.len() as u64,
+            sha256: leak(sha256_hex(&body)),
+            ..Part { role: PartRole::Encoder, ..*known.encoder }
+        }));
+        let eyes = Box::leak(Box::new(djinio_hub::Eyes {
+            path: "mmproj.gguf",
+            size: sight.len() as u64,
+            sha256: leak(sha256_hex(&sight)),
+        }));
+        let family = Family { encoder, eyes: Some(eyes), ..*known };
+        // At the revision of the encoder, not at whatever the repository has become.
+        let address = |path: &str| format!("/{}/resolve/{}/{path}", encoder.repo, encoder.revision);
+        let server = FakeServer::start([(&*address(encoder.path), body), (&*address("mmproj.gguf"), sight)], false);
+        let mut library = Library::new(&temp_dir("library-eyes"));
+        library.origin = Some(server.url(""));
+        let client = reqwest::Client::new();
+        let (progress, cancel) = (|_: Progress| {}, Cancel::default());
+
+        assert!(library.install_eyes(&client, &family, None, &progress, &cancel).await.is_err(), "nobody to see with it");
+        library.install_part(&client, encoder, None, &progress, &cancel).await.unwrap();
+        assert!(find_eyes(&library.list().unwrap(), &family).is_none());
+        library.install_eyes(&client, &family, None, &progress, &cancel).await.unwrap();
+        let installed = library.list().unwrap();
+        assert_eq!(find_eyes(&installed, &family).unwrap().size, 20_000);
+        assert!(find_eyes(&installed, &Family { eyes: None, ..family }).is_none(), "another family has no use for it");
+        library.room_for(&family, None).unwrap();
     }
 
     #[tokio::test]

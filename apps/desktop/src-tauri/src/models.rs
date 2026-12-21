@@ -15,7 +15,7 @@ use djinio_i18n::{pick, tr};
 use djinio_inference::{Endpoint, EndpointStatus, RuntimeKind};
 use djinio_knowledge::{Capabilities, CatalogLicense, CatalogModel};
 use djinio_llama::{
-    Builds, Eyes, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_part,
+    Builds, Eyes, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_eyes, find_part,
 };
 use djinio_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
@@ -133,6 +133,9 @@ pub struct HubModel {
 pub struct ImageNeeds {
     family: &'static str,
     parts: Vec<ImagePart>,
+    /// Whether it can also change pictures, and what more it needs for that.
+    edits: bool,
+    eyes: Option<ImagePart>,
     engine: ImageEngine,
 }
 
@@ -172,6 +175,21 @@ fn image_parts(family: &Family, installed: &[LocalModel]) -> Vec<ImagePart> {
         }
     });
     parts.collect()
+}
+
+/// What the text encoder needs besides, for the families that change pictures with it.
+fn eyes_part(family: &Family, installed: &[LocalModel]) -> Option<ImagePart> {
+    let (eyes, encoder) = (family.eyes?, family.encoder);
+    let there = find_eyes(installed, family);
+    let id = find_part(installed, encoder).map(|model| model.id.clone());
+    Some(ImagePart {
+        id: id.unwrap_or_else(|| djinio_llama::Library::id_for(encoder.repo, encoder.label)),
+        role: "eyes",
+        name: eyes.path,
+        repo: encoder.repo,
+        size: there.map_or(eyes.size, |file| file.size),
+        installed: there.is_some(),
+    })
 }
 
 /// The family of an image model's page, which then only keeps the files Djinio can run: some
@@ -262,6 +280,8 @@ pub async fn hub_model(
     let image = family.map(|family| ImageNeeds {
         family: family.name,
         parts: image_parts(family, &library),
+        edits: family.edits,
+        eyes: eyes_part(family, &library),
         engine: ImageEngine {
             name: SD,
             installed: state.sd.installed().is_some(),
@@ -671,12 +691,20 @@ impl Rest {
         if self.sd.installed().is_none() {
             self.sd.install(None, &self.hardware, &**progress, cancel).await?;
         }
+        // Last: without it, it already makes pictures.
+        if let Err(error) = self.library.install_eyes(&self.http, self.family, token, &**progress, cancel).await {
+            bail!(tr!(
+                "The model can make pictures, but the file it needs to change some is missing: {error}",
+                "Le modèle peut créer des images, mais il lui manque le fichier qui sert à en modifier : {error}",
+                "El modelo puede crear imágenes, pero le falta el archivo para modificarlas: {error}",
+            ));
+        }
         Ok(())
     }
 }
 
-/// Downloads what an installed model lacks: an image model to run, the others to look at
-/// pictures.
+/// Downloads what an installed model lacks: an image model to run or to change pictures, the
+/// others to look at them.
 #[tauri::command]
 pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id: String) -> CmdResult<String> {
     let model = state.library.get(&model_id)?.ok_or_else(|| not_found(&model_id))?;
@@ -688,7 +716,7 @@ pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id
     let family = family.ok_or_else(|| anyhow!("{model_id} lacks nothing"))?;
     let rest = Rest::of(&state, family).await?;
     let token = state.hf_token().await;
-    let (name, quant) = (short_name(&model.repo), &model.quant);
+    let (name, quant) = (short_name(&model.repo).to_owned(), &model.quant);
     let title = tr!(
         "Downloading what {name} ({quant}) needs",
         "Téléchargement de ce qu'il faut à {name} ({quant})",
@@ -696,15 +724,16 @@ pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id
     );
     let subject = format!("model:{}:{}:{quant}", Target::Djinio, model.repo);
     storage::refuse_while_moving(&state)?;
+    let handle = app.clone();
     let task = state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
         rest.library.room_for(family, None)?;
-        rest.install(token.as_deref(), &progress, &cancel).await
+        rest.install(token.as_deref(), &progress, &cancel).await?;
+        load_again(&handle.state::<AppState>(), &model.id, &name, &progress).await
     })?;
     Ok(task)
 }
 
-/// Downloads what lets an installed model look at pictures. It is loaded again with it when it
-/// was the one at work: the user is about to show it something.
+/// Downloads what lets an installed model look at pictures.
 async fn give_sight(app: AppHandle, state: &AppState, model: LocalModel) -> anyhow::Result<String> {
     let (name, quant) = (short_name(&model.repo).to_owned(), &model.quant);
     let file = state.model_detail(&model.repo).await?.projector.ok_or_else(|| {
@@ -722,25 +751,35 @@ async fn give_sight(app: AppHandle, state: &AppState, model: LocalModel) -> anyh
     let handle = app.clone();
     state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
         library.install_projector(&http, &model, &file, token.as_deref(), &*progress, &cancel).await?;
-        let state = handle.state::<AppState>();
-        let served = state.loaded().as_ref().map(|loaded| loaded.info.clone()).filter(|info| info.model_id == model.id);
-        if let Some(info) = served
-            && !is_answering(&state)
-        {
-            let of_name = of(&name);
-            let step = tr!("Loading {name} again…", "Rechargement {of_name}…", "Recargando {name}…");
-            progress(Progress::step(step));
-            load(&state, info.model_id, info.device, info.context).await?;
-        }
-        Ok(())
+        load_again(&handle.state::<AppState>(), &model.id, &name, &progress).await
     })
+}
+
+/// Loads a model again with the file it just got, when it is the one at work: the user is about
+/// to show it something. Not in the middle of an answer: they are told to do it later.
+async fn load_again(state: &AppState, model_id: &str, name: &str, progress: &ProgressFn) -> anyhow::Result<()> {
+    let served = state.loaded().as_ref().map(|loaded| loaded.info.clone()).filter(|info| info.model_id == model_id);
+    if let Some(info) = served
+        && !info.sees
+        && !is_answering(state)
+    {
+        let of_name = of(name);
+        progress(Progress::step(tr!("Loading {name} again…", "Rechargement {of_name}…", "Recargando {name}…")));
+        load(state, info.model_id, info.device, info.context).await?;
+    }
+    Ok(())
 }
 
 /// Whether an answer needs the built-in server.
 fn is_answering(state: &AppState) -> bool {
     let runs = state.runs();
     let store = state.store();
-    runs.keys().filter_map(|id| store.thread(id).ok()?.model.as_ref()).any(|model| model.endpoint_id == DJINIO_ENDPOINT)
+    runs.keys().filter_map(|id| store.thread(id).ok()?.model.as_ref()).any(|model| is_ours(&model.endpoint_id))
+}
+
+/// Whether this is the built-in server, whatever it makes.
+fn is_ours(endpoint_id: &str) -> bool {
+    [DJINIO_ENDPOINT, IMAGES_ENDPOINT].contains(&endpoint_id)
 }
 
 /// Whether a model can look at pictures. `None`: only trying tells.
@@ -752,7 +791,8 @@ pub async fn sees(state: &AppState, endpoint: &Endpoint, model: &str) -> Option<
     told.or_else(|| state.is_blind(&endpoint.id, model).then_some(false))
 }
 
-/// Whether the model can look at the pictures the user is joining, and what it lacks for that.
+/// Whether the model can look at the pictures the user is joining, or change them if it makes
+/// some, and what it lacks for that.
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Sight {
@@ -770,21 +810,27 @@ pub enum Sight {
 
 #[tauri::command]
 pub async fn model_sight(state: State<'_, AppState>, model: ModelRef) -> CmdResult<Sight> {
-    if model.endpoint_id == IMAGES_ENDPOINT {
-        return Ok(Sight::Blind);
+    if !is_ours(&model.endpoint_id) {
+        let endpoint = commands::find_endpoint(&state, &model.endpoint_id)?;
+        let told = sees(&state, &endpoint, &model.model).await;
+        return Ok(told.map_or(Sight::Unknown, |sees| if sees { Sight::Sees } else { Sight::Blind }));
     }
-    let endpoint = commands::find_endpoint(&state, &model.endpoint_id)?;
-    match sees(&state, &endpoint, &model.model).await {
-        Some(true) => return Ok(Sight::Sees),
-        None => return Ok(Sight::Unknown),
-        Some(false) if endpoint.id != DJINIO_ENDPOINT => return Ok(Sight::Blind),
-        Some(false) => {}
+    let served = state.loaded().as_ref().map(|loaded| (loaded.info.clone(), loaded.sight_failed));
+    let Some((info, failed)) = served else { return Ok(Sight::Unknown) };
+    if info.sees {
+        return Ok(Sight::Sees);
     }
-    let served = state.loaded().as_ref().map(|loaded| (loaded.info.model_id.clone(), loaded.sight_failed));
-    let Some((model_id, failed)) = served else { return Ok(Sight::Unknown) };
+    let model_id = info.model_id;
     let Some(model) = state.library.get(&model_id)? else { return Ok(Sight::Blind) };
     if failed {
         return Ok(Sight::Failed);
+    }
+    if let Some(family) = model.family() {
+        return Ok(match eyes_part(family, &state.library.list()?) {
+            Some(eyes) if eyes.installed => Sight::Reload { model_id },
+            Some(eyes) => Sight::Lacks { model_id, size: eyes.size },
+            None => Sight::Blind,
+        });
     }
     if model.projector.is_some() {
         return Ok(Sight::Reload { model_id });
@@ -838,6 +884,9 @@ pub struct LocalImage {
     /// `None` when Djinio can't run it.
     family: Option<&'static str>,
     parts: Vec<ImagePart>,
+    /// Whether it can also change pictures, and what more it needs for that.
+    edits: bool,
+    eyes: Option<ImagePart>,
     engine_missing: bool,
 }
 
@@ -857,6 +906,8 @@ fn installations(models: &[LocalModel], engine_missing: bool) -> Vec<Installatio
             image: (model.kind == ModelKind::Image).then(|| LocalImage {
                 family: family.map(|family| family.name),
                 parts: family.map(|family| image_parts(family, models)).unwrap_or_default(),
+                edits: family.is_some_and(|family| family.edits),
+                eyes: family.and_then(|family| eyes_part(family, models)),
                 engine_missing,
             }),
             used_by,
@@ -1026,14 +1077,27 @@ async fn load_images(
         Verdict::Cpu => Device::Cpu,
         Verdict::Gpu | Verdict::Hybrid => device,
     };
-    let setup = PictureSetup {
+    let mut setup = PictureSetup {
         model: model.path.clone(),
         encoder: encoder.path.clone(),
+        eyes: find_eyes(&installed, family).map(|file| file.path.clone()),
         decoder: decoder.path.clone(),
         family,
         device,
     };
-    let started = PictureServer::start(&build, setup, &logs_folder(state)?.join("sd-server.log")).await?;
+    let log = logs_folder(state)?.join("sd-server.log");
+    let with_eyes = setup.eyes.is_some();
+    let started = match PictureServer::start(&build, setup.clone(), &log).await {
+        // A model that only makes pictures is better than none.
+        Err(error @ djinio_llama::Error::ServerExited { .. }) if with_eyes => {
+            eprintln!("djinio: not loaded with what it changes pictures with: {error}");
+            tokio::time::sleep(RELEASE).await;
+            setup.eyes = None;
+            PictureServer::start(&build, setup, &log).await?
+        }
+        result => result?,
+    };
+    let painter = started.painter();
 
     let alias = alias(&model);
     let files_of = vec![model.id.clone(), encoder.id.clone(), decoder.id.clone()];
@@ -1046,7 +1110,7 @@ async fn load_images(
         context: 0,
         gpu_layers: 0,
         port,
-        sees: false,
+        sees: painter.edits(),
     };
     let endpoint = Endpoint::new(
         IMAGES_ENDPOINT,
@@ -1054,8 +1118,8 @@ async fn load_images(
         "Djinio (stable-diffusion.cpp)",
         format!("http://127.0.0.1:{port}"),
     );
-    let painter = Some(started.painter());
-    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter, files_of, sight_failed: false });
+    let sight_failed = with_eyes && !info.sees;
+    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: Some(painter), files_of, sight_failed });
     *server = Some(Server::Pictures(started));
     Ok(info)
 }
@@ -1407,6 +1471,21 @@ mod tests {
         assert_eq!(all[1].used_by, ["Z-Image-Turbo-GGUF"]);
         assert!(all[1].image.is_none() && all[0].used_by.is_empty());
         assert!(all[2].image.as_ref().is_some_and(|image| image.family.is_none() && image.parts.is_empty()));
+        assert!(!image.edits && image.eyes.is_none(), "it only makes pictures");
+
+        // What it changes pictures with goes with its text encoder.
+        let qwen = model("someone/Qwen-Image-2.1-GGUF", "Q4_0", "qwen.gguf", ModelKind::Image);
+        let family = qwen.family().unwrap();
+        let mut encoder = model(family.encoder.repo, "Q4_K_M", "encoder.gguf", ModelKind::Text);
+        let eyes = |encoder: &LocalModel| {
+            let all = installations(&[qwen.clone(), encoder.clone()], false);
+            let image = all.into_iter().next().unwrap().image.unwrap();
+            assert!(image.edits && image.parts.len() == 2);
+            image.eyes.map(|eyes| (eyes.id, eyes.size, eyes.installed)).unwrap()
+        };
+        assert_eq!(eyes(&encoder), (encoder.id.clone(), 1_159_029_824, false));
+        encoder.projector = Some(djinio_llama::Projector { path: "mmproj-Q8_0.gguf".into(), size: 7 });
+        assert_eq!(eyes(&encoder), (encoder.id.clone(), 7, true), "another version of it does too");
     }
 
     #[test]

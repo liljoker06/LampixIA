@@ -37,6 +37,15 @@ pub struct Part {
     pub sha256: &'static str,
 }
 
+/// What lets a text encoder look at the pictures to change: a file of its own repository, that
+/// goes with it from then on.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Eyes {
+    pub path: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
 /// Models that take the same pieces and settings.
 #[derive(Debug, PartialEq)]
 pub struct Family {
@@ -52,6 +61,10 @@ pub struct Family {
     pub sigmas: &'static [f32],
     /// Widths and heights are multiples of this.
     pub multiple: u32,
+    /// Whether they can also start from pictures, and change them as the description says.
+    pub edits: bool,
+    /// What the encoder needs for that. `None`: nothing, it only reads the description.
+    pub eyes: Option<&'static Eyes>,
 }
 
 const fn encoder(name: &'static str, repo: &'static str, revision: &'static str, file: [&'static str; 2], size: u64) -> Part {
@@ -71,6 +84,11 @@ static QWEN3_VL_8B: Part = encoder(
     ["Qwen3VL-8B-Instruct-Q4_K_M.gguf", "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2"],
     5_027_784_800,
 );
+static QWEN3_VL_8B_EYES: Eyes = Eyes {
+    path: "mmproj-Qwen3VL-8B-Instruct-F16.gguf",
+    size: 1_159_029_824,
+    sha256: "ca524100ebf825c9a870db1c580d03879e0da0ab2541697e2458e64891cf9d38",
+};
 static QWEN3_VL_4B: Part = encoder(
     "Qwen3-VL 4B",
     "Qwen/Qwen3-VL-4B-Instruct-GGUF",
@@ -163,26 +181,40 @@ const fn family(
     guidance: f32,
     multiple: u32,
 ) -> Family {
-    Family { id, name, encoder, decoder, steps, guidance, flow_shift: None, sigmas: &[], multiple }
+    Family { id, name, encoder, decoder, steps, guidance, flow_shift: None, sigmas: &[], multiple, edits: false, eyes: None }
 }
 
-static FAMILIES: [Family; 14] = [
+/// The same weights draw and change pictures.
+const fn edits(family: Family) -> Family {
+    Family { edits: true, ..family }
+}
+
+const QWEN_21: Family = Family {
+    eyes: Some(&QWEN3_VL_8B_EYES),
     // Its authors run it at 1, but the versions reworked by others then lose the subject and the
     // words: they ask for 5 or 6. The engine's own page runs the original at 6.
-    family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 5.0, 32),
+    ..edits(family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 5.0, 32))
+};
+
+static FAMILIES: [Family; 14] = [
+    QWEN_21,
     Family {
+        id: "qwen-image-21-turbo",
+        name: "Qwen Image 2.1 Turbo",
+        steps: 8,
+        guidance: 1.0,
         sigmas: &TURBO_21,
-        ..family("qwen-image-21-turbo", "Qwen Image 2.1 Turbo", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 8, 1.0, 32)
+        ..QWEN_21
     },
     Family { flow_shift: Some(3.0), ..family("qwen-image", "Qwen Image", [&QWEN25_VL_7B, &QWEN_IMAGE_VAE], 20, 4.0, 16) },
     family("z-image", "Z-Image", [&QWEN3_4B_2507, &FLUX_VAE], 20, 4.0, 16),
     family("z-image-turbo", "Z-Image Turbo", [&QWEN3_4B_2507, &FLUX_VAE], 9, 1.0, 16),
-    family("flux2-klein-4b", "FLUX.2 klein 4B", [&QWEN3_4B, &FLUX2_VAE], 4, 1.0, 16),
-    family("flux2-klein-base-4b", "FLUX.2 klein base 4B", [&QWEN3_4B, &FLUX2_VAE], 20, 4.0, 16),
-    family("flux2-klein-9b", "FLUX.2 klein 9B", [&QWEN3_8B, &FLUX2_VAE], 4, 1.0, 16),
-    family("flux2-klein-base-9b", "FLUX.2 klein base 9B", [&QWEN3_8B, &FLUX2_VAE], 20, 4.0, 16),
-    family("flux3-klein", "FLUX.3 Image klein", [&QWEN3_VL_4B, &FLUX2_VAE], 16, 1.0, 16),
-    family("flux3-klein-base", "FLUX.3 Image klein base", [&QWEN3_VL_4B, &FLUX2_VAE], 20, 4.0, 16),
+    edits(family("flux2-klein-4b", "FLUX.2 klein 4B", [&QWEN3_4B, &FLUX2_VAE], 4, 1.0, 16)),
+    edits(family("flux2-klein-base-4b", "FLUX.2 klein base 4B", [&QWEN3_4B, &FLUX2_VAE], 20, 4.0, 16)),
+    edits(family("flux2-klein-9b", "FLUX.2 klein 9B", [&QWEN3_8B, &FLUX2_VAE], 4, 1.0, 16)),
+    edits(family("flux2-klein-base-9b", "FLUX.2 klein base 9B", [&QWEN3_8B, &FLUX2_VAE], 20, 4.0, 16)),
+    edits(family("flux3-klein", "FLUX.3 Image klein", [&QWEN3_VL_4B, &FLUX2_VAE], 16, 1.0, 16)),
+    edits(family("flux3-klein-base", "FLUX.3 Image klein base", [&QWEN3_VL_4B, &FLUX2_VAE], 20, 4.0, 16)),
     family("krea2-turbo", "Krea 2 Turbo", [&QWEN3_VL_4B, &WAN_VAE], 8, 1.0, 16),
     family("krea2-raw", "Krea 2 Raw", [&QWEN3_VL_4B, &WAN_VAE], 20, 3.5, 16),
     // Told apart from Qwen Image by its year only: the same pieces and settings.
@@ -193,7 +225,7 @@ static FAMILIES: [Family; 14] = [
 ];
 
 /// In the name of a file or a repository, what makes it something else than a model that draws
-/// from a description: one that needs a picture to start from, or a piece of one.
+/// from a description: one that only starts from a picture, or a piece of one.
 const NOT_FOR_US: [&str; 13] = [
     "edit", "kontext", "fill", "layered", "inpaint", "control", "lora", "textencoder", "upsampler", "vae", "mmproj",
     "upscal", "refiner",
@@ -383,7 +415,11 @@ mod tests {
                 assert!(part.size > 100_000_000 && part.sha256.len() == 64 && part.revision.len() == 40, "{}", part.name);
             }
             assert_eq!(family.side(1000) % family.multiple, 0);
+            assert!(family.eyes.is_none_or(|eyes| family.edits && eyes.sha256.len() == 64), "{}", family.id);
         }
+        let edits: Vec<_> = FAMILIES.iter().filter(|family| family.edits).map(|family| family.id).collect();
+        assert_eq!(edits.len(), 8);
+        assert!(edits.iter().all(|id| id.contains("klein") || id.starts_with("qwen-image-21")));
         assert_eq!((FAMILIES[0].side(1000), FAMILIES[0].side(10), FAMILIES[0].side(9000)), (992, 256, 2048));
     }
 

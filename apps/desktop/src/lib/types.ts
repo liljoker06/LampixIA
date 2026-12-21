@@ -70,7 +70,7 @@ export interface JoinedPicture {
   height: number;
 }
 
-/** Whether a model can look at pictures, and what it lacks for that. */
+/** Whether a model can look at pictures (or change them, if it makes some), and what it lacks for that. */
 export type Sight =
   | { state: "sees" }
   | { state: "blind" }
@@ -379,8 +379,8 @@ export interface HubHits {
 /** A piece an image model needs besides its own file; models of a family share them. */
 export interface ImagePart {
   id: string;
-  /** `encoder`: reads the description; `decoder`: turns the result into a picture. */
-  role: "encoder" | "decoder";
+  /** `encoder`: reads the description; `decoder`: turns the result into a picture; `eyes`: looks at the pictures to change. */
+  role: "encoder" | "decoder" | "eyes";
   name: string;
   repo: string;
   size: number;
@@ -391,6 +391,9 @@ export interface ImagePart {
 export interface ImageNeeds {
   family: string;
   parts: ImagePart[];
+  /** Whether it can also change pictures, and what more it needs for that. */
+  edits: boolean;
+  eyes: ImagePart | null;
   engine: { name: string; installed: boolean; size: number | null };
 }
 
@@ -455,7 +458,14 @@ export interface LocalModel {
   params: number | null;
   installedAt: number;
   /** For an image model; `family` is `null` when Djinio can't run it. */
-  image: { family: string | null; parts: ImagePart[]; engineMissing: boolean } | null;
+  image: {
+    family: string | null;
+    parts: ImagePart[];
+    /** Whether it can also change pictures, and what more it needs for that. */
+    edits: boolean;
+    eyes: ImagePart | null;
+    engineMissing: boolean;
+  } | null;
   /** The installed image models this one is a piece of (a text encoder is an ordinary chat model too). */
   usedBy: string[];
   /** What it looks at pictures with, when it was downloaded too. */

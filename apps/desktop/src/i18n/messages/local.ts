@@ -35,6 +35,7 @@ export default defineMessages({
     // Image models and what goes with them.
     pictures: "Images",
     makesPictures: "makes pictures",
+    changesPictures: "makes and changes pictures",
     readsPictures: "reads pictures",
     loadPicturesHint: "Load this model to make pictures from a thread",
     complete: "Download what is missing",
@@ -83,6 +84,7 @@ export default defineMessages({
     confirmDeleteOllama: "Supprimer {name} ({size}) d'Ollama ?",
     pictures: "Images",
     makesPictures: "fait des images",
+    changesPictures: "fait et modifie des images",
     readsPictures: "lit les images",
     loadPicturesHint: "Charger ce modèle pour faire des images depuis un fil",
     complete: "Télécharger ce qui manque",
@@ -131,6 +133,7 @@ export default defineMessages({
     confirmDeleteOllama: "¿Eliminar {name} ({size}) de Ollama?",
     pictures: "Imágenes",
     makesPictures: "hace imágenes",
+    changesPictures: "hace y modifica imágenes",
     readsPictures: "lee imágenes",
     loadPicturesHint: "Cargar este modelo para hacer imágenes desde un hilo",
     complete: "Descargar lo que falta",
