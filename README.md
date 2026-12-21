@@ -27,11 +27,12 @@ English · Français · Español
 
 <p align="center">
   <a href="docs/media/demo.mp4">
-    <img src="docs/media/demo.webp" alt="Demo: the lamp lights up, a model proposes a fix that the user accepts, the conversation is summarised, two agents work side by side on the map, then the model hub, the settings search and the themes" width="100%" />
+    <img src="docs/media/demo.webp" alt="Demo: a request is dictated, a model proposes a fix that the user accepts, a server starts in the background, a picture of a red bicycle is made and a cat is added to it, two agents work side by side on the map, then the model hub and the themes" width="100%" />
   </a>
 </p>
 
-<p align="center"><sub>The app is real; the model's answers are scripted for the demo. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
+<p align="center"><sub>The app is real, and Whisper really writes the dictation, here from a recorded computer voice. The chat model's answers are scripted.<br/>
+Qwen Image 2.1 made the pictures on an RTX 5070 Ti, in 20 to 50 seconds each: the demo shows them faster. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
 
 > [!NOTE]
 > Djinio is in early development, and the coding tools are its newest part. Expect rough
@@ -98,7 +99,10 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - **Speak instead of typing.** Press the microphone, or `Ctrl+Shift+D` (`⌘⇧D` on a Mac): your
   words are written in the message box as you say them, and corrected as the sentence goes on. A
   Whisper model listens on your machine, so your voice never leaves it. It knows about a hundred
-  languages, and you can teach it the names it should spell right in **Settings → Conversations**.
+  languages, and **Settings → Conversations** has a place for the names it should know.
+
+  <img src="docs/media/voice.webp" alt="The message box while someone speaks: the first sentence is written, the next words are appearing, and the microphone button is lit" width="100%" />
+
 - **Long conversations keep going.** A gauge shows how full the model's context is. Just
   before it overflows, the model summarises the beginning of the conversation and goes on
   from there. You can do it yourself with the gauge or by typing `/compact`, and say what to
@@ -109,12 +113,13 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   branch and changes, or the preview of what the model wrote.
 - **A map of your agents.** Send a message in one thread, then another elsewhere: they work
   side by side. The **Agents** tab of the right panel shows them all under their project, and
-  what each is doing right now, with its sub-agents under it. Click one to see its request, its latest steps and words, then
-  open it or stop it. The ones that need you come first.
+  what each is doing right now, with its sub-agents under it. Click one to see its request, its
+  latest steps and words, then answer what it asks, open it or stop it. The ones that need you
+  come first.
 
 ### 🛠️ Work on your code, with the say you want
 
-<img src="docs/media/agents.webp" alt="The mode menu with its effort slider, and on the right the Agents tab: each project, its threads at work, and what the selected one is doing" width="100%" />
+<img src="docs/media/agents.webp" alt="The menu of the five modes, with the effort slider and the sub-agents switch; on the right, the Agents tab: each project, its threads at work, and what the selected one is doing" width="100%" />
 
 <img src="docs/media/edit.webp" alt="A proposed change in a thread: the diff, with Accept and Reject" width="100%" />
 
@@ -145,12 +150,12 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   output and a button to stop them; click **Don't wait** to send a slow command there yourself.
   They end with their thread, or when you close Djinio.
 
-<img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one that asks to run the tests, one writing; the map on the right shows the same family" width="100%" />
+<img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one writing, and one that asks to run the tests, with the buttons to accept or refuse right there; the map on the right shows the same family" width="100%" />
 
 - **Sub-agents** share out a big task: each one works on its part in its own conversation, then
   reports to the thread that started it. What they ask shows in that thread: accept or reject it
-  there. Follow them from the answer or on the map, open one, or stop them all with their thread. They take turns when the model's
-  context is small. Turn them off in the mode menu.
+  there. Follow them from the answer or on the map, open one, or stop them all with their
+  thread. They take turns when the model's context is small. Turn them off in the mode menu.
 - The model's file tools stay inside the project folder, and never open `.git`. They only open
   secret files (`.env`, keys, credentials) with **Full access**; in the other modes, they can
   create one that doesn't exist yet. A command is another matter: it can do whatever you could do
@@ -219,6 +224,10 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### 🖼️ Pictures, made on your machine
 
+<img src="docs/media/pictures.webp" alt="A thread with an image model: under the request 'add a cat sitting on the saddle', the picture of a red bicycle, now with a cat on its saddle" width="100%" />
+
+<p align="center"><sub>The pictures are Qwen Image 2.1's. The times on this screen are the demo's: count 20 to 50 seconds each on an RTX 5070 Ti.</sub></p>
+
 - **Describe a picture, and an image model makes it.** Choose its shape, its size and how many
   you want. You see each one take shape, and **Stop** keeps those that are ready. Open them
   large, save them, copy them, or ask for the same again.
@@ -239,7 +248,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### ⚙️ Runtimes, managed from the app
 
-<img src="docs/media/runtimes.webp" alt="The Runtimes page: built-in llama.cpp, Ollama, LM Studio and vLLM" width="100%" />
+<img src="docs/media/runtimes.webp" alt="The Runtimes page: the three built-in engines, llama.cpp with its builds to choose from, stable-diffusion.cpp for pictures and whisper.cpp for dictation" width="100%" />
 
 - **Built-in llama.cpp.** Djinio downloads the official build that suits your machine
   (CUDA, Vulkan, Metal or CPU) into its own folder, then loads models from its library
@@ -268,10 +277,10 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 <table>
   <tr>
     <td width="50%"><img src="docs/media/theme-day.webp" alt="The Day theme: a thread with an accepted change" /></td>
-    <td width="50%"><img src="docs/media/theme-genie.webp" alt="The Genie theme: a thread, with the map of agents on the right" /></td>
+    <td width="50%"><img src="docs/media/theme-genie.webp" alt="The Genie theme: a thread that explains a few lines of code" /></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/media/theme-desert.webp" alt="The Desert theme: a long conversation, summarised" /></td>
+    <td width="50%"><img src="docs/media/theme-desert.webp" alt="The Desert theme: a conversation about a winter sale" /></td>
     <td width="50%"><img src="docs/media/settings.webp" alt="Settings, sorted by category, with a search box" /></td>
   </tr>
   <tr>
@@ -400,8 +409,8 @@ is a secret of the `release` environment, which only `v*` tags can use.
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
-The pictures you make, and those you join to a message, are in `images/`, one folder per thread; they
-go away with their thread.
+The pictures you make, and those you join to a message, are in `images/`, one folder per
+thread; they go away with their thread.
 
 ## Architecture
 
