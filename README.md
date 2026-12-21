@@ -101,7 +101,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   branch and changes, or the preview of what the model wrote.
 - **A map of your agents.** Send a message in one thread, then another elsewhere: they work
   side by side. The **Agents** tab of the right panel shows them all under their project, and
-  what each is doing right now. Click one to see its request, its latest steps and words, then
+  what each is doing right now, with its sub-agents under it. Click one to see its request, its latest steps and words, then
   open it or stop it. The ones that need you come first.
 
 ### 🛠️ Work on your code, with the say you want
@@ -117,13 +117,23 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
   | Mode | What the model does |
   |---|---|
-  | **Manual** (the default) | Asks before every change. |
-  | **Accept edits** | Changes the project's files without asking. |
-  | **Plan** | Reads the project and presents a plan. It changes nothing until you have the plan carried out. |
-  | **Auto** | Makes ordinary edits, and asks before the risky ones: scripts, build and CI files, replacing a whole file, removing many lines. |
+  | **Manual** (the default) | Asks before every change and every command. |
+  | **Accept edits** | Changes the project's files without asking. Still asks before commands. |
+  | **Plan** | Reads the project and presents a plan. It changes and runs nothing until you have the plan carried out. |
+  | **Auto** | Makes ordinary edits, and asks before the risky ones: scripts, build and CI files, replacing a whole file, removing many lines. Still asks before commands. |
 
-- The model stays inside the project folder. Secret files (`.env`, keys, credentials) and
-  `.git` are off-limits, even for reading, whatever the mode.
+- **It runs your tests, builds and linters, once you say yes.** You see the exact command and
+  its output as it comes. A command that deletes, installs, sends something out or leaves the
+  project says so. You can allow a command you trust for good in a project, and take it back in
+  **Settings → Conversations**; one that looks dangerous always asks. **Stop** ends the command and
+  every program it started.
+- **Sub-agents** share out a big task: each one works on its part in its own conversation, then
+  reports to the thread that started it. Follow them from the answer or on the map, open one,
+  answer its questions, or stop them all with their thread. They take turns when the model's
+  context is small. Turn them off in the mode menu.
+- The model's file tools stay inside the project folder. Secret files (`.env`, keys,
+  credentials) and `.git` are off-limits to them, even for reading, whatever the mode. A command
+  is another matter: once accepted, it can do whatever you could do in a terminal. Read it first.
 - **A git worktree per thread**, if you want one: the thread works on its own branch, in its
   own folder, and your checkout stays as it is. Review the diff, commit, then merge or drop
   the whole thing from the side panel.
@@ -236,6 +246,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   - web search, only while the **🌐 Web** button is on: the model's queries go to public
     search engines or to your SearXNG, and the pages it asks for are read directly. The
     engines see your IP address, as they would in your browser.
+- A command you accept is a program of its own: `git push` or `npm install` goes online, and
+  Djinio tells you before you accept when it recognizes one of those.
 - An update is installed only if it is signed with the project's key, for the version it
   announces.
 - No account is needed. A Hugging Face token is only needed for gated models.
@@ -280,8 +292,8 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
       at work.
 - [x] **Long conversations.** Automatic or manual summaries when the context fills up.
 - [x] **Themes**, and settings sorted by category with one search.
-- [ ] **Run commands**, with your approval (tests, builds, linters).
-- [ ] **Sub-agents** and their lineage.
+- [x] **Run commands**, with your approval (tests, builds, linters).
+- [x] **Sub-agents** and their lineage.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
 
 ## Build from source
@@ -298,7 +310,7 @@ existing Ollama or LM Studio.
 
 ```sh
 git clone https://github.com/liljoker06/djinio.git
-cd Djinio/apps/desktop
+cd djinio/apps/desktop
 npm install
 npm run tauri dev
 ```
@@ -345,6 +357,7 @@ flowchart LR
   App --> Llama["djinio-llama<br/>built-in llama.cpp"]
   App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["djinio-inference<br/>OpenAI-compatible client"]
+  App --> Shell["djinio-shell<br/>commands you accept"]
   App --> WebCrate["djinio-web<br/>search, page reading"]
   App --> Knowledge["djinio-knowledge<br/>software versions, catalog"]
   Hub --> HF[("Hugging Face")]
@@ -361,6 +374,7 @@ flowchart LR
 | `crates/djinio-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
 | `crates/djinio-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/djinio-git/` | Repository state and worktrees, through the git CLI |
+| `crates/djinio-shell/` | Runs a command line and ends everything it started with it |
 | `crates/djinio-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
 | `crates/djinio-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
 | `crates/djinio-llama/` | Built-in llama.cpp: builds, local model library, server |

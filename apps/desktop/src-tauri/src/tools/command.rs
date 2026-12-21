@@ -200,8 +200,9 @@ fn note_output(step: &mut ToolStep, output: &Output) {
 fn invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}'
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{2800}' | '\u{3164}' | '\u{feff}'
+            | '\u{ffa0}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{e0000}'..='\u{e007f}'
     )
 }
 
@@ -665,6 +666,7 @@ mod tests {
             serde_json::json!({ "command": "echo x", "folder": "web/here.txt" }),
             serde_json::json!({ "command": "echo safe\nrm -rf x" }),
             serde_json::json!({ "command": "echo safe\u{202e}x" }),
+            serde_json::json!({ "command": "echo safe\u{3164}x" }),
             serde_json::json!({ "command": "  " }),
             serde_json::json!({ "command": "x".repeat(MAX_CHARS + 1) }),
         ] {

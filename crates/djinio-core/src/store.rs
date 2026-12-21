@@ -202,6 +202,9 @@ impl Store {
         task: &str,
     ) -> Result<Thread> {
         let mut thread = Thread::new(self.thread(&parent.thread_id)?.project_id.clone(), model);
+        // Those of one step are created together: a millisecond apart, they keep their order.
+        let last = self.data.threads.iter().filter(|t| t.parent.as_ref() == Some(&parent)).map(|t| t.created_at).max();
+        thread.created_at = last.map_or(thread.created_at, |last| thread.created_at.max(last + 1));
         thread.parent = Some(parent);
         match title {
             Some(title) => title.clone_into(&mut thread.title),
@@ -215,7 +218,6 @@ impl Store {
         self.data.threads.iter().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
-    /// Changes stay in memory until the next `save`.
     /// The thread a sub-agent works for, whatever its depth; itself for the others.
     pub fn root(&self, id: &str) -> Result<&Thread> {
         let mut thread = self.thread(id)?;
@@ -229,6 +231,7 @@ impl Store {
         Ok(thread)
     }
 
+    /// Changes stay in memory until the next `save`.
     pub fn thread_mut(&mut self, id: &str) -> Result<&mut Thread> {
         self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
@@ -356,13 +359,16 @@ mod tests {
         let child = sub_agent(&parent, Some("Reader"));
         let grandchild = sub_agent(&child.id, None);
         assert_eq!((child.title.as_str(), grandchild.title.as_str()), ("Reader", "Read the code"));
+        let team: Vec<_> = (0..3).map(|_| sub_agent(&kept, None).created_at).collect();
+        assert!(team.is_sorted_by(|a, b| a < b), "in the order they were created: {team:?}");
         let (child, grandchild) = (child.id, grandchild.id);
         assert_eq!(store.family(&parent), [parent.clone(), child.clone(), grandchild.clone()]);
         assert_eq!(store.root(&grandchild).unwrap().id, parent);
         assert_eq!(store.root(&kept).unwrap().id, kept);
         store.delete_thread(&parent).unwrap();
         let left: Vec<_> = store.data().threads.iter().map(|t| t.id.clone()).collect();
-        assert_eq!(left, [kept]);
+        assert_eq!(left[0], kept);
+        assert_eq!(left.len(), 4, "with its own sub-agents");
         assert!(store.delete_thread(&child).is_err(), "already gone");
     }
 
