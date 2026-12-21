@@ -981,7 +981,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-core"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "djinio-i18n",
@@ -993,7 +993,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-desktop"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "anyhow",
  "djinio-core",
@@ -1026,7 +1026,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-git"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djinio-i18n",
  "serde",
@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-hardware"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "serde",
  "sysinfo",
@@ -1044,7 +1044,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-hub"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djinio-hardware",
  "djinio-i18n",
@@ -1057,11 +1057,11 @@ dependencies = [
 
 [[package]]
 name = "djinio-i18n"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "djinio-inference"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djinio-i18n",
  "futures-util",
@@ -1074,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-knowledge"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "chrono",
  "djinio-core",
@@ -1091,8 +1091,9 @@ dependencies = [
 
 [[package]]
 name = "djinio-llama"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
+ "base64 0.22.1",
  "djinio-core",
  "djinio-hardware",
  "djinio-hub",
@@ -1111,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-runtime"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djinio-core",
  "djinio-i18n",
@@ -1126,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-shell"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "libc",
  "tokio",
@@ -1135,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "djinio-web"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "djinio-i18n",
  "encoding_rs",

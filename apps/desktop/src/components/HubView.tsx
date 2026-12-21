@@ -4,7 +4,7 @@ import { type Key, useT } from "../i18n";
 import { useEngines } from "../lib/engines";
 import { activeParams, bytes, contextLabel, count, params, since } from "../lib/format";
 import { CONTEXTS, type HubMode, showsRecommended, useHub } from "../lib/hub";
-import type { CatalogHit, HubHit, SortBy } from "../lib/types";
+import type { CatalogHit, HubHit, HubKind, SortBy } from "../lib/types";
 import {
   Button,
   EmptyState,
@@ -38,10 +38,12 @@ const answered = (error: string) => /Hugging Face(?:\s+[^\s\d:]+){1,3}\s+\d{3}\b
 
 /**
  * The model hub: the project's recommendations first (from its daily catalog), or live search
- * on Hugging Face, with what runs on this machine.
+ * on Hugging Face, with what runs on this machine. Image models are always searched live.
  */
 export function HubView() {
   const { t } = useT();
+  const pictures = useHub((s) => s.kind === "image");
+  const setKind = useHub((s) => s.setKind);
   const text = useHub((s) => s.text);
   const sort = useHub((s) => s.sort);
   const context = useHub((s) => s.context);
@@ -86,17 +88,32 @@ export function HubView() {
 
       <div className="shrink-0 space-y-2 px-5 pb-3">
         <div className="flex flex-wrap items-center gap-2">
+          <Segmented<HubKind>
+            label={t("hub.kind")}
+            value={pictures ? "image" : "text"}
+            options={[
+              { value: "text", label: t("hub.kindText"), title: t("hub.kindTextHint") },
+              { value: "image", label: t("hub.kindImage"), title: t("hub.kindImageHint") },
+            ]}
+            onChange={setKind}
+          />
           <label className="flex h-8 min-w-60 flex-1 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-muted focus-within:border-faint">
             <Search size={14} className="shrink-0" />
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && !recommended && void search()}
-              placeholder={t(recommended ? "hub.filterPlaceholder" : "hub.searchPlaceholder")}
+              placeholder={t(
+                pictures
+                  ? "hub.searchPicturesPlaceholder"
+                  : recommended
+                    ? "hub.filterPlaceholder"
+                    : "hub.searchPlaceholder",
+              )}
               className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint"
             />
           </label>
-          {catalogKnown && (
+          {catalogKnown && !pictures && (
             <Segmented<HubMode>
               label={t("hub.show")}
               value={mode}
@@ -115,11 +132,13 @@ export function HubView() {
               onChange={setSort}
             />
           )}
-          <Select label={t("controls.contextSize")} value={context} options={contextOptions(t, CONTEXTS)} onChange={setContext} />
+          {!pictures && (
+            <Select label={t("controls.contextSize")} value={context} options={contextOptions(t, CONTEXTS)} onChange={setContext} />
+          )}
           <Segmented label={t("controls.hardware")} value={device} options={deviceOptions(t)} onChange={setDevice} />
         </div>
         <p className="text-[11.5px] text-faint">
-          {deviceHelp(t, device)} {t("hub.deviceNote")}
+          {deviceHelp(t, device)} {t(pictures ? "hub.picturesNote" : "hub.deviceNote")}
         </p>
       </div>
 
@@ -131,9 +150,9 @@ export function HubView() {
 }
 
 function Results() {
-  const { t, tn } = useT();
+  const { t } = useT();
+  const pictures = useHub((s) => s.kind === "image");
   const hits = useHub((s) => s.hits);
-  const hidden = useHub((s) => s.hidden);
   const searching = useHub((s) => s.searching);
   const searched = useHub((s) => s.searched);
   const error = useHub((s) => s.searchError);
@@ -170,8 +189,8 @@ function Results() {
   if (hits.length === 0) {
     return (
       <EmptyState icon={<SearchX size={26} />} title={t("hub.noResults")}>
-        {text.trim() ? t("hub.noMatch", { text: text.trim() }) : t("hub.noModels")}
-        {hidden > 0 && <span className="mt-2 block text-[11.5px] text-faint">{tn("hub.hidden", hidden)}</span>}
+        {text.trim() ? t(pictures ? "hub.noPictureMatch" : "hub.noMatch", { text: text.trim() }) : t("hub.noModels")}
+        <LeftOut className="mt-2" />
       </EmptyState>
     );
   }
@@ -183,7 +202,22 @@ function Results() {
           <ModelCard key={hit.model.id} hit={hit} now={now} />
         ))}
       </div>
-      {hidden > 0 && <p className="mt-4 text-center text-[11.5px] text-faint">{tn("hub.hidden", hidden)}</p>}
+      <LeftOut className="mt-4 text-center" />
+    </div>
+  );
+}
+
+/** What the search found and doesn't show, and why. */
+function LeftOut({ className }: { className?: string }) {
+  const { tn } = useT();
+  const pictures = useHub((s) => s.kind === "image");
+  const hidden = useHub((s) => s.hidden);
+  const adult = useHub((s) => s.adult);
+  if (hidden === 0 && adult === 0) return null;
+  return (
+    <div className={cx("text-[11.5px] text-faint", className)}>
+      {hidden > 0 && <p>{tn(pictures ? "hub.hiddenPictures" : "hub.hidden", hidden)}</p>}
+      {adult > 0 && <p>{tn("hub.adult", adult)}</p>}
     </div>
   );
 }

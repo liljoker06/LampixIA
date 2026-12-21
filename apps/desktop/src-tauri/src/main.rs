@@ -13,6 +13,7 @@ mod language;
 mod legacy;
 mod models;
 mod modes;
+mod pictures;
 mod runner;
 mod secrets;
 mod state;
@@ -35,6 +36,7 @@ fn main() {
         // Apps written by a model run from their own scheme, isolated (see artifacts.rs).
         .manage(artifacts::Artifacts::default())
         .register_asynchronous_uri_scheme_protocol(artifacts::SCHEME, artifacts::protocol)
+        .register_asynchronous_uri_scheme_protocol(pictures::SCHEME, pictures::protocol)
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             language::restore(&data_dir);
@@ -77,13 +79,14 @@ fn main() {
             models::catalog_capabilities,
             models::hub_model,
             models::runtimes_status,
-            models::llama_variants,
+            models::runtime_variants,
             models::runtime_install,
             models::runtime_uninstall,
             models::runtime_update,
             models::runtime_start,
             models::runtime_stop,
             models::model_install,
+            models::model_complete,
             models::local_models,
             models::model_delete,
             models::server_status,
@@ -94,6 +97,8 @@ fn main() {
             models::hf_token_clear,
             models::tasks_list,
             models::task_cancel,
+            pictures::picture_save,
+            pictures::picture_bytes,
             language::set_language,
             updates::update_settings,
             updates::update_set_auto_check,
@@ -128,7 +133,7 @@ fn main() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             djinio_shell::end_all();
-            // The built-in llama.cpp server must not outlive the app.
+            // The built-in server must not outlive the app.
             let state = app.state::<state::AppState>();
             drop(state.server.blocking_lock().take());
         }

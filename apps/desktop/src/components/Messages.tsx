@@ -1,11 +1,15 @@
-import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle, RefreshCw } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { duration } from "../lib/format";
-import type { Message, Thread } from "../lib/types";
+import { makesPictures } from "../lib/picture";
+import { useApp } from "../lib/store";
+import type { Message, PictureOptions, Thread } from "../lib/types";
 import { CompactionMark } from "./Compaction";
+import { Button } from "./controls";
 import { Markdown } from "./Markdown";
 import { PlanActions } from "./ModeMenu";
+import { Pictures } from "./Pictures";
 import { cx } from "./ui";
 import { WebNotice, WebSteps } from "./WebSteps";
 
@@ -27,7 +31,19 @@ export function MessageList({ thread }: { thread: Thread }) {
       stickToBottom.current = true;
     }
     if (stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [thread.id, thread.messages.length, last?.content, last?.reasoning, last?.steps, last?.notice, compactions.length]);
+  }, [
+    thread.id,
+    thread.messages.length,
+    last?.content,
+    last?.reasoning,
+    last?.steps,
+    last?.notice,
+    last?.drawing,
+    last?.pictures?.length,
+    last?.durationMs,
+    running, // the pictures to come take their place, or leave it
+    compactions.length,
+  ]);
 
   function onScroll() {
     const el = scroller.current!;
@@ -37,16 +53,18 @@ export function MessageList({ thread }: { thread: Thread }) {
   return (
     <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex max-w-3xl flex-col gap-7 px-6 pt-4 pb-8">
-        {thread.messages.map((m) => (
+        {thread.messages.map((m, i) => (
           <Fragment key={m.id}>
             {m.role === "user" ? (
               <UserMessage message={m} />
             ) : (
               <AssistantMessage
+                threadId={thread.id}
                 message={m}
+                prompt={thread.messages[i - 1]?.content ?? ""}
                 running={running && m.id === last?.id}
                 compacting={!!thread.compacting && m.id === last?.id}
-                canCarryOut={m.id === last?.id && !thread.parent}
+                atTheEnd={m.id === last?.id && !thread.parent}
               />
             )}
             {compactions
@@ -88,24 +106,31 @@ function UserMessage({ message }: { message: Message }) {
 }
 
 function AssistantMessage({
+  threadId,
   message,
+  prompt,
   running,
   compacting,
-  canCarryOut,
+  atTheEnd,
 }: {
+  threadId: string;
   message: Message;
+  /** The message it answers: the description, for pictures. */
+  prompt: string;
   running: boolean;
   /** The conversation is being summarised first, to make room for this answer. */
   compacting: boolean;
-  /** The end of a conversation with the user: a plan can still be carried out. */
-  canCarryOut: boolean;
+  /** The end of a conversation with the user: a plan can still be carried out, or pictures made again. */
+  atTheEnd: boolean;
 }) {
   const [showReasoning, setShowReasoning] = useState(false);
   const { t } = useT();
   const steps = message.steps;
   // While a step runs (or a change or a command waits for the user), its own line shows the activity.
   const stepRunning = running && !!steps?.some((s) => s.status === "running" || s.status === "waiting");
-  const waiting = running && !message.content && !stepRunning;
+  const drawn = !!message.drawing || !!message.pictures?.length;
+  // The pictures to come say for themselves how they are going.
+  const waiting = running && !message.content && !stepRunning && !drawn;
   const hasReasoning = !!message.reasoning;
 
   return (
@@ -145,6 +170,7 @@ function AssistantMessage({
       {message.notice && <WebNotice text={message.notice} />}
 
       {message.content && <Markdown text={message.content} />}
+      {drawn && <Pictures threadId={threadId} message={message} prompt={prompt} running={running} />}
 
       {message.error && (
         <div className="selectable rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
@@ -152,16 +178,40 @@ function AssistantMessage({
         </div>
       )}
 
-      {!running && canCarryOut && message.plan && message.content && !message.error && <PlanActions />}
+      {!running && atTheEnd && message.plan && message.content && !message.error && <PlanActions />}
+      {!running && atTheEnd && message.drawing && prompt && <OnceMore prompt={prompt} asked={message.drawing} />}
       {!running && <MessageMeta message={message} />}
     </div>
+  );
+}
+
+/** Under the last pictures: the same request again, while an image model is at hand. */
+function OnceMore({ prompt, asked }: { prompt: string; asked: PictureOptions }) {
+  const { t } = useT();
+  const possible = useApp((s) => makesPictures(s.model));
+  const send = useApp((s) => s.send);
+  const [sending, setSending] = useState(false);
+  if (!possible) return null;
+  return (
+    <Button
+      className="self-start"
+      icon={<RefreshCw size={12} />}
+      busy={sending}
+      title={t("picture.againHint")}
+      onClick={() => {
+        setSending(true);
+        void send(prompt, asked).finally(() => setSending(false));
+      }}
+    >
+      {t("picture.again")}
+    </Button>
   );
 }
 
 function MessageMeta({ message }: { message: Message }) {
   const [copied, setCopied] = useState(false);
   const { t } = useT();
-  const stopped = message.durationMs !== undefined && !message.error && !message.content;
+  const stopped = message.durationMs !== undefined && !message.error && !message.content && !message.pictures?.length;
 
   async function copy() {
     await navigator.clipboard.writeText(message.content);

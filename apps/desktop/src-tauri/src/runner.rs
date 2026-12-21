@@ -553,7 +553,11 @@ pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
     if let Some(compaction) = compaction {
         history.push(ChatMessage::user(compact::as_message(&compaction.summary)));
     }
-    for message in messages.iter().filter(|m| !m.content.trim().is_empty()) {
+    for message in messages {
+        let words = message.words();
+        if words.is_empty() {
+            continue;
+        }
         let role = match message.role {
             Role::User => ChatRole::User,
             Role::Assistant => ChatRole::Assistant,
@@ -561,11 +565,11 @@ pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
         match history.last_mut() {
             Some(last) if last.role == role => {
                 last.content.push_str("\n\n");
-                last.content.push_str(&message.content);
+                last.content.push_str(&words);
             }
             _ => history.push(match role {
-                ChatRole::Assistant => ChatMessage::assistant(message.content.clone()),
-                _ => ChatMessage::user(message.content.clone()),
+                ChatRole::Assistant => ChatMessage::assistant(words),
+                _ => ChatMessage::user(words),
             }),
         }
     }
@@ -574,7 +578,7 @@ pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
 
 #[cfg(test)]
 mod tests {
-    use djinio_core::{Compaction, Message, ModelRef};
+    use djinio_core::{Compaction, Message, ModelRef, Picture};
 
     use super::*;
 
@@ -596,6 +600,20 @@ mod tests {
         );
         assert_eq!(history[1].content, "q1\n\nq2");
         assert_eq!(history[3].content, "q3");
+    }
+
+    #[test]
+    fn a_model_that_writes_is_told_of_the_pictures() {
+        let model = ModelRef { endpoint_id: "djinio-images".into(), model: "m".into() };
+        let picture = |n: u32| Picture { file: format!("a-{n}.png"), width: 8, height: 8, seed: n };
+        let mut drawn = Message::assistant(model);
+        drawn.pictures = vec![picture(1), picture(2)];
+        let mut thread = Thread::new(None, None);
+        thread.messages = vec![Message::user("a lighthouse"), drawn, Message::user("name it")];
+        let history = chat_history("sys".into(), &thread);
+        assert_eq!(history.len(), 4, "roles still alternate");
+        assert!(history[2].content.contains("made 2 pictures"), "{}", history[2].content);
+        assert_eq!(history[3].content, "name it");
     }
 
     #[test]

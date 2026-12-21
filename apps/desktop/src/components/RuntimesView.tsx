@@ -4,6 +4,7 @@ import {
   CircleArrowUp,
   Download,
   ExternalLink,
+  Image,
   Play,
   RefreshCw,
   Server,
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
-import { runningFor, runtimeSubject, useEngines } from "../lib/engines";
+import { IMAGE_ENGINE, isBuiltIn, runningFor, runtimeSubject, useEngines } from "../lib/engines";
 import { bytes, shortDate } from "../lib/format";
 import { useHub } from "../lib/hub";
 import type { RuntimeStatus } from "../lib/types";
@@ -93,7 +94,8 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
   const pending = useEngines((s) => s.pending[runtime.id]);
   const { install, uninstall, update, start, stop } = useEngines.getState();
   const { t } = useT();
-  const llama = runtime.id === "llama-cpp";
+  const builtIn = isBuiltIn(runtime.id);
+  const pictures = runtime.id === IMAGE_ENGINE;
   const busy = !!task || !!pending;
 
   async function confirmInstall() {
@@ -105,7 +107,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
   }
 
   async function confirmUninstall() {
-    const message = t(llama ? "runtimes.confirmUninstallLlama" : "runtimes.confirmUninstallSystem", {
+    const message = t(builtIn ? "runtimes.confirmUninstallBuiltIn" : "runtimes.confirmUninstallSystem", {
       name: runtime.name,
     });
     const yes = await ask(message, {
@@ -123,7 +125,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
     <section className={cx("rounded-xl border border-line bg-panel p-4", !runtime.supported && "opacity-80")}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-elev text-muted">
-          <Server size={15} />
+          {pictures ? <Image size={15} /> : <Server size={15} />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -134,6 +136,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
                 {t("runtimes.builtIn")}
               </Pill>
             )}
+            {pictures && <Pill title={t("runtimes.picturesHint")}>{t("runtimes.pictures")}</Pill>}
             {runtime.version && <span className="text-[11.5px] text-faint">{/^\d/.test(runtime.version) ? `v${runtime.version}` : runtime.version}</span>}
             <IconButton className="ml-auto size-6" title={runtime.website} onClick={() => void openUrl(runtime.website)}>
               <ExternalLink size={12} />
@@ -161,10 +164,10 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
 
           {task && <TaskProgress task={task} className="mt-3" />}
 
-          {llama && runtime.supported && <LlamaBuilds runtime={runtime} busy={busy} />}
+          {builtIn && runtime.supported && <Builds runtime={runtime} busy={busy} />}
 
           <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
-            {!llama && runtime.supported && !runtime.installed && runtime.canInstall && (
+            {!builtIn && runtime.supported && !runtime.installed && runtime.canInstall && (
               <Button variant="primary" icon={<Download size={12} />} disabled={busy} onClick={() => void confirmInstall()}>
                 {t("common.install")}
               </Button>
@@ -179,7 +182,8 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
                 {t("common.start")}
               </Button>
             )}
-            {runtime.installed && runtime.canStart && runtime.running && (
+            {/* A built-in one starts by loading a model. */}
+            {runtime.installed && (runtime.canStart || builtIn) && runtime.running && (
               <Button icon={<Square size={11} />} disabled={!!task} busy={pending === "stop"} onClick={() => void stop(runtime.id)}>
                 {t("common.stop")}
               </Button>
@@ -210,11 +214,12 @@ function StatePill({ runtime }: { runtime: RuntimeStatus }) {
   return <Pill>{t(runtime.canStart ? "runtimes.stopped" : "runtimes.installed")}</Pill>;
 }
 
-/** llama.cpp builds: pick the backend (CUDA, Vulkan, Metal, CPU…) before installing. */
-function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean }) {
-  const llama = useEngines((s) => s.llama);
-  const loading = useEngines((s) => s.llamaLoading);
-  const error = useEngines((s) => s.llamaError);
+/** The builds of a built-in runtime: pick the backend (CUDA, Vulkan, Metal, CPU…) before installing. */
+function Builds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean }) {
+  const { id } = runtime;
+  const builds = useEngines((s) => s.variants[id]);
+  const loading = useEngines((s) => s.variantsLoading[id]);
+  const error = useEngines((s) => s.variantsError[id]);
   const loadVariants = useEngines((s) => s.loadVariants);
   const install = useEngines((s) => s.install);
   const update = useEngines((s) => s.update);
@@ -223,14 +228,14 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
   const { t } = useT();
 
   useEffect(() => {
-    if (!useEngines.getState().llama) void loadVariants();
-  }, [loadVariants]);
+    if (!useEngines.getState().variants[id]) void loadVariants(id);
+  }, [id, loadVariants]);
 
-  const installed = llama?.installed ?? null;
+  const installed = builds?.installed ?? null;
   const picking = !runtime.installed || changing;
-  const fallback = llama?.variants.find((v) => v.recommended)?.id ?? llama?.variants[0]?.id ?? null;
-  const selected = choice ?? (installed && llama?.variants.some((v) => v.id === installed.variant) ? installed.variant : fallback);
-  const newer = installed && llama && llama.tag !== installed.tag && !runtime.updateAvailable;
+  const fallback = builds?.variants.find((v) => v.recommended)?.id ?? builds?.variants[0]?.id ?? null;
+  const selected = choice ?? (installed && builds?.variants.some((v) => v.id === installed.variant) ? installed.variant : fallback);
+  const newer = installed && builds && builds.tag !== installed.tag && !runtime.updateAvailable;
 
   if (!picking) {
     return (
@@ -242,8 +247,8 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
         )}
         {newer && (
           <>
-            <span className="text-accent">{t("runtimes.newerBuild", { tag: llama?.tag ?? "" })}</span>
-            <Button className="h-6 px-2" icon={<CircleArrowUp size={12} />} disabled={busy} onClick={() => void update("llama-cpp")}>
+            <span className="text-accent">{t("runtimes.newerBuild", { tag: builds?.tag ?? "" })}</span>
+            <Button className="h-6 px-2" icon={<CircleArrowUp size={12} />} disabled={busy} onClick={() => void update(id)}>
               {t("common.update")}
             </Button>
           </>
@@ -259,11 +264,11 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
     <div className="mt-3 rounded-lg border border-line bg-bg p-2">
       <div className="flex items-center px-1 pb-1.5 text-[11px] text-faint">
         <span>
-          {!llama
+          {!builds
             ? t("runtimes.variantToInstall")
-            : llama.publishedAt
-              ? t("runtimes.variantToInstallBuildDate", { tag: llama.tag, date: shortDate(llama.publishedAt) })
-              : t("runtimes.variantToInstallBuild", { tag: llama.tag })}
+            : builds.publishedAt
+              ? t("runtimes.variantToInstallBuildDate", { tag: builds.tag, date: shortDate(builds.publishedAt) })
+              : t("runtimes.variantToInstallBuild", { tag: builds.tag })}
         </span>
         {loading && <Spinner size={11} className="ml-2" />}
         {changing && (
@@ -273,20 +278,20 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
         )}
       </div>
 
-      {error && !llama && (
+      {error && !builds && (
         <div className="flex items-center gap-2 px-1 py-2 text-[12px] text-red-300/90">
           <span className="selectable min-w-0 flex-1 break-words">{t("runtimes.buildsError", { error })}</span>
-          <Button className="shrink-0" icon={<RefreshCw size={12} />} onClick={() => void loadVariants()}>
+          <Button className="shrink-0" icon={<RefreshCw size={12} />} onClick={() => void loadVariants(id)}>
             {t("common.retry")}
           </Button>
         </div>
       )}
-      {llama && llama.variants.length === 0 && (
+      {builds && builds.variants.length === 0 && (
         <p className="px-1 py-2 text-[12px] text-faint">{t("runtimes.noBuild")}</p>
       )}
 
       <div className="space-y-0.5">
-        {llama?.variants.map((v) => (
+        {builds?.variants.map((v) => (
           <label
             key={v.id}
             className={cx(
@@ -296,7 +301,7 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
           >
             <input
               type="radio"
-              name="llama-variant"
+              name={`${id}-variant`}
               className="mt-0.5 accent-accent"
               checked={selected === v.id}
               onChange={() => setChoice(v.id)}
@@ -314,7 +319,7 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
         ))}
       </div>
 
-      {llama && llama.variants.length > 0 && (
+      {builds && builds.variants.length > 0 && (
         <div className="flex justify-end px-1 pt-2">
           <Button
             variant="primary"
@@ -323,10 +328,10 @@ function LlamaBuilds({ runtime, busy }: { runtime: RuntimeStatus; busy: boolean 
             onClick={() => {
               if (!selected) return;
               setChanging(false);
-              void install("llama-cpp", selected);
+              void install(id, selected);
             }}
           >
-            {t(runtime.installed ? "runtimes.installVariant" : "runtimes.installLlama")}
+            {runtime.installed ? t("runtimes.installVariant") : t("runtimes.installNamed", { name: runtime.name })}
           </Button>
         </div>
       )}

@@ -73,7 +73,7 @@ pub(crate) fn spec(id: RuntimeId) -> Option<Spec> {
             winget: "ElementLabs.LMStudio",
             brew: brew::Formula { name: "lm-studio", cask: true },
         }),
-        RuntimeId::LlamaCpp | RuntimeId::Vllm => None,
+        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp | RuntimeId::Vllm => None,
     }
 }
 

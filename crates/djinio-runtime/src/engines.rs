@@ -95,7 +95,7 @@ impl Engines {
             RuntimeId::Ollama => self.ollama_status().await,
             RuntimeId::LmStudio => self.lmstudio_status().await,
             RuntimeId::Vllm => self.vllm_status().await,
-            RuntimeId::LlamaCpp => {
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => {
                 let mut status = base(id);
                 status.supported = false;
                 status.unsupported_reason = Some(not_handled().into());
@@ -180,7 +180,7 @@ impl Engines {
                 )
                 .into(),
             )),
-            RuntimeId::LlamaCpp => Err(Error::Unsupported(not_handled().into())),
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => Err(Error::Unsupported(not_handled().into())),
         }
     }
 
@@ -241,7 +241,7 @@ impl Engines {
                 )
                 .into(),
             )),
-            RuntimeId::LlamaCpp => Err(Error::Unsupported(not_handled().into())),
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => Err(Error::Unsupported(not_handled().into())),
         }
     }
 
@@ -418,7 +418,7 @@ impl Engines {
     async fn uninstall_inner(&self, id: RuntimeId, progress: ProgressFn<'_>, cancel: &Cancel) -> Result<()> {
         let spec = match id {
             RuntimeId::Vllm => return vllm::uninstall(&self.inner.data_dir, progress).await,
-            RuntimeId::LlamaCpp => return Err(Error::Unsupported(not_handled().into())),
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => return Err(Error::Unsupported(not_handled().into())),
             _ => package::spec(id).expect("Ollama and LM Studio have a package spec"),
         };
         progress(Progress::step(stopping(id)));
@@ -529,7 +529,7 @@ impl Engines {
                 }
                 let _ = blocking(|| process::kill(&lmstudio::app_processes(&process::find(lmstudio::is_program)))).await;
             }
-            RuntimeId::Vllm | RuntimeId::LlamaCpp => return,
+            RuntimeId::Vllm | RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => return,
         }
         // Let the killed processes release their files.
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -543,7 +543,7 @@ impl Engines {
             RuntimeId::Ollama => ollama::default_url(),
             RuntimeId::LmStudio => lmstudio::URL.to_owned(),
             RuntimeId::Vllm => vllm::URL.to_owned(),
-            RuntimeId::LlamaCpp => return false,
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => return false,
         };
         if ollama::is_local(&url) && !presence(id).await.may_answer() {
             return false;
@@ -597,7 +597,7 @@ fn wanted(id: RuntimeId, program: &str) -> bool {
         RuntimeId::Ollama => ollama::is_program(program),
         RuntimeId::LmStudio => lmstudio::is_program(program),
         RuntimeId::Vllm => vllm::is_candidate(program),
-        RuntimeId::LlamaCpp => false,
+        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => false,
     }
 }
 
@@ -610,7 +610,7 @@ fn classify(id: RuntimeId, found: Vec<Proc>) -> Presence {
             RuntimeId::Ollama => ollama::role(p).is_some(),
             RuntimeId::LmStudio => p.programs().iter().any(|name| lmstudio::is_program(name)),
             RuntimeId::Vllm => vllm::is_server(p),
-            RuntimeId::LlamaCpp => false,
+            RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => false,
         })
         .collect();
     let serving = processes.iter().any(|p| match id {
@@ -698,6 +698,7 @@ fn not_handled() -> &'static str {
 fn name(id: RuntimeId) -> &'static str {
     match id {
         RuntimeId::LlamaCpp => "llama.cpp",
+        RuntimeId::StableDiffusionCpp => "stable-diffusion.cpp",
         RuntimeId::Ollama => "Ollama",
         RuntimeId::LmStudio => "LM Studio",
         RuntimeId::Vllm => "vLLM",
@@ -707,7 +708,7 @@ fn name(id: RuntimeId) -> &'static str {
 /// A status with the fixed facts filled in and everything else off.
 fn base(id: RuntimeId) -> RuntimeStatus {
     let (summary, website) = match id {
-        RuntimeId::LlamaCpp => (
+        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => (
             pick("Runtime built into Djinio.", "Moteur intégré à Djinio.", "Motor integrado en Djinio."),
             "https://github.com/ggml-org/llama.cpp",
         ),
@@ -801,7 +802,7 @@ fn install_hint(id: RuntimeId) -> String {
             "Descarga LM Studio (AppImage) en https://lmstudio.ai/download y ábrelo una vez.",
         ),
         (RuntimeId::Vllm, _) => return vllm::python_hint(),
-        (RuntimeId::LlamaCpp, _) => not_handled(),
+        (RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp, _) => not_handled(),
     };
     hint.to_owned()
 }
@@ -843,7 +844,7 @@ fn manual_uninstall_hint(id: RuntimeId) -> String {
             "Supprimez l'AppImage de LM Studio et le dossier ~/.lmstudio.",
             "Elimina la AppImage de LM Studio y la carpeta ~/.lmstudio.",
         ),
-        (RuntimeId::Vllm | RuntimeId::LlamaCpp, _) => not_handled(),
+        (RuntimeId::Vllm | RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp, _) => not_handled(),
     };
     hint.to_owned()
 }

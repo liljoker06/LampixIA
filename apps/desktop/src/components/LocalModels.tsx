@@ -1,8 +1,8 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, Play, Power, Trash2, Unplug } from "lucide-react";
+import { Boxes, Download, Image, Play, Power, Trash2, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { backendLanguage, useI18n, useT } from "../i18n";
-import { useEngines } from "../lib/engines";
+import { type Translator, backendLanguage, useI18n, useT } from "../i18n";
+import { modelSubject, runningFor, useEngines } from "../lib/engines";
 import { bytes, contextLabel, params, percent, since } from "../lib/format";
 import { CONTEXTS, useHub } from "../lib/hub";
 import { useStorage } from "../lib/storage";
@@ -20,6 +20,7 @@ import {
   deviceHelp,
   deviceOptions,
 } from "./controls";
+import { TaskProgress } from "./Tasks";
 import { useNow } from "./ui";
 
 /** Models on disk (Djinio library and Ollama) and the one loaded in the built-in server. */
@@ -38,7 +39,10 @@ export function InstalledModels() {
     void useStorage.getState().load();
   }, []);
 
-  const empty = local && !unplugged && local.djinio.length === 0 && local.ollama.length === 0;
+  // The pieces of image models run nothing by themselves: they come last, on their own.
+  const models = local?.djinio.filter((m) => m.kind !== "part") ?? [];
+  const pieces = local?.djinio.filter((m) => m.kind === "part") ?? [];
+  const empty = local && !unplugged && models.length === 0 && local.ollama.length === 0;
 
   // The backend writes its errors in the language of the moment: ask again in the new one.
   const lang = useI18n((s) => s.lang);
@@ -90,9 +94,9 @@ export function InstalledModels() {
         </div>
       )}
 
-      {local && local.djinio.length > 0 && (
+      {models.length > 0 && (
         <Group title={t("local.library")} hint={t("local.libraryHint")}>
-          {local.djinio.map((model) => (
+          {models.map((model) => (
             <DjinioModelRow key={model.id} model={model} now={now} />
           ))}
         </Group>
@@ -103,6 +107,14 @@ export function InstalledModels() {
           {!local.ollamaReachable && <p className="px-3 py-3 text-[12px] text-faint">{t("local.ollamaDown")}</p>}
           {local.ollama.map((model) => (
             <OllamaModelRow key={model.name} model={model} now={now} />
+          ))}
+        </Group>
+      )}
+
+      {pieces.length > 0 && (
+        <Group title={t("local.pieces")} hint={t("local.piecesHint")}>
+          {pieces.map((piece) => (
+            <PieceRow key={piece.id} piece={piece} />
           ))}
         </Group>
       )}
@@ -131,8 +143,12 @@ function LoadedServer({ server }: { server: ServerInfo }) {
         <div className="mt-0.5 text-[11.5px] text-muted">
           {[
             DEVICE_LABEL[server.device],
-            t("local.context", { size: contextLabel(server.context) }),
-            server.gpuLayers > 0 ? tn("local.gpuLayers", server.gpuLayers) : `${percent(1)} CPU`,
+            ...(server.kind === "image"
+              ? [t("local.makesPictures")]
+              : [
+                  t("local.context", { size: contextLabel(server.context) }),
+                  server.gpuLayers > 0 ? tn("local.gpuLayers", server.gpuLayers) : `${percent(1)} CPU`,
+                ]),
             // A string: a port is not a quantity to format.
             t("local.port", { port: String(server.port) }),
           ].join(" · ")}
@@ -152,13 +168,35 @@ function LoadedServer({ server }: { server: ServerInfo }) {
   );
 }
 
+/** Asks, then deletes a model or a piece from the library; the image models left without it are named. */
+async function removeFromLibrary(t: Translator["t"], model: LocalModel) {
+  const facts = { name: `${shortRepo(model.repo)} ${model.quant}`, size: bytes(model.size) };
+  const yes = await ask(
+    model.usedBy.length > 0
+      ? t("local.confirmDeleteUsed", { ...facts, names: model.usedBy.join(", ") })
+      : t("local.confirmDelete", facts),
+    { title: "Djinio", kind: "warning", okLabel: t("common.delete"), cancelLabel: t("common.cancel") },
+  );
+  if (yes) await useEngines.getState().deleteModel("djinio", model.id);
+}
+
+/** What an image model lacks before it can run, in words; empty when it is complete. */
+function lackingWords(t: Translator["t"], image: NonNullable<LocalModel["image"]>): string[] {
+  const roles = new Set(image.parts.filter((part) => !part.installed).map((part) => part.role));
+  return [
+    ...(roles.has("encoder") ? [t("local.lackingEncoder")] : []),
+    ...(roles.has("decoder") ? [t("local.lackingDecoder")] : []),
+    ...(image.engineMissing ? [t("local.lackingEngine")] : []),
+  ];
+}
+
 function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
   const { t } = useT();
   const server = useEngines((s) => s.server);
   const loadingId = useEngines((s) => s.loading);
   const llama = useEngines((s) => s.runtimes.find((r) => r.id === "llama-cpp"));
   const load = useEngines((s) => s.load);
-  const deleteModel = useEngines((s) => s.deleteModel);
+  const task = useEngines((s) => runningFor(s.tasks, modelSubject(model.repo, model.quant, "djinio")));
   const hubDevice = useHub((s) => s.device);
   const hubContext = useHub((s) => s.context);
   const [form, setForm] = useState(false);
@@ -171,23 +209,17 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
 
   const loaded = server?.modelId === model.id;
   const loading = loadingId === model.id;
-  const blocked =
-    model.kind !== "text"
-      ? t(model.kind === "image" ? "model.makesPictures" : "model.notForChat")
-      : llama && !llama.installed
-        ? t("local.noEngine")
-        : null;
-
-  async function remove() {
-    const name = `${shortRepo(model.repo)} ${model.quant}`;
-    const yes = await ask(t("local.confirmDelete", { name, size: bytes(model.size) }), {
-      title: "Djinio",
-      kind: "warning",
-      okLabel: t("common.delete"),
-      cancelLabel: t("common.cancel"),
-    });
-    if (yes) await deleteModel("djinio", model.id);
-  }
+  const pictures = model.kind === "image";
+  // Nothing to be done about it here, unlike what an image model lacks.
+  const unusable =
+    pictures && !model.image?.family
+      ? t("model.unknownFamily")
+      : pictures || model.kind === "text"
+        ? null
+        : t("model.notForChat");
+  const lacks = pictures && !unusable && model.image ? lackingWords(t, model.image) : [];
+  const missing = model.image?.parts.reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0) ?? 0;
+  const blocked = unusable ?? (model.kind === "text" && llama && !llama.installed ? t("local.noEngine") : null);
 
   return (
     <div className="px-3 py-2.5">
@@ -198,6 +230,11 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
               {shortRepo(model.repo)}
             </span>
             <span className="shrink-0 font-mono text-[11px] text-muted">{model.quant}</span>
+            {pictures && (
+              <Pill title={t("runtimes.picturesHint")}>
+                <Image size={11} /> {t("local.pictures")}
+              </Pill>
+            )}
             {loaded && <Pill className="border-emerald-500/30 text-emerald-300">{t("local.loaded")}</Pill>}
           </div>
           <div className="mt-0.5 truncate text-[11px] text-faint">
@@ -210,18 +247,32 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
               .filter(Boolean)
               .join(" · ")}
           </div>
-          {model.kind !== "text" && <p className="mt-0.5 text-[11px] text-amber-300/90">{blocked}</p>}
+          {model.usedBy.length > 0 && (
+            <p className="mt-0.5 text-[11px] text-muted">{t("local.alsoReads", { names: model.usedBy.join(", ") })}</p>
+          )}
+          {unusable && <p className="mt-0.5 text-[11px] text-amber-300/90">{unusable}</p>}
+          {lacks.length > 0 && !task && (
+            <p className="mt-0.5 text-[11px] text-amber-300/90">{t("local.lacks", { names: lacks.join(", ") })}</p>
+          )}
         </div>
         {loading ? (
           <span className="flex items-center gap-1.5 text-[11.5px] text-muted">
             <Spinner size={12} /> {t("common.loading")}
           </span>
+        ) : lacks.length > 0 ? (
+          <Button
+            icon={<Download size={12} />}
+            disabled={!!task}
+            onClick={() => void useEngines.getState().completeModel(model)}
+          >
+            {missing > 0 ? t("local.completeSize", { size: bytes(missing) }) : t("local.complete")}
+          </Button>
         ) : (
           !loaded && (
             <Button
               icon={<Play size={12} />}
               disabled={!!blocked || !!loadingId}
-              title={blocked ?? t("local.loadHint")}
+              title={blocked ?? t(pictures ? "local.loadPicturesHint" : "local.loadHint")}
               onClick={() => setForm((v) => !v)}
             >
               {t("local.load")}
@@ -233,22 +284,26 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
           className="w-7 px-0!"
           title={t("local.deleteFromDisk")}
           disabled={loading}
-          onClick={() => void remove()}
+          onClick={() => void removeFromLibrary(t, model)}
         >
           <Trash2 size={12} />
         </Button>
       </div>
 
-      {form && !loaded && !loading && (
+      {task && <TaskProgress task={task} className="mt-2" />}
+
+      {form && !loaded && !loading && lacks.length === 0 && (
         <div className="mt-2 rounded-lg border border-line bg-bg p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented label={t("controls.hardware")} value={device} options={deviceOptions(t)} onChange={setDevice} />
-            <Select
-              label={t("controls.contextSize")}
-              value={context}
-              options={contextOptions(t, contexts)}
-              onChange={setContext}
-            />
+            {!pictures && (
+              <Select
+                label={t("controls.contextSize")}
+                value={context}
+                options={contextOptions(t, contexts)}
+                onChange={setContext}
+              />
+            )}
             <Button
               variant="primary"
               className="ml-auto"
@@ -266,6 +321,37 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** A piece of image models: who needs it, or that it can go. */
+function PieceRow({ piece }: { piece: LocalModel }) {
+  const { t } = useT();
+  return (
+    <div className="flex items-center gap-3 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-[12px] text-muted" title={piece.repo}>
+            {shortRepo(piece.repo)}
+          </span>
+          <span className="shrink-0 font-mono text-[11px] text-faint">{piece.quant}</span>
+        </div>
+        <div className="mt-0.5 text-[11px] text-faint">
+          {bytes(piece.size)} ·{" "}
+          {piece.usedBy.length > 0
+            ? t("local.pieceUsedBy", { names: piece.usedBy.join(", ") })
+            : t("local.pieceUnused")}
+        </div>
+      </div>
+      <Button
+        variant="danger"
+        className="w-7 px-0!"
+        title={t("local.deleteFromDisk")}
+        onClick={() => void removeFromLibrary(t, piece)}
+      >
+        <Trash2 size={12} />
+      </Button>
     </div>
   );
 }

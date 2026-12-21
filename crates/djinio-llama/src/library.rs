@@ -6,21 +6,25 @@
 //! of the user's, left alone (`is_ours` in `storage.rs`).
 
 use std::{
+    collections::HashMap,
     io::Read,
     path::{Component, Path, PathBuf},
-    sync::{Arc, PoisonError, RwLock},
+    sync::{Arc, Mutex, PoisonError, RwLock},
 };
 
 use djinio_core::{Cancel, Progress};
-use djinio_hub::{GgufMeta, ModelKind, ModelSummary, Variant, file_url, parse_metadata};
+use djinio_hub::{
+    Family, GgufMeta, ModelKind, ModelSummary, Part, PartRole, RemoteFile, Variant, file_url, file_url_at, is_encoder,
+    parse_metadata,
+};
 use djinio_i18n::tr;
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Error, Result, creating,
     download::{self, FileSpec, Meter},
+    installer::write_atomic,
     io_err,
-    llamacpp::write_atomic,
     storage::{MARKER, MARKER_TEXT},
 };
 
@@ -45,8 +49,31 @@ pub struct LocalModel {
     /// What it makes.
     pub kind: ModelKind,
     pub params: Option<u64>,
+    /// The original model it comes from, "org/name".
+    pub base_model: Option<String>,
     /// Milliseconds since the Unix epoch.
     pub installed_at: u64,
+}
+
+impl LocalModel {
+    /// The family of an image model: the pieces it needs. `None`: Djinio can't run it.
+    pub fn family(&self) -> Option<&'static Family> {
+        let architecture = self.meta.as_ref().and_then(|meta| meta.architecture.as_deref());
+        if self.kind != ModelKind::Image || is_encoder(architecture) {
+            return None;
+        }
+        Family::of(self.files.first()?, &self.repo, self.base_model.as_deref())
+    }
+
+    /// Whether this is the piece `part`: its very file, or, for one that reads the
+    /// description, another version of the same model.
+    pub fn is_part(&self, part: &Part) -> bool {
+        self.repo == part.repo
+            && match part.role {
+                PartRole::Encoder => self.kind == ModelKind::Text,
+                PartRole::Decoder => self.files.iter().any(|file| file == part.path),
+            }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -63,6 +90,8 @@ struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kind: Option<ModelKind>,
     params: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base_model: Option<String>,
     installed_at: u64,
 }
 
@@ -136,10 +165,21 @@ impl From<Meta> for GgufMeta {
     }
 }
 
+/// The one of `models` that can be the piece `part`: the version Djinio downloads, if it is
+/// there.
+pub fn find_part<'a>(models: &'a [LocalModel], part: &Part) -> Option<&'a LocalModel> {
+    models.iter().filter(|model| model.is_part(part)).min_by_key(|model| model.quant != part.label)
+}
+
 /// Clones share the models folder: moving it moves it for all of them.
 #[derive(Clone)]
 pub struct Library {
     root: Arc<RwLock<PathBuf>>,
+    /// One download at a time in each folder: image models share their pieces.
+    downloads: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// Where the tests download from, instead of Hugging Face.
+    #[cfg(test)]
+    origin: Option<String>,
 }
 
 impl Library {
@@ -150,7 +190,12 @@ impl Library {
 
     /// The library in `root`, a folder the user chose.
     pub fn at(root: PathBuf) -> Self {
-        Self { root: Arc::new(RwLock::new(root)) }
+        Self {
+            root: Arc::new(RwLock::new(root)),
+            downloads: Arc::default(),
+            #[cfg(test)]
+            origin: None,
+        }
     }
 
     pub fn default_root(data_dir: &Path) -> PathBuf {
@@ -222,15 +267,129 @@ impl Library {
         progress: &(dyn Fn(Progress) + Send + Sync),
         cancel: &Cancel,
     ) -> Result<LocalModel> {
-        if variant.files.is_empty() {
-            let (id, quant) = (&summary.id, &variant.quant);
+        let order = Order {
+            repo: &summary.id,
+            name: &summary.name,
+            quant: &variant.quant,
+            revision: None,
+            files: &variant.files,
+            meta: meta.cloned(),
+            kind: summary.kind,
+            params: summary.params,
+            base_model: summary.base_model.clone(),
+        };
+        self.download(client, order, token, progress, cancel).await
+    }
+
+    /// Downloads a piece that image models need, unless it is already there. It is kept like
+    /// any model: the ones that read the description can also be talked to.
+    pub async fn install_part(
+        &self,
+        client: &reqwest::Client,
+        part: &Part,
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
+        if let Some(installed) = find_part(&self.list()?, part) {
+            return Ok(installed.clone());
+        }
+        let file = RemoteFile { path: part.path.into(), size: part.size, sha256: Some(part.sha256.into()) };
+        let order = Order {
+            repo: part.repo,
+            name: part.name,
+            quant: part.label,
+            revision: Some(part.revision),
+            files: &[file],
+            meta: None,
+            kind: match part.role {
+                PartRole::Encoder => ModelKind::Text,
+                PartRole::Decoder => ModelKind::Part,
+            },
+            params: None,
+            base_model: None,
+        };
+        self.download(client, order, token, progress, cancel).await
+    }
+
+    /// Checks that an image model fits on the drive along with its pieces, before the first
+    /// of them is downloaded. `model`: its repository and version, unless it is already there.
+    pub fn room_for(&self, family: &Family, model: Option<(&str, &Variant)>) -> Result<()> {
+        let root = self.root();
+        let installed = self.list()?;
+        let mut targets = Vec::new();
+        let mut sizes = Vec::new();
+        let mut add = |repo: &str, quant: &str, path: &str, size| -> Result<()> {
+            targets.push(root.join(Self::id_for(repo, quant)).join(relative_path(path)?));
+            sizes.push(size);
+            Ok(())
+        };
+        for part in family.parts().into_iter().filter(|part| find_part(&installed, part).is_none()) {
+            add(part.repo, part.label, part.path, part.size)?;
+        }
+        if let Some((repo, variant)) = model {
+            for file in &variant.files {
+                add(repo, &variant.quant, &file.path, file.size)?;
+            }
+        }
+        crate::storage::ensure_space(&root, crate::storage::left_to_download(&targets, &sizes))
+    }
+
+    /// The models being downloaded now, pieces of image models included.
+    pub fn downloading(&self) -> Vec<String> {
+        let downloads = self.downloads.lock().unwrap_or_else(PoisonError::into_inner);
+        downloads.iter().filter(|(_, lock)| lock.try_lock().is_err()).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// Waits until no other download works in this folder.
+    async fn turn(
+        &self,
+        id: &str,
+        name: &str,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
+        let lock = {
+            let mut downloads = self.downloads.lock().unwrap_or_else(PoisonError::into_inner);
+            downloads.entry(id.to_owned()).or_default().clone()
+        };
+        if let Ok(turn) = lock.clone().try_lock_owned() {
+            return Ok(turn);
+        }
+        progress(Progress::step(tr!(
+            "{name} is already being downloaded: waiting…",
+            "{name} est déjà en cours de téléchargement : en attente…",
+            "{name} ya se está descargando: esperando…",
+        )));
+        loop {
+            tokio::select! {
+                turn = lock.clone().lock_owned() => return Ok(turn),
+                () = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
+                    if cancel.is_cancelled() {
+                        return Err(Error::Cancelled);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn download(
+        &self,
+        client: &reqwest::Client,
+        order: Order<'_>,
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
+        let Order { repo, name, quant, revision, files, .. } = order;
+        if files.is_empty() {
             return Err(Error::Invalid(tr!(
-                "{id} {quant} has no file",
-                "{id} {quant} n'a aucun fichier",
-                "{id} {quant} no tiene ningún archivo",
+                "{repo} {quant} has no file",
+                "{repo} {quant} n'a aucun fichier",
+                "{repo} {quant} no tiene ningún archivo",
             )));
         }
-        let id = Self::id_for(&summary.id, &variant.quant);
+        let id = Self::id_for(repo, quant);
         check_id(&id)?;
         let root = self.root();
         if !self.connected() {
@@ -245,39 +404,41 @@ impl Library {
             )));
         }
         let dir = root.join(&id);
+        // The label of a decoder is no version of it.
+        let what = if order.kind == ModelKind::Part { name.to_owned() } else { format!("{name} {quant}") };
+        let _turn = self.turn(&id, &what, progress, cancel).await?;
         if let Some(existing) = self.load(&dir) {
             return Ok(existing);
         }
-        let mut targets = Vec::with_capacity(variant.files.len());
-        for file in &variant.files {
+        let mut targets = Vec::with_capacity(files.len());
+        for file in files {
             targets.push(dir.join(relative_path(&file.path)?));
         }
 
-        let sizes: Vec<u64> = variant.files.iter().map(|f| f.size).collect();
+        let sizes: Vec<u64> = files.iter().map(|f| f.size).collect();
         crate::storage::ensure_space(&root, crate::storage::left_to_download(&targets, &sizes))?;
 
         let total: u64 = sizes.iter().sum();
-        let (name, quant) = (&summary.name, &variant.quant);
         let mut meter = Meter::new(
             progress,
-            tr!("Downloading {name} {quant}…", "Téléchargement de {name} {quant}…", "Descargando {name} {quant}…"),
+            tr!("Downloading {what}…", "Téléchargement de {what}…", "Descargando {what}…"),
             (total > 0).then_some(total),
         );
         // From now on this folder is known as a download of ours, even between two files.
         tokio::fs::create_dir_all(&dir).await.map_err(io_err(creating(&dir)))?;
         let _ = tokio::fs::write(dir.join(MARKER), MARKER_TEXT).await;
-        for (file, target) in variant.files.iter().zip(&targets) {
+        for (file, target) in files.iter().zip(&targets) {
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
             }
-            let url = file_url(&summary.id, &file.path);
+            let url = self.address(repo, revision, &file.path);
             let spec = FileSpec {
                 token: djinio_hub::token_for(&url, token),
                 url,
                 dest: target,
                 size: Some(file.size),
                 sha256: file.sha256.as_deref(),
-                repo: Some(&summary.id),
+                repo: Some(repo),
             };
             download::fetch(client, &spec, &mut meter, cancel).await?;
         }
@@ -285,17 +446,18 @@ impl Library {
         let manifest = Manifest {
             version: MANIFEST_VERSION,
             id: id.clone(),
-            repo: summary.id.clone(),
-            quant: variant.quant.clone(),
-            size: if total > 0 { total } else { variant.size },
-            files: variant
-                .files
+            repo: repo.to_owned(),
+            quant: quant.to_owned(),
+            size: total,
+            files: files
                 .iter()
                 .map(|f| ManifestFile { path: f.path.clone(), size: f.size, sha256: f.sha256.clone() })
                 .collect(),
-            meta: meta.map(Meta::from),
-            kind: Some(summary.kind),
-            params: summary.params,
+            // A piece comes without having been looked at first: its file tells.
+            meta: order.meta.or_else(|| header(targets.first()?)).as_ref().map(Meta::from),
+            kind: Some(order.kind),
+            params: order.params,
+            base_model: order.base_model,
             installed_at: djinio_core::now_ms(),
         };
         let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
@@ -308,6 +470,18 @@ impl Library {
                 "instalación de {id} incompleta",
             ))
         })
+    }
+
+    fn address(&self, repo: &str, revision: Option<&str>, path: &str) -> String {
+        let url = match revision {
+            Some(revision) => file_url_at(repo, revision, path),
+            None => file_url(repo, path),
+        };
+        #[cfg(test)]
+        if let Some(origin) = &self.origin {
+            return url.replacen("https://huggingface.co", origin, 1);
+        }
+        url
     }
 
     /// Removes a model, or what an unfinished download left. Unknown ids are fine; a
@@ -365,9 +539,24 @@ impl Library {
             files: manifest.files.into_iter().map(|f| f.path).collect(),
             meta,
             params: manifest.params,
+            base_model: manifest.base_model,
             installed_at: manifest.installed_at,
         })
     }
+}
+
+/// What to download, and what to remember of it.
+struct Order<'a> {
+    repo: &'a str,
+    name: &'a str,
+    quant: &'a str,
+    /// The latest one when `None`.
+    revision: Option<&'a str>,
+    files: &'a [RemoteFile],
+    meta: Option<GgufMeta>,
+    kind: ModelKind,
+    params: Option<u64>,
+    base_model: Option<String>,
 }
 
 /// The beginning of a model file, where its type is written.
@@ -467,6 +656,7 @@ mod tests {
             meta: Some(Meta::from(&meta)),
             kind: None,
             params: Some(135_000_000),
+            base_model: None,
             installed_at: 42,
         };
         std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -492,6 +682,96 @@ mod tests {
         library.delete(&id).unwrap(); // already gone
         library.delete("org--Other--Q8_0").unwrap(); // unfinished download
         assert!(library.delete("../escape").is_err());
+    }
+
+    #[test]
+    fn an_image_model_finds_its_pieces() {
+        let library = Library::new(&temp_dir("library-parts"));
+        let put = |repo: &str, quant: &str, file: &str, kind, base_model: Option<&str>| {
+            let id = Library::id_for(repo, quant);
+            let path = library.root().join(&id).join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, b"gguf").unwrap();
+            let manifest = Manifest {
+                version: 1,
+                id: id.clone(),
+                repo: repo.into(),
+                quant: quant.into(),
+                size: 4,
+                files: vec![ManifestFile { path: file.into(), size: 4, sha256: None }],
+                meta: None,
+                kind: Some(kind),
+                params: None,
+                base_model: base_model.map(str::to_owned),
+                installed_at: 42,
+            };
+            std::fs::write(library.root().join(&id).join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
+            library.get(&id).unwrap().unwrap()
+        };
+        let model = put("fan/My-Pictures", "Q4_0", "mine-Q4_0.gguf", ModelKind::Image, Some("Tongyi-MAI/Z-Image-Turbo"));
+        let family = model.family().expect("told by the original model");
+        assert_eq!(family.id, "z-image-turbo");
+        let [encoder, decoder] = family.parts();
+        let find = |part| find_part(&library.list().unwrap(), part).cloned();
+        assert!(find(encoder).is_none() && find(decoder).is_none());
+
+        let text = put(encoder.repo, "Q8_0", "qwen-Q8_0.gguf", ModelKind::Text, None);
+        assert_eq!(text.family(), None);
+        assert_eq!(find(encoder), Some(text), "another version of it will do");
+        let usual = put(encoder.repo, encoder.label, encoder.path, ModelKind::Text, None);
+        assert_eq!(find(encoder), Some(usual));
+
+        put(decoder.repo, "other", "other.safetensors", ModelKind::Part, None);
+        assert_eq!(find(decoder), None, "a decoder is this very file");
+        let vae = put(decoder.repo, decoder.label, decoder.path, ModelKind::Part, None);
+        assert_eq!(find(decoder), Some(vae));
+    }
+
+    /// Two image models downloaded together share a piece: it comes once, at its revision.
+    #[tokio::test]
+    async fn a_shared_piece_is_downloaded_once() {
+        use crate::testutil::{FakeServer, payload, sha256_hex};
+        let body = payload(400_000);
+        let part = Part {
+            role: PartRole::Decoder,
+            name: "Shared VAE",
+            repo: "org/pieces",
+            revision: "0123456789abcdef0123456789abcdef01234567",
+            path: "split/vae.safetensors",
+            label: "vae",
+            size: body.len() as u64,
+            sha256: String::leak(sha256_hex(&body)),
+        };
+        let path = format!("/{}/resolve/{}/{}", part.repo, part.revision, part.path);
+        let server = FakeServer::start([(&path, body.clone())], false);
+        let mut library = Library::new(&temp_dir("library-shared"));
+        library.origin = Some(server.url(""));
+
+        let client = reqwest::Client::new();
+        let messages = Mutex::new(Vec::new());
+        let progress = |p: Progress| messages.lock().unwrap().push(p.message);
+        let cancel = Cancel::default();
+        let other = library.clone();
+        let (first, second) = tokio::join!(
+            library.install_part(&client, &part, None, &progress, &cancel),
+            other.install_part(&client, &part, None, &progress, &cancel),
+        );
+        let first = first.unwrap();
+        assert_eq!(first, second.unwrap());
+        assert_eq!((first.id.as_str(), first.kind), ("org--pieces--vae", ModelKind::Part));
+        assert_eq!(std::fs::read(&first.path).unwrap(), body);
+        assert_eq!(server.requests(), 1);
+        let messages = messages.lock().unwrap().clone();
+        assert!(messages.iter().any(|m| m == "Downloading Shared VAE…"), "{messages:?}");
+        assert!(messages.iter().any(|m| m.starts_with("Shared VAE is already being downloaded")), "{messages:?}");
+        assert!(library.downloading().is_empty());
+
+        // The file changed since: refused, whatever its name.
+        library.delete(&first.id).unwrap();
+        server.add(&path, payload(400_001)[1..].to_vec());
+        let error = library.install_part(&client, &part, None, &progress, &cancel).await.unwrap_err();
+        assert!(matches!(error, Error::Checksum { .. }), "{error}");
+        assert_eq!(find_part(&library.list().unwrap(), &part), None);
     }
 
     #[tokio::test]

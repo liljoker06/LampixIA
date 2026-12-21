@@ -11,6 +11,8 @@ pub enum RuntimeKind {
     Ollama,
     LmStudio,
     LlamaCpp,
+    /// Makes pictures, over an API of its own: nothing here talks to it.
+    StableDiffusionCpp,
     Vllm,
     Custom,
 }

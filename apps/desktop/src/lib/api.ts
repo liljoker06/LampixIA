@@ -8,15 +8,17 @@ import type {
   HardwareInfo,
   HfTokenStatus,
   HubHits,
+  HubKind,
   HubModel,
-  LlamaVariants,
   LocalModels,
   Mode,
   ModelRef,
+  PictureOptions,
   Project,
   RepoInfo,
   RuntimeId,
   RuntimeStatus,
+  RuntimeVariants,
   SendResult,
   ServerInfo,
   Snapshot,
@@ -58,12 +60,21 @@ export const api = {
    *  `files`: whether it may read the project's files and propose changes (the Files toggle);
    *  `mode`: what it may do to them, and when it asks first;
    *  `effort`: how hard a reasoning model thinks first (off: it answers straight away);
-   *  `autoCompact`: whether the conversation may be compacted when it fills the model's context. */
+   *  `autoCompact`: whether the conversation may be compacted when it fills the model's context;
+   *  `picture`: what to ask of an image model, `null` for one that writes. */
   sendMessage: (
     threadId: string,
     content: string,
     model: ModelRef,
-    options: { web: boolean; files: boolean; agents: boolean; mode: Mode; effort: Effort; autoCompact: boolean },
+    options: {
+      web: boolean;
+      files: boolean;
+      agents: boolean;
+      mode: Mode;
+      effort: Effort;
+      autoCompact: boolean;
+      picture: PictureOptions | null;
+    },
   ) => invoke<SendResult>("send_message", { threadId, content, model, ...options }),
   /** Summarises the beginning of the conversation for the model; answers when it is over (or stopped). */
   compactThread: (threadId: string, model: ModelRef, focus: string | null) =>
@@ -84,16 +95,23 @@ export const api = {
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
 
+  // Pictures made by an image model, served under `convertFileSrc("{thread}/{file}", "picture")`
+  pictureSave: (threadId: string, file: string, path: string) =>
+    invoke<void>("picture_save", { threadId, file, path }),
+  /** The PNG itself, for the clipboard. */
+  pictureBytes: (threadId: string, file: string) => invoke<ArrayBuffer>("picture_bytes", { threadId, file }),
+
   // Hardware and model hub
   hardwareInfo: (refresh = false) => invoke<HardwareInfo>("hardware_info", { refresh }),
-  hubSearch: (text: string, sort: SortBy, context: number, device: Device) =>
-    invoke<HubHits>("hub_search", { text, sort, context, device }),
+  hubSearch: (kind: HubKind, text: string, sort: SortBy, context: number, device: Device) =>
+    invoke<HubHits>("hub_search", { kind, text, sort, context, device }),
   hubModel: (repoId: string, context: number, device: Device) =>
     invoke<HubModel>("hub_model", { repoId, context, device }),
 
   // Runtimes ("moteurs"); long operations return a task id
   runtimesStatus: () => invoke<RuntimeStatus[]>("runtimes_status"),
-  llamaVariants: () => invoke<LlamaVariants>("llama_variants"),
+  /** The builds of a built-in runtime: "llama-cpp" or "stable-diffusion-cpp". */
+  runtimeVariants: (id: RuntimeId) => invoke<RuntimeVariants>("runtime_variants", { id }),
   runtimeInstall: (id: RuntimeId, variant?: string) =>
     invoke<string>("runtime_install", { id, variant: variant ?? null }),
   runtimeUninstall: (id: RuntimeId) => invoke<string>("runtime_uninstall", { id }),
@@ -102,8 +120,11 @@ export const api = {
   runtimeStop: (id: RuntimeId) => invoke<void>("runtime_stop", { id }),
 
   // Installed models and the built-in server
+  // (installing an image model brings what goes with it, engine included)
   modelInstall: (repoId: string, quant: string, target: Target) =>
     invoke<string>("model_install", { repoId, quant, target }),
+  /** Downloads what an installed image model lacks to run. */
+  modelComplete: (modelId: string) => invoke<string>("model_complete", { modelId }),
   localModels: () => invoke<LocalModels>("local_models"),
   modelDelete: (target: Target, id: string) => invoke<void>("model_delete", { target, id }),
   serverStatus: () => invoke<ServerInfo | null>("server_status"),

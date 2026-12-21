@@ -13,7 +13,7 @@ use std::{
 use djinio_hardware::Device;
 use djinio_i18n::tr;
 
-use crate::{Error, InstalledBuild, Result, creating, io_err};
+use crate::{Error, InstalledBuild, Result, creating, io_err, llamacpp::NAME};
 
 /// Time to get any HTTP answer: a server that never listens is broken.
 const STARTUP: Duration = Duration::from_secs(120);
@@ -133,37 +133,7 @@ impl LlamaServer {
         let port = free_port()?;
         let plan = launch(&options, &build.backend, port, caps);
 
-        if let Some(parent) = log_path.parent() {
-            std::fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
-        }
-        let log = std::fs::File::create(log_path).map_err(io_err(creating(log_path)))?;
-        let log_err = log.try_clone().map_err(io_err(tr!("server log", "journal du serveur", "registro del servidor")))?;
-
-        let mut command = tokio::process::Command::new(&build.server);
-        command
-            .args(&plan.args)
-            .envs(plan.env.iter().map(|(k, v)| (*k, v)))
-            .current_dir(&build.dir)
-            .stdin(Stdio::null())
-            .stdout(log)
-            .stderr(log_err)
-            .kill_on_drop(true);
-        #[cfg(target_os = "linux")]
-        {
-            let mut paths = std::env::split_paths(&std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default())
-                .collect::<Vec<_>>();
-            if let Some(dir) = build.server.parent() {
-                paths.insert(0, dir.to_path_buf());
-            }
-            if let Ok(joined) = std::env::join_paths(paths) {
-                command.env("LD_LIBRARY_PATH", joined);
-            }
-        }
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
-        let exe = build.server.display();
-        let child = command.spawn().map_err(io_err(tr!("starting {exe}", "lancement de {exe}", "al iniciar {exe}")))?;
-
+        let child = spawn(build, &plan.args, &plan.env, log_path)?;
         let mut server = LlamaServer { child, port, options, gpu_layers: plan.gpu_layers, log_path: log_path.to_owned() };
         server.wait_ready().await?;
         Ok(server)
@@ -183,7 +153,7 @@ impl LlamaServer {
                 let log = log_tail(&self.log_path);
                 return Err(match unknown_architecture(&log) {
                     Some(name) => Error::UnknownArchitecture(name.to_owned()),
-                    None => Error::ServerExited { status: status.to_string(), log },
+                    None => Error::ServerExited { engine: NAME, status: status.to_string(), log },
                 });
             }
             match client.get(&url).send().await {
@@ -194,7 +164,7 @@ impl LlamaServer {
             let limit = if answered { LOADING } else { STARTUP };
             if started.elapsed() > limit {
                 let _ = self.child.start_kill();
-                return Err(Error::ServerTimeout { seconds: limit.as_secs(), log: log_tail(&self.log_path) });
+                return Err(Error::ServerTimeout { engine: NAME, seconds: limit.as_secs(), log: log_tail(&self.log_path) });
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
@@ -226,31 +196,74 @@ impl LlamaServer {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    pub async fn stop(mut self) -> Result<()> {
-        let _ = self.child.start_kill();
-        match tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(e)) => {
-                let context = tr!(
-                    "stopping the llama.cpp server",
-                    "arrêt du serveur llama.cpp",
-                    "al detener el servidor de llama.cpp",
-                );
-                Err(Error::Io { context, source: e })
-            }
-            Err(_) => Err(Error::Invalid(tr!(
-                "the llama.cpp server does not stop",
-                "le serveur llama.cpp ne s'arrête pas",
-                "el servidor de llama.cpp no se detiene",
-            ))),
+    pub async fn stop(self) -> Result<()> {
+        end(self.child, NAME).await
+    }
+}
+
+/// Starts the server of a build, its output going to the file `log_path`.
+pub(crate) fn spawn(
+    build: &InstalledBuild,
+    args: &[OsString],
+    env: &[(&'static str, String)],
+    log_path: &Path,
+) -> Result<tokio::process::Child> {
+    if let Some(parent) = log_path.parent() {
+        std::fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
+    }
+    let log = std::fs::File::create(log_path).map_err(io_err(creating(log_path)))?;
+    let log_err = log.try_clone().map_err(io_err(tr!("server log", "journal du serveur", "registro del servidor")))?;
+
+    let mut command = tokio::process::Command::new(&build.server);
+    command
+        .args(args)
+        .envs(env.iter().map(|(k, v)| (*k, v)))
+        .current_dir(&build.dir)
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(log_err)
+        .kill_on_drop(true);
+    #[cfg(target_os = "linux")]
+    {
+        let mut paths =
+            std::env::split_paths(&std::env::var_os("LD_LIBRARY_PATH").unwrap_or_default()).collect::<Vec<_>>();
+        if let Some(dir) = build.server.parent() {
+            paths.insert(0, dir.to_path_buf());
         }
+        if let Ok(joined) = std::env::join_paths(paths) {
+            command.env("LD_LIBRARY_PATH", joined);
+        }
+    }
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let exe = build.server.display();
+    command.spawn().map_err(io_err(tr!("starting {exe}", "lancement de {exe}", "al iniciar {exe}")))
+}
+
+pub(crate) async fn end(mut child: tokio::process::Child, engine: &str) -> Result<()> {
+    let _ = child.start_kill();
+    match tokio::time::timeout(Duration::from_secs(10), child.wait()).await {
+        Ok(Ok(_)) => Ok(()),
+        Ok(Err(e)) => {
+            let context = tr!(
+                "stopping the {engine} server",
+                "arrêt du serveur {engine}",
+                "al detener el servidor de {engine}",
+            );
+            Err(Error::Io { context, source: e })
+        }
+        Err(_) => Err(Error::Invalid(tr!(
+            "the {engine} server does not stop",
+            "le serveur {engine} ne s'arrête pas",
+            "el servidor de {engine} no se detiene",
+        ))),
     }
 }
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn free_port() -> Result<u16> {
+pub(crate) fn free_port() -> Result<u16> {
     let context = || tr!("looking for a free port", "recherche d'un port libre", "al buscar un puerto libre");
     let listener = std::net::TcpListener::bind("127.0.0.1:0").map_err(io_err(context()))?;
     listener.local_addr().map(|a| a.port()).map_err(io_err(context()))
@@ -289,7 +302,7 @@ fn unknown_architecture(log: &str) -> Option<&str> {
 }
 
 /// The last lines of the server log, for error messages.
-fn log_tail(path: &Path) -> String {
+pub(crate) fn log_tail(path: &Path) -> String {
     let bytes = std::fs::read(path).unwrap_or_default();
     let start = bytes.len().saturating_sub(4096);
     let text = String::from_utf8_lossy(&bytes[start..]);

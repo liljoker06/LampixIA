@@ -146,6 +146,19 @@ pub(crate) struct Plan {
     pub assets: Vec<Asset>,
 }
 
+/// A build of `variant`, made of these archives.
+pub(crate) fn plan(tag: &str, variant: &str, assets: Vec<Asset>) -> Plan {
+    let described = BuildVariant {
+        id: variant.to_owned(),
+        label: label(variant),
+        backend: backend_of(variant).to_owned(),
+        size: assets.iter().map(|a| a.size).sum(),
+        recommended: false,
+        note: requirement(variant),
+    };
+    Plan { tag: tag.to_owned(), variant: described, assets }
+}
+
 fn backend_of(variant: &str) -> &str {
     variant.split('-').next().unwrap_or(variant)
 }
@@ -241,20 +254,17 @@ pub(crate) fn plans(release: &Release, platform: Platform, hw: &Hardware) -> Vec
                         .map(|(_, a)| (*a).clone()),
                 );
             }
-            let size = assets.iter().map(|a| a.size).sum();
-            let variant = BuildVariant {
-                id: name.variant.clone(),
-                label: label(&name.variant),
-                backend: backend_of(&name.variant).to_owned(),
-                size,
-                recommended: false,
-                note: requirement(&name.variant),
-            };
-            Plan { tag: release.tag_name.clone(), variant, assets }
+            plan(&release.tag_name, &name.variant, assets)
         })
         .collect();
 
-    if let Some((index, note)) = recommend(&plans, hw) {
+    rank(&mut plans, hw);
+    plans
+}
+
+/// Marks the variant to install here and puts it first.
+pub(crate) fn rank(plans: &mut [Plan], hw: &Hardware) {
+    if let Some((index, note)) = recommend(plans, hw) {
         plans[index].variant.recommended = true;
         plans[index].variant.note = Some(note);
     }
@@ -268,7 +278,6 @@ pub(crate) fn plans(release: &Release, platform: Platform, hw: &Hardware) -> Vec
         };
         (!p.variant.recommended, order, Reverse(version_of(&p.variant.id)), p.variant.id.clone())
     });
-    plans
 }
 
 /// Which variant to install, and why (in the current language).

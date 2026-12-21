@@ -1,7 +1,7 @@
-//! The built-in runtime: Djinio downloads the official llama.cpp build that suits
-//! the machine (CUDA, Vulkan, Metal or plain CPU), keeps a library of local GGUF
-//! models, and runs `llama-server` on one of them. Nothing is installed system-wide:
-//! everything lives in the app's data folder.
+//! The built-in engines: Djinio downloads the official build that suits the machine
+//! (CUDA, Vulkan, Metal or plain CPU), keeps a library of local models, and runs one of
+//! them: `llama-server` for those that write text, `sd-server` for those that make
+//! pictures. Nothing is installed system-wide: everything lives in the app's data folder.
 //!
 //! The GPU is never forced: `Device::Cpu` runs with no GPU at all, and hides the
 //! GPUs from the backend even when the installed build could use them.
@@ -9,8 +9,11 @@
 mod archive;
 mod builds;
 mod download;
+mod installer;
 mod library;
 mod llamacpp;
+mod pictures;
+mod sdcpp;
 mod server;
 mod storage;
 #[cfg(test)]
@@ -24,10 +27,13 @@ use std::{
 use djinio_i18n::{pick, tr};
 
 pub use builds::{BuildVariant, Builds};
-pub use library::{Library, LocalModel};
-pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
-pub use llamacpp::{InstalledBuild, LlamaCpp};
+pub use installer::InstalledBuild;
+pub use library::{Library, LocalModel, find_part};
+pub use llamacpp::LlamaCpp;
+pub use pictures::{Canvas, Painter, PictureServer, PictureSetup, Sketch, Stage};
+pub use sdcpp::SdCpp;
 pub use server::{LlamaServer, ServerOptions};
+pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
 
 /// Errors shown to the user as-is, with their cause, in the language of the
 /// moment they are displayed.
@@ -40,13 +46,16 @@ pub enum Error {
     Archive(String),
     Checksum { file: String },
     Size { file: String, expected: u64, actual: u64 },
-    NoBuild(String),
-    UnknownVariant(String),
-    NotInstalled,
-    ServerExited { status: String, log: String },
+    /// `engine`: "llama.cpp" or "stable-diffusion.cpp", here and below.
+    NoBuild(&'static str),
+    UnknownVariant { engine: &'static str, variant: String },
+    NotInstalled(&'static str),
+    ServerExited { engine: &'static str, status: String, log: String },
     /// llama.cpp doesn't know this kind of model.
     UnknownArchitecture(String),
-    ServerTimeout { seconds: u64, log: String },
+    ServerTimeout { engine: &'static str, seconds: u64, log: String },
+    /// The image engine refused or failed to make a picture.
+    Picture(String),
     Invalid(String),
     Cancelled,
     /// Hugging Face refused a file: gated repository, refused token… Shown as is.
@@ -84,23 +93,26 @@ impl fmt::Display for Error {
                 "{file} a une taille inattendue : {actual} octets au lieu de {expected}",
                 "{file} tiene un tamaño inesperado: {actual} bytes en lugar de {expected}",
             ),
-            Self::NoBuild(platform) => tr!(
-                "no llama.cpp build is published for this machine ({platform})",
-                "aucune version de llama.cpp publiée pour cette machine ({platform})",
-                "no hay ninguna versión de llama.cpp publicada para este equipo ({platform})",
-            ),
-            Self::UnknownVariant(variant) => tr!(
-                "unknown llama.cpp variant: {variant}",
-                "variante de llama.cpp inconnue : {variant}",
-                "variante de llama.cpp desconocida: {variant}",
-            ),
-            Self::NotInstalled => {
-                tr!("llama.cpp is not installed", "llama.cpp n'est pas installé", "llama.cpp no está instalado")
+            Self::NoBuild(engine) => {
+                let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
+                tr!(
+                    "no {engine} build is published for this machine ({os} {arch})",
+                    "aucune version de {engine} publiée pour cette machine ({os} {arch})",
+                    "no hay ninguna versión de {engine} publicada para este equipo ({os} {arch})",
+                )
             }
-            Self::ServerExited { status, log } => tr!(
-                "the llama.cpp server stopped while starting ({status}):\n{log}",
-                "le serveur llama.cpp s'est arrêté au démarrage ({status}) :\n{log}",
-                "el servidor de llama.cpp se detuvo al iniciarse ({status}):\n{log}",
+            Self::UnknownVariant { engine, variant } => tr!(
+                "unknown {engine} variant: {variant}",
+                "variante de {engine} inconnue : {variant}",
+                "variante de {engine} desconocida: {variant}",
+            ),
+            Self::NotInstalled(engine) => {
+                tr!("{engine} is not installed", "{engine} n'est pas installé", "{engine} no está instalado")
+            }
+            Self::ServerExited { engine, status, log } => tr!(
+                "the {engine} server stopped while starting ({status}):\n{log}",
+                "le serveur {engine} s'est arrêté au démarrage ({status}) :\n{log}",
+                "el servidor de {engine} se detuvo al iniciarse ({status}):\n{log}",
             ),
             Self::UnknownArchitecture(name) => tr!(
                 "llama.cpp can't run this model: it doesn't know its type, “{name}”. Either it isn't a model that writes \
@@ -111,10 +123,15 @@ impl fmt::Display for Error {
                 "llama.cpp no puede ejecutar este modelo: no conoce su tipo, «{name}». O no es un modelo que escribe \
                  texto, o es más reciente que tu llama.cpp: actualízalo en Motores o elige otro modelo.",
             ),
-            Self::ServerTimeout { seconds, log } => tr!(
-                "the llama.cpp server still does not answer after {seconds} s:\n{log}",
-                "le serveur llama.cpp ne répond toujours pas après {seconds} s :\n{log}",
-                "el servidor de llama.cpp sigue sin responder después de {seconds} s:\n{log}",
+            Self::ServerTimeout { engine, seconds, log } => tr!(
+                "the {engine} server still does not answer after {seconds} s:\n{log}",
+                "le serveur {engine} ne répond toujours pas après {seconds} s :\n{log}",
+                "el servidor de {engine} sigue sin responder después de {seconds} s:\n{log}",
+            ),
+            Self::Picture(reason) => tr!(
+                "the picture could not be made: {reason}",
+                "l'image n'a pas pu être créée : {reason}",
+                "no se pudo crear la imagen: {reason}",
             ),
             Self::Invalid(message) => message.clone(),
             Self::Cancelled => tr!("operation cancelled", "opération annulée", "operación cancelada"),

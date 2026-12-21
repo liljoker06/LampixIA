@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use djinio_core::{
-    AllowedCommand, Message, Mode, ModelRef, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
+    AllowedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
     system_prompt,
 };
 use djinio_git::RepoInfo;
@@ -26,7 +26,7 @@ use crate::{
     knowledge::KnowledgeState,
     models,
     modes::{Asked, Effort},
-    runner,
+    pictures, runner,
     state::AppState,
     tools::Toolsets,
     worktrees,
@@ -102,22 +102,26 @@ pub async fn delete_thread(
         }
         worktrees::remove_with_thread(&state, &thread_id).await?;
     }
-    Ok(state.store().delete_thread(&thread_id)?)
+    state.store().delete_thread(&thread_id)?;
+    pictures::forget(&state, &family);
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn discover_models(state: State<'_, AppState>) -> CmdResult<Vec<EndpointStatus>> {
     let mut endpoints = known_endpoints();
     endpoints.extend(models::djinio_endpoint(&state));
-    Ok(djinio_inference::discover(&state.http, &endpoints).await)
+    let mut found = djinio_inference::discover(&state.http, &endpoints).await;
+    found.extend(models::images_endpoint(&state));
+    Ok(found)
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SendResult {
-    user_message: Message,
-    assistant_message: Message,
-    thread: ThreadSummary,
+    pub user_message: Message,
+    pub assistant_message: Message,
+    pub thread: ThreadSummary,
 }
 
 /// What goes with the messages of a thread: the tools the model gets, and its instructions.
@@ -209,12 +213,17 @@ pub fn send_message(
     effort: Option<Effort>,
     // Whether the app may compact the conversation when it fills the context.
     auto_compact: Option<bool>,
+    // What to ask of an image model.
+    picture: Option<PictureOptions>,
 ) -> CmdResult<SendResult> {
     let content = content.trim().to_owned();
     if content.is_empty() {
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     refuse_sub_agent(&state, &thread_id)?;
+    if model.endpoint_id == models::IMAGES_ENDPOINT {
+        return Ok(pictures::launch(&app, thread_id, content, picture)?);
+    }
     let asked = Asked {
         web: web.unwrap_or(false),
         files: files.unwrap_or(false),
@@ -391,6 +400,13 @@ pub fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
                 "No hay ningún modelo cargado en el motor integrado: carga uno desde la página Motores.",
             ))
         });
+    }
+    if id == models::IMAGES_ENDPOINT {
+        return Err(anyhow!(pick(
+            "This model only makes pictures: choose one that writes text.",
+            "Ce modèle ne crée que des images : choisissez-en un qui écrit du texte.",
+            "Este modelo solo crea imágenes: elige uno que escriba texto.",
+        )));
     }
     known_endpoints()
         .into_iter()

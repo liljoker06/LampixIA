@@ -1,19 +1,22 @@
 //! Commands for the model hub (the Models page), the runtimes (the Runtimes
-//! page) and the built-in llama.cpp server.
+//! page) and the built-in server: llama.cpp, or stable-diffusion.cpp for the models
+//! that make pictures.
 
 use std::{fmt, time::Duration};
 
 use anyhow::{Context, anyhow, bail};
-use djinio_core::{RuntimeId, RuntimeStatus};
+use djinio_core::{Cancel, RuntimeId, RuntimeStatus};
 use djinio_hardware::{Device, Gpu, Hardware};
 use djinio_hub::{
-    Fit, FitInput, ModelDetail, ModelKind, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
-    estimated_q4_size,
+    Family, Fit, FitInput, ModelDetail, ModelKind, ModelSummary, PartRole, SearchQuery, SortBy, Verdict, estimate,
+    estimate_picture, estimated_q4_size, is_encoder,
 };
 use djinio_i18n::{pick, tr};
-use djinio_inference::{Endpoint, RuntimeKind};
+use djinio_inference::{Endpoint, EndpointStatus, RuntimeKind};
 use djinio_knowledge::{Capabilities, CatalogLicense, CatalogModel};
-use djinio_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
+use djinio_llama::{
+    Builds, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_part,
+};
 use djinio_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
@@ -22,13 +25,17 @@ use crate::{
     error::CmdResult,
     knowledge::{self, KnowledgeState},
     secrets,
-    state::{AppState, ServerInfo},
+    state::{AppState, Loaded, Server, ServerInfo},
     storage,
-    tasks::{Task, TaskKind},
+    tasks::{ProgressFn, Task, TaskKind},
 };
 
 /// Id of the built-in server in the model picker.
 pub const DJINIO_ENDPOINT: &str = "djinio";
+/// Its id while it holds an image model: what tells the two apart everywhere.
+pub const IMAGES_ENDPOINT: &str = "djinio-images";
+/// The engine of the image models.
+const SD: &str = "stable-diffusion.cpp";
 
 const SEARCH_LIMIT: u32 = 40;
 
@@ -70,17 +77,20 @@ pub struct HubHits {
     hits: Vec<HubHit>,
     /// How many models matched that Djinio can't run: video, voice…
     hidden: usize,
+    /// Made for adults: left out when nothing is searched for.
+    adult: usize,
 }
 
 #[tauri::command]
 pub async fn hub_search(
     state: State<'_, AppState>,
+    kind: ModelKind,
     text: String,
     sort: SortBy,
     context: u64,
     device: Device,
 ) -> CmdResult<HubHits> {
-    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT, kind: ModelKind::Text };
+    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT, kind };
     let token = state.hf_token().await;
     let (found, hardware) =
         tokio::join!(djinio_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
@@ -90,13 +100,14 @@ pub async fn hub_search(
         .into_iter()
         .map(|model| {
             let estimated_size = model.params.map(estimated_q4_size);
-            let fit = estimated_size.map(|weights| {
-                estimate(&hardware, &FitInput { weights, meta: None, params: model.params, context, device })
+            let fit = estimated_size.map(|weights| match Family::of_model(&model) {
+                Some(family) => estimate_picture(&hardware, weights, family, device),
+                None => estimate(&hardware, &FitInput { weights, meta: None, params: model.params, context, device }),
             });
             HubHit { model, estimated_size, fit }
         })
         .collect();
-    Ok(HubHits { hits, hidden: found.hidden })
+    Ok(HubHits { hits, hidden: found.hidden, adult: found.adult })
 }
 
 #[derive(Serialize)]
@@ -108,6 +119,69 @@ pub struct HubModel {
     installed: Installed,
     /// What the curated catalog says of it, when it is listed there.
     catalog: Option<CatalogInfo>,
+    /// What an image model needs; `None` when Djinio doesn't know its family.
+    image: Option<ImageNeeds>,
+}
+
+/// What it takes to run an image model, besides its own file.
+#[derive(Serialize)]
+pub struct ImageNeeds {
+    family: &'static str,
+    parts: Vec<ImagePart>,
+    engine: ImageEngine,
+}
+
+#[derive(Serialize)]
+pub struct ImageEngine {
+    name: &'static str,
+    installed: bool,
+    /// Of the build that suits this machine.
+    size: Option<u64>,
+}
+
+/// A piece that goes with image models: those of a family share it.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct ImagePart {
+    /// In the library: what it is there, or will be.
+    id: String,
+    role: &'static str,
+    name: &'static str,
+    repo: &'static str,
+    size: u64,
+    installed: bool,
+}
+
+fn image_parts(family: &Family, installed: &[LocalModel]) -> Vec<ImagePart> {
+    let parts = family.parts().into_iter().map(|part| {
+        let found = find_part(installed, part);
+        ImagePart {
+            id: found.map_or_else(|| djinio_llama::Library::id_for(part.repo, part.label), |model| model.id.clone()),
+            role: match part.role {
+                PartRole::Encoder => "encoder",
+                PartRole::Decoder => "decoder",
+            },
+            name: part.name,
+            repo: part.repo,
+            size: found.map_or(part.size, |model| model.size),
+            installed: found.is_some(),
+        }
+    });
+    parts.collect()
+}
+
+/// The family of an image model's page, which then only keeps the files Djinio can run: some
+/// repositories hold a text encoder, or another model, next to it.
+fn keep_family(detail: &mut ModelDetail) -> Option<&'static Family> {
+    if detail.summary.kind != ModelKind::Image
+        || is_encoder(detail.meta.as_ref().and_then(|meta| meta.architecture.as_deref()))
+    {
+        return None;
+    }
+    let (repo, base) = (&detail.summary.id, detail.summary.base_model.as_deref());
+    let of = |variant: &djinio_hub::Variant| Family::of(&variant.files.first()?.path, repo, base);
+    let family = detail.variants.iter().find_map(of)?;
+    detail.variants.retain(|variant| of(variant) == Some(family));
+    Some(family)
 }
 
 /// The catalog's own words on a model: what the hub search can't know.
@@ -158,12 +232,16 @@ pub async fn hub_model(
         }
     };
     let (detail, hardware, ollama_models) = tokio::join!(detail, state.hardware(false), ollama_models(&state));
-    let (detail, hardware) = (detail?, hardware?);
+    let (mut detail, hardware) = (detail?, hardware?);
+    let family = keep_family(&mut detail);
 
     let fits = detail
         .variants
         .iter()
         .map(|variant| {
+            if let Some(family) = family {
+                return estimate_picture(&hardware, variant.size, family, device);
+            }
             let input = FitInput {
                 weights: variant.size,
                 meta: detail.meta.as_ref(),
@@ -175,13 +253,19 @@ pub async fn hub_model(
         })
         .collect();
 
-    let djinio = state
-        .library
-        .list()?
-        .into_iter()
-        .filter(|m| m.repo.eq_ignore_ascii_case(&repo_id))
-        .map(|m| m.quant)
-        .collect();
+    let library = state.library.list()?;
+    let image = family.map(|family| ImageNeeds {
+        family: family.name,
+        parts: image_parts(family, &library),
+        engine: ImageEngine {
+            name: SD,
+            installed: state.sd.installed().is_some(),
+            size: state.sd.variants(&hardware).ok().and_then(|builds| {
+                builds.variants.iter().find(|variant| variant.recommended).map(|variant| variant.size)
+            }),
+        },
+    });
+    let djinio = library.into_iter().filter(|m| m.repo.eq_ignore_ascii_case(&repo_id)).map(|m| m.quant).collect();
     let pulled: Vec<String> =
         ollama_models.unwrap_or_default().into_iter().map(|m| m.name.to_lowercase()).collect();
     let ollama = detail
@@ -192,7 +276,7 @@ pub async fn hub_model(
         .collect();
 
     let catalog = listed.as_ref().map(CatalogInfo::of);
-    Ok(HubModel { detail, fits, installed: Installed { djinio, ollama }, catalog })
+    Ok(HubModel { detail, fits, installed: Installed { djinio, ollama }, catalog, image })
 }
 
 /// One model of the curated catalog, as its card shows it.
@@ -315,15 +399,18 @@ pub fn catalog_capabilities(knowledge: State<'_, KnowledgeState>) -> Vec<ModelCa
 
 #[tauri::command]
 pub async fn runtimes_status(state: State<'_, AppState>) -> CmdResult<Vec<RuntimeStatus>> {
-    let running = state.loaded().is_some();
-    let mut all = vec![state.llama.status(running)];
+    let running = state.loaded().as_ref().map(|loaded| loaded.info.kind);
+    let mut all = vec![
+        state.llama.status(running == Some(ModelKind::Text)),
+        state.sd.status(running == Some(ModelKind::Image)),
+    ];
     all.extend(state.engines.status_all().await);
     Ok(all)
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct LlamaVariants {
+pub struct RuntimeVariants {
     #[serde(flatten)]
     builds: Builds,
     installed: Option<InstalledBuildRef>,
@@ -336,16 +423,22 @@ pub struct InstalledBuildRef {
     backend: String,
 }
 
+/// The builds of a built-in runtime.
 #[tauri::command]
-pub async fn llama_variants(state: State<'_, AppState>) -> CmdResult<LlamaVariants> {
+pub async fn runtime_variants(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<RuntimeVariants> {
     let hardware = state.hardware(false).await?;
-    let builds = state.llama_builds(&hardware).await?;
-    let installed = state.llama.installed().map(|b| InstalledBuildRef {
-        tag: b.tag,
-        variant: b.variant,
-        backend: b.backend,
-    });
-    Ok(LlamaVariants { builds, installed })
+    let (builds, installed) = match id {
+        RuntimeId::LlamaCpp => (state.llama_builds(&hardware).await?, state.llama.installed()),
+        RuntimeId::StableDiffusionCpp => (state.sd.variants(&hardware)?, state.sd.installed()),
+        other => return Err(anyhow!("{} has no variants", runtime_name(other)).into()),
+    };
+    let installed = installed.map(|b| InstalledBuildRef { tag: b.tag, variant: b.variant, backend: b.backend });
+    Ok(RuntimeVariants { builds, installed })
+}
+
+/// The engines Djinio brings and runs itself.
+fn is_built_in(id: RuntimeId) -> bool {
+    matches!(id, RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp)
 }
 
 #[tauri::command]
@@ -356,18 +449,19 @@ pub async fn runtime_install(
     variant: Option<String>,
 ) -> CmdResult<String> {
     ensure_idle(&state, id)?;
-    if id == RuntimeId::LlamaCpp && state.llama.installed().is_some() {
-        // Switching to another build replaces the one the server may be running.
-        unload(&state).await;
-    }
+    // Switching to another build replaces the one the server may be running.
+    unload_from(&state, id).await;
     let hardware = state.hardware(false).await?;
-    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Installing {name}", "Installation {of_name}", "Instalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeInstall, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => {
                 llama.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
+            }
+            RuntimeId::StableDiffusionCpp => {
+                sd.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
             }
             other => engines.install(other, &*progress, &cancel).await?,
         }
@@ -380,16 +474,15 @@ pub async fn runtime_install(
 #[tauri::command]
 pub async fn runtime_uninstall(app: AppHandle, state: State<'_, AppState>, id: RuntimeId) -> CmdResult<String> {
     ensure_idle(&state, id)?;
-    if id == RuntimeId::LlamaCpp {
-        // The server's binary cannot be deleted while it runs (Windows).
-        unload(&state).await;
-    }
-    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    // The server's binary cannot be deleted while it runs (Windows).
+    unload_from(&state, id).await;
+    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Uninstalling {name}", "Désinstallation {of_name}", "Desinstalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUninstall, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => llama.uninstall().await?,
+            RuntimeId::StableDiffusionCpp => sd.uninstall().await?,
             other => engines.uninstall(other, &*progress, &cancel).await?,
         }
         Ok(())
@@ -400,17 +493,18 @@ pub async fn runtime_uninstall(app: AppHandle, state: State<'_, AppState>, id: R
 #[tauri::command]
 pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: RuntimeId) -> CmdResult<String> {
     ensure_idle(&state, id)?;
-    if id == RuntimeId::LlamaCpp {
-        unload(&state).await;
-    }
+    unload_from(&state, id).await;
     let hardware = state.hardware(false).await?;
-    let (llama, engines) = (state.llama.clone(), state.engines.clone());
+    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Updating {name}", "Mise à jour {of_name}", "Actualización de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUpdate, title, runtime_subject(id), move |progress, cancel| async move {
         match id {
             RuntimeId::LlamaCpp => {
                 llama.update(&hardware, &*progress, &cancel).await?;
+            }
+            RuntimeId::StableDiffusionCpp => {
+                sd.update(&hardware, &*progress, &cancel).await?;
             }
             other => engines.update(other, &*progress, &cancel).await?,
         }
@@ -422,7 +516,7 @@ pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: Runt
 
 #[tauri::command]
 pub async fn runtime_start(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<()> {
-    if id == RuntimeId::LlamaCpp {
+    if is_built_in(id) {
         return Err(anyhow!(pick(
             "The built-in runtime starts when you load an installed model (Runtimes page).",
             "Le moteur intégré démarre quand vous chargez un modèle installé (page Moteurs).",
@@ -435,8 +529,8 @@ pub async fn runtime_start(state: State<'_, AppState>, id: RuntimeId) -> CmdResu
 
 #[tauri::command]
 pub async fn runtime_stop(state: State<'_, AppState>, id: RuntimeId) -> CmdResult<()> {
-    if id == RuntimeId::LlamaCpp {
-        unload(&state).await;
+    if is_built_in(id) {
+        unload_from(&state, id).await;
         return Ok(());
     }
     Ok(state.engines.stop(id).await?)
@@ -472,8 +566,9 @@ pub async fn model_install(
     let http = state.http.clone();
     let task = match target {
         Target::Djinio => {
-            let detail = state.model_detail(&repo_id).await?;
-            refuse_other_kinds(detail.summary.kind)?;
+            let mut detail = state.model_detail(&repo_id).await?;
+            let family = keep_family(&mut detail);
+            runnable(detail.summary.kind, family)?;
             let variant = detail
                 .variants
                 .iter()
@@ -488,6 +583,10 @@ pub async fn model_install(
                 })?;
             let library = state.library.clone();
             let token = state.hf_token().await;
+            let rest = match family {
+                Some(family) => Some(Rest::of(&state, family).await?),
+                None => None,
+            };
             let name = &detail.summary.name;
             let of_name = of(name);
             let title = tr!(
@@ -499,9 +598,16 @@ pub async fn model_install(
             storage::refuse_while_moving(&state)?;
             state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
                 let token = token.as_deref();
+                if let Some(rest) = &rest {
+                    library.room_for(rest.family, Some((&detail.summary.id, &variant)))?;
+                }
                 library
                     .install(&http, &detail.summary, &variant, detail.meta.as_ref(), token, &*progress, &cancel)
                     .await?;
+                // Last, so that a download stopped on the way still shows what it was for.
+                if let Some(rest) = rest {
+                    rest.install(token, &progress, &cancel).await?;
+                }
                 Ok(())
             })?
         }
@@ -523,14 +629,78 @@ pub async fn model_install(
     Ok(task)
 }
 
+/// What an image model needs besides its own file: its pieces, and the engine.
+struct Rest {
+    family: &'static Family,
+    library: djinio_llama::Library,
+    sd: djinio_llama::SdCpp,
+    http: reqwest::Client,
+    hardware: Hardware,
+}
+
+impl Rest {
+    /// Fails when there is no engine for this machine: better known before the download.
+    async fn of(state: &AppState, family: &'static Family) -> anyhow::Result<Self> {
+        let hardware = state.hardware(false).await?;
+        if state.sd.installed().is_none() {
+            state.sd.variants(&hardware)?;
+        }
+        Ok(Self { family, library: state.library.clone(), sd: state.sd.clone(), http: state.http.clone(), hardware })
+    }
+
+    /// Downloads what isn't there yet.
+    async fn install(self, token: Option<&str>, progress: &ProgressFn, cancel: &Cancel) -> anyhow::Result<()> {
+        for part in self.family.parts() {
+            self.library.install_part(&self.http, part, token, &**progress, cancel).await?;
+        }
+        if self.sd.installed().is_none() {
+            self.sd.install(None, &self.hardware, &**progress, cancel).await?;
+        }
+        Ok(())
+    }
+}
+
+/// Downloads what an installed image model lacks to run.
+#[tauri::command]
+pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id: String) -> CmdResult<String> {
+    let model = state.library.get(&model_id)?.ok_or_else(|| not_found(&model_id))?;
+    let family = model.family();
+    runnable(model.kind, family)?;
+    let family = family.ok_or_else(|| anyhow!("{model_id} lacks nothing"))?;
+    let rest = Rest::of(&state, family).await?;
+    let token = state.hf_token().await;
+    let (name, quant) = (short_name(&model.repo), &model.quant);
+    let title = tr!(
+        "Downloading what {name} ({quant}) needs",
+        "Téléchargement de ce qu'il faut à {name} ({quant})",
+        "Descarga de lo que necesita {name} ({quant})",
+    );
+    let subject = format!("model:{}:{}:{quant}", Target::Djinio, model.repo);
+    storage::refuse_while_moving(&state)?;
+    let task = state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
+        rest.library.room_for(family, None)?;
+        rest.install(token.as_deref(), &progress, &cancel).await
+    })?;
+    Ok(task)
+}
+
 /// Said before gigabytes are downloaded, or read, for nothing.
-fn refuse_other_kinds(kind: ModelKind) -> anyhow::Result<()> {
+fn runnable(kind: ModelKind, family: Option<&Family>) -> anyhow::Result<()> {
     match kind {
         ModelKind::Text => Ok(()),
+        ModelKind::Image if family.is_some() => Ok(()),
         ModelKind::Image => bail!(pick(
-            "This model makes pictures: Djinio only runs models that write text for now.",
-            "Ce modèle crée des images : Djinio ne lance pour l'instant que des modèles qui écrivent du texte.",
-            "Este modelo crea imágenes: por ahora Djinio solo ejecuta modelos que escriben texto.",
+            "Djinio doesn't know how to run this image model yet: it is of a kind that needs other pieces, or it changes \
+             pictures instead of making them.",
+            "Djinio ne sait pas encore lancer ce modèle d'images : il est d'un type qui demande d'autres pièces, ou il \
+             modifie des images au lieu d'en créer.",
+            "Djinio todavía no sabe ejecutar este modelo de imágenes: es de un tipo que necesita otras piezas, o modifica \
+             imágenes en lugar de crearlas.",
+        )),
+        ModelKind::Part => bail!(pick(
+            "This file is a piece of image models: load one of them instead.",
+            "Ce fichier est une pièce de modèles d'images : chargez plutôt l'un d'eux.",
+            "Este archivo es una pieza de modelos de imágenes: carga uno de ellos.",
         )),
         ModelKind::Other => bail!(pick(
             "This model doesn't write text (it is for video, voice, search…): Djinio can't run it.",
@@ -542,15 +712,60 @@ fn refuse_other_kinds(kind: ModelKind) -> anyhow::Result<()> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Installation {
+    #[serde(flatten)]
+    model: LocalModel,
+    /// For a model that makes pictures.
+    image: Option<LocalImage>,
+    /// The installed image models this one is a piece of, by name.
+    used_by: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalImage {
+    /// `None` when Djinio can't run it.
+    family: Option<&'static str>,
+    parts: Vec<ImagePart>,
+    engine_missing: bool,
+}
+
+/// The installed models, with what ties them together.
+fn installations(models: &[LocalModel], engine_missing: bool) -> Vec<Installation> {
+    let images: Vec<(&LocalModel, &Family)> = models.iter().filter_map(|m| Some((m, m.family()?))).collect();
+    let installation = |model: &LocalModel| {
+        let uses = |family: &Family| {
+            family.parts().iter().any(|part| find_part(models, part).is_some_and(|piece| piece.id == model.id))
+        };
+        let mut used_by: Vec<String> =
+            images.iter().filter(|(_, family)| uses(family)).map(|(m, _)| short_name(&m.repo).to_owned()).collect();
+        used_by.sort_unstable();
+        used_by.dedup();
+        let family = model.family();
+        Installation {
+            image: (model.kind == ModelKind::Image).then(|| LocalImage {
+                family: family.map(|family| family.name),
+                parts: family.map(|family| image_parts(family, models)).unwrap_or_default(),
+                engine_missing,
+            }),
+            used_by,
+            model: model.clone(),
+        }
+    };
+    models.iter().map(installation).collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LocalModels {
-    djinio: Vec<LocalModel>,
+    djinio: Vec<Installation>,
     ollama: Vec<OllamaModel>,
     ollama_reachable: bool,
 }
 
 #[tauri::command]
 pub async fn local_models(state: State<'_, AppState>) -> CmdResult<LocalModels> {
-    let djinio = state.library.list()?;
+    let djinio = installations(&state.library.list()?, state.sd.installed().is_none());
     let (ollama, ollama_reachable) = match ollama_models(&state).await {
         Some(models) => (models, true),
         None => (Vec::new(), false),
@@ -571,7 +786,7 @@ pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String
                 ))
                 .into());
             }
-            let served = state.loaded().as_ref().is_some_and(|(info, _)| info.model_id == id);
+            let served = state.loaded().as_ref().is_some_and(|loaded| loaded.files_of.contains(&id));
             if served {
                 unload(&state).await;
             }
@@ -594,7 +809,7 @@ pub async fn server_status(state: State<'_, AppState>) -> CmdResult<Option<Serve
         *server = None;
         *state.loaded() = None;
     }
-    Ok(state.loaded().as_ref().map(|(info, _)| info.clone()))
+    Ok(state.loaded().as_ref().map(|loaded| loaded.info.clone()))
 }
 
 #[tauri::command]
@@ -609,6 +824,124 @@ pub async fn server_load(
 
 async fn load(state: &AppState, model_id: String, device: Device, context: u32) -> anyhow::Result<ServerInfo> {
     storage::refuse_while_moving(state)?;
+    let model = state.library.get(&model_id)?.ok_or_else(|| not_found(&model_id))?;
+    let family = model.family();
+    runnable(model.kind, family)?;
+    match family {
+        Some(family) => load_images(state, model, family, device).await,
+        None => load_text(state, model, device, context).await,
+    }
+}
+
+fn not_found(model_id: &str) -> anyhow::Error {
+    anyhow!(tr!("Model not found: {model_id}", "Modèle introuvable : {model_id}", "Modelo no encontrado: {model_id}"))
+}
+
+/// Stops the model at work, so that the next one finds its memory free.
+async fn make_room(state: &AppState, server: &mut Option<Server>) {
+    let Some(old) = server.take() else { return };
+    *state.loaded() = None;
+    if let Err(error) = old.stop().await {
+        eprintln!("djinio: the built-in server did not stop cleanly: {error:#}");
+    }
+    // Let the driver release the memory before measuring it again.
+    tokio::time::sleep(Duration::from_millis(400)).await;
+}
+
+fn no_gpu() -> anyhow::Error {
+    anyhow!(pick(
+        "No usable GPU was found: choose Auto or CPU.",
+        "Aucun GPU utilisable n'a été détecté : choisissez Auto ou CPU.",
+        "No se detectó ninguna GPU utilizable: elige Auto o CPU.",
+    ))
+}
+
+fn logs_folder(state: &AppState) -> anyhow::Result<std::path::PathBuf> {
+    let logs = state.data_dir.join("logs");
+    std::fs::create_dir_all(&logs).with_context(|| {
+        pick(
+            "Could not create the logs folder",
+            "Impossible de créer le dossier des journaux",
+            "No se pudo crear la carpeta de registros",
+        )
+    })?;
+    Ok(logs)
+}
+
+fn alias(model: &LocalModel) -> String {
+    format!("{}:{}", short_name(&model.repo), model.quant)
+}
+
+/// Loads a model that makes pictures, with the two pieces that go with it.
+async fn load_images(
+    state: &AppState,
+    model: LocalModel,
+    family: &'static Family,
+    device: Device,
+) -> anyhow::Result<ServerInfo> {
+    let build = state.sd.installed().ok_or_else(|| {
+        anyhow!(pick(
+            "The engine that makes the pictures isn't installed: download what is missing first (Runtimes page).",
+            "Le moteur qui crée les images n'est pas installé : téléchargez d'abord ce qui manque (page Moteurs).",
+            "El motor que crea las imágenes no está instalado: descarga primero lo que falta (página Motores).",
+        ))
+    })?;
+    let installed = state.library.list()?;
+    let piece = |part: &djinio_hub::Part| {
+        let name = part.name;
+        find_part(&installed, part).ok_or_else(|| {
+            anyhow!(tr!(
+                "This model needs {name}, which isn't there: download what is missing first (Runtimes page).",
+                "Ce modèle a besoin de {name}, qui n'est pas là : téléchargez d'abord ce qui manque (page Moteurs).",
+                "Este modelo necesita {name}, que no está: descarga primero lo que falta (página Motores).",
+            ))
+        })
+    };
+    let (encoder, decoder) = (piece(family.encoder)?, piece(family.decoder)?);
+
+    let mut server = state.server.lock().await;
+    make_room(state, &mut server).await;
+    let hardware = state.hardware(true).await?;
+    let fit = estimate_picture(&hardware, model.size, family, device);
+    let device = match fit.verdict {
+        Verdict::NoGpu => return Err(no_gpu()),
+        Verdict::TooBig => {
+            let needed = gib(fit.needed);
+            bail!(tr!(
+                "Not enough memory: this model needs about {needed}. Try a lighter version of it.",
+                "Mémoire insuffisante : ce modèle demande environ {needed}. Essayez une version plus légère.",
+                "Memoria insuficiente: este modelo necesita unos {needed}. Prueba una versión más ligera.",
+            ))
+        }
+        Verdict::Cpu => Device::Cpu,
+        Verdict::Gpu | Verdict::Hybrid => device,
+    };
+    let setup = PictureSetup {
+        model: model.path.clone(),
+        encoder: encoder.path.clone(),
+        decoder: decoder.path.clone(),
+        family,
+        device,
+    };
+    let started = PictureServer::start(&build, setup, &logs_folder(state)?.join("sd-server.log")).await?;
+
+    let alias = alias(&model);
+    let files_of = vec![model.id.clone(), encoder.id.clone(), decoder.id.clone()];
+    let port = started.port();
+    let info =
+        ServerInfo { model_id: model.id, alias, kind: ModelKind::Image, device, context: 0, gpu_layers: 0, port };
+    let endpoint = Endpoint::new(
+        IMAGES_ENDPOINT,
+        RuntimeKind::StableDiffusionCpp,
+        "Djinio (stable-diffusion.cpp)",
+        format!("http://127.0.0.1:{port}"),
+    );
+    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: Some(started.painter()), files_of });
+    *server = Some(Server::Pictures(started));
+    Ok(info)
+}
+
+async fn load_text(state: &AppState, model: LocalModel, device: Device, context: u32) -> anyhow::Result<ServerInfo> {
     let build = state
         .llama
         .installed()
@@ -619,24 +952,13 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
                 "Instala primero el motor llama.cpp integrado (página Motores).",
             ))
         })?;
-    let model = state.library.get(&model_id)?.ok_or_else(|| {
-        anyhow!(tr!("Model not found: {model_id}", "Modèle introuvable : {model_id}", "Modelo no encontrado: {model_id}"))
-    })?;
-    refuse_other_kinds(model.kind)?;
     let context = match model.meta.as_ref().and_then(|m| m.context_length) {
         Some(max) if max > 0 => context.min(u32::try_from(max).unwrap_or(u32::MAX)),
         _ => context,
     };
 
     let mut server = state.server.lock().await;
-    if let Some(old) = server.take() {
-        *state.loaded() = None;
-        if let Err(error) = old.stop().await {
-            eprintln!("djinio: llama-server did not stop cleanly: {error:#}");
-        }
-        // Let the driver release the memory before measuring it again.
-        tokio::time::sleep(Duration::from_millis(400)).await;
-    }
+    make_room(state, &mut server).await;
 
     // Free memory is measured now, not when the app started.
     let hardware = state.hardware(true).await?;
@@ -652,11 +974,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     );
     let gpu_layers = match (device, fit.verdict) {
         (Device::Cpu, _) | (_, Verdict::Cpu) => Some(0),
-        (_, Verdict::NoGpu) => bail!(pick(
-            "No usable GPU was found: choose Auto or CPU.",
-            "Aucun GPU utilisable n'a été détecté : choisissez Auto ou CPU.",
-            "No se detectó ninguna GPU utilizable: elige Auto o CPU.",
-        )),
+        (_, Verdict::NoGpu) => return Err(no_gpu()),
         (_, Verdict::TooBig) => {
             let needed = gib(fit.needed);
             bail!(tr!(
@@ -675,15 +993,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     };
     let all_layers = model.meta.as_ref().and_then(|m| m.block_count).map(|n| n + 1);
 
-    let logs = state.data_dir.join("logs");
-    std::fs::create_dir_all(&logs).with_context(|| {
-        pick(
-            "Could not create the logs folder",
-            "Impossible de créer le dossier des journaux",
-            "No se pudo crear la carpeta de registros",
-        )
-    })?;
-    let alias = format!("{}:{}", short_name(&model.repo), model.quant);
+    let alias = alias(&model);
     let options = ServerOptions {
         model_path: model.path.clone(),
         alias: alias.clone(),
@@ -692,19 +1002,21 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
         gpu_layers,
         threads: None,
     };
-    let started = LlamaServer::start(&build, options, &logs.join("llama-server.log")).await?;
+    let started = LlamaServer::start(&build, options, &logs_folder(state)?.join("llama-server.log")).await?;
 
+    let files_of = vec![model.id.clone()];
     let info = ServerInfo {
-        model_id,
+        model_id: model.id,
         alias,
+        kind: ModelKind::Text,
         device,
         context,
         gpu_layers: all_layers.map_or(started.gpu_layers(), |n| started.gpu_layers().min(n)),
         port: started.port(),
     };
     let endpoint = Endpoint::new(DJINIO_ENDPOINT, RuntimeKind::LlamaCpp, "Djinio (llama.cpp)", started.base_url());
-    *state.loaded() = Some((info.clone(), endpoint));
-    *server = Some(started);
+    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: None, files_of });
+    *server = Some(Server::Text(started));
     Ok(info)
 }
 
@@ -717,18 +1029,39 @@ pub async fn server_unload(state: State<'_, AppState>) -> CmdResult<()> {
 /// Stops the built-in server, if any. Never fails: a server that will not stop
 /// cleanly is killed when dropped.
 pub async fn unload(state: &AppState) {
+    stop(state, |_| true).await;
+}
+
+/// The same when it is this engine that runs: the other one can go on.
+async fn unload_from(state: &AppState, id: RuntimeId) {
+    stop(state, |server| server.engine() == id).await;
+}
+
+async fn stop(state: &AppState, concerned: impl Fn(&Server) -> bool) {
     let mut server = state.server.lock().await;
+    let Some(running) = server.take_if(|server| concerned(server)) else { return };
     *state.loaded() = None;
-    if let Some(running) = server.take()
-        && let Err(error) = running.stop().await
-    {
-        eprintln!("djinio: llama-server did not stop cleanly: {error:#}");
+    if let Err(error) = running.stop().await {
+        eprintln!("djinio: the built-in server did not stop cleanly: {error:#}");
     }
 }
 
-/// The built-in endpoint, when a model is loaded.
+/// The built-in endpoint, when a model that writes is loaded.
 pub fn djinio_endpoint(state: &AppState) -> Option<Endpoint> {
-    state.loaded().as_ref().map(|(_, endpoint)| endpoint.clone())
+    let loaded = state.loaded();
+    loaded.as_ref().filter(|loaded| loaded.info.kind == ModelKind::Text).map(|loaded| loaded.endpoint.clone())
+}
+
+/// The built-in server while it holds an image model, as the model picker lists it. It has
+/// no list of models to ask for.
+pub fn images_endpoint(state: &AppState) -> Option<EndpointStatus> {
+    let loaded = state.loaded();
+    loaded.as_ref().filter(|loaded| loaded.painter.is_some()).map(|loaded| EndpointStatus {
+        endpoint: loaded.endpoint.clone(),
+        online: true,
+        models: vec![loaded.info.alias.clone()],
+        error: None,
+    })
 }
 
 // ---------------------------------------------------------------- Hugging Face token
@@ -821,6 +1154,7 @@ pub fn task_cancel(state: State<'_, AppState>, task_id: String) {
 fn runtime_name(id: RuntimeId) -> &'static str {
     match id {
         RuntimeId::LlamaCpp => "llama.cpp",
+        RuntimeId::StableDiffusionCpp => SD,
         RuntimeId::Ollama => "Ollama",
         RuntimeId::LmStudio => "LM Studio",
         RuntimeId::Vllm => "vLLM",
@@ -831,6 +1165,7 @@ fn runtime_name(id: RuntimeId) -> &'static str {
 fn runtime_subject(id: RuntimeId) -> String {
     let id = match id {
         RuntimeId::LlamaCpp => "llama-cpp",
+        RuntimeId::StableDiffusionCpp => "stable-diffusion-cpp",
         RuntimeId::Ollama => "ollama",
         RuntimeId::LmStudio => "lm-studio",
         RuntimeId::Vllm => "vllm",
@@ -895,6 +1230,39 @@ mod tests {
     fn subjects_use_the_ipc_ids() {
         assert_eq!(runtime_subject(RuntimeId::LmStudio), "runtime:lm-studio");
         assert_eq!(runtime_subject(RuntimeId::LlamaCpp), "runtime:llama-cpp");
+    }
+
+    #[test]
+    fn an_image_model_tells_its_pieces_and_they_tell_who_uses_them() {
+        let model = |repo: &str, quant: &str, file: &str, kind| LocalModel {
+            id: djinio_llama::Library::id_for(repo, quant),
+            repo: repo.into(),
+            quant: quant.into(),
+            size: 5,
+            path: file.into(),
+            files: vec![file.into()],
+            meta: None,
+            kind,
+            params: None,
+            base_model: None,
+            installed_at: 1,
+        };
+        let turbo = model("someone/Z-Image-Turbo-GGUF", "Q4_0", "z_image_turbo-Q4_0.gguf", ModelKind::Image);
+        let family = turbo.family().unwrap();
+        let encoder = model(family.encoder.repo, "Q8_0", "encoder-Q8_0.gguf", ModelKind::Text);
+        let unknown = model("someone/Tomorrow", "Q4_0", "tomorrow.gguf", ModelKind::Image);
+
+        let all = installations(&[turbo, encoder.clone(), unknown], true);
+        let image = all[0].image.as_ref().unwrap();
+        assert_eq!((image.family, image.engine_missing), (Some("Z-Image Turbo"), true));
+        assert_eq!(
+            image.parts.iter().map(|p| (p.role, p.installed, p.size)).collect::<Vec<_>>(),
+            [("encoder", true, 5), ("decoder", false, family.decoder.size)]
+        );
+        assert_eq!(image.parts[0].id, encoder.id, "the version that is there");
+        assert_eq!(all[1].used_by, ["Z-Image-Turbo-GGUF"]);
+        assert!(all[1].image.is_none() && all[0].used_by.is_empty());
+        assert!(all[2].image.as_ref().is_some_and(|image| image.family.is_none() && image.parts.is_empty()));
     }
 
     #[test]

@@ -13,6 +13,8 @@ export default defineMessages({
     showPanel: "Show panel",
     intro:
       "Chat with an open-weight model running on this machine. It gets today's date and the project's context with every message.",
+    introPictures:
+      "Describe a picture: the model makes it on this machine. Each message is a new description, it doesn't read the ones before.",
     startTitle: "Get started",
     startBody: "Two steps to chat with a model on this computer.",
     runtimeStep: "Install the built-in runtime",
@@ -25,6 +27,7 @@ export default defineMessages({
     browseModels: "Browse models",
     loadStep: "Load your model",
     loadHint: "{name} is downloaded: load it to start chatting.",
+    loadPicturesHint: "{name} is downloaded: load it to make pictures.",
     loadModel: "Load the model",
     loadingModel: "Loading…",
     otherRuntimes: "Already using Ollama or LM Studio? Start it, then click ⟳ at the bottom of the sidebar.",
@@ -64,6 +67,8 @@ export default defineMessages({
     showPanel: "Afficher le panneau",
     intro:
       "Discutez avec un modèle open-weight qui tourne sur cette machine. Il reçoit la date du jour et le contexte du projet à chaque message.",
+    introPictures:
+      "Décrivez une image : le modèle la crée sur cette machine. Chaque message est une nouvelle description, il ne lit pas les précédents.",
     startTitle: "Pour commencer",
     startBody: "Deux étapes pour discuter avec un modèle sur cet ordinateur.",
     runtimeStep: "Installer le moteur intégré",
@@ -76,6 +81,7 @@ export default defineMessages({
     browseModels: "Parcourir les modèles",
     loadStep: "Charger votre modèle",
     loadHint: "{name} est téléchargé : chargez-le pour commencer à discuter.",
+    loadPicturesHint: "{name} est téléchargé : chargez-le pour faire des images.",
     loadModel: "Charger le modèle",
     loadingModel: "Chargement…",
     otherRuntimes: "Vous utilisez déjà Ollama ou LM Studio ? Lancez-le, puis cliquez sur ⟳ en bas de la barre latérale.",
@@ -115,6 +121,8 @@ export default defineMessages({
     showPanel: "Mostrar panel",
     intro:
       "Chatea con un modelo de pesos abiertos que se ejecuta en este equipo. Recibe la fecha de hoy y el contexto del proyecto con cada mensaje.",
+    introPictures:
+      "Describe una imagen: el modelo la crea en este equipo. Cada mensaje es una descripción nueva, no lee las anteriores.",
     startTitle: "Primeros pasos",
     startBody: "Dos pasos para chatear con un modelo en este equipo.",
     runtimeStep: "Instala el motor integrado",
@@ -127,6 +135,7 @@ export default defineMessages({
     browseModels: "Ver modelos",
     loadStep: "Carga tu modelo",
     loadHint: "{name} ya está descargado: cárgalo para empezar a chatear.",
+    loadPicturesHint: "{name} ya está descargado: cárgalo para hacer imágenes.",
     loadModel: "Cargar el modelo",
     loadingModel: "Cargando…",
     otherRuntimes: "¿Ya usas Ollama o LM Studio? Inícialo y haz clic en ⟳ en la parte inferior de la barra lateral.",

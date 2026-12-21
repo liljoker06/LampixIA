@@ -2,14 +2,17 @@ import { type StoreApi, type UseBoundStore, create } from "zustand";
 import { backendLanguage, i18n, useI18n } from "../i18n";
 import { api, onTaskEvent } from "./api";
 import { errorText } from "./format";
+import { useHub } from "./hub";
+import { IMAGE_ENDPOINT } from "./picture";
 import { useStorage } from "./storage";
 import { useApp } from "./store";
 import type {
   Device,
-  LlamaVariants,
+  LocalModel,
   LocalModels,
   RuntimeId,
   RuntimeStatus,
+  RuntimeVariants,
   ServerInfo,
   Target,
   Task,
@@ -32,6 +35,13 @@ export const runtimeSubject = (id: RuntimeId) => `runtime:${id}`;
 /** Task subject of a model download, as the backend writes it (`models.rs`). */
 export const modelSubject = (repoId: string, quant: string, target: Target) => `model:${target}:${repoId}:${quant}`;
 
+/** The runtime that makes pictures. */
+export const IMAGE_ENGINE: RuntimeId = "stable-diffusion-cpp";
+
+/** The runtimes in Djinio's own folder, installed by choosing one of their builds. */
+const BUILT_IN: RuntimeId[] = ["llama-cpp", IMAGE_ENGINE];
+export const isBuiltIn = (id: RuntimeId) => BUILT_IN.includes(id);
+
 /** Ollama's name for a GGUF pulled from Hugging Face. */
 export const ollamaName = (repoId: string, quant: string) => `hf.co/${repoId}:${quant}`;
 
@@ -39,9 +49,10 @@ interface EnginesState {
   runtimes: RuntimeStatus[];
   runtimesLoading: boolean;
   runtimesError: string | null;
-  llama: LlamaVariants | null;
-  llamaLoading: boolean;
-  llamaError: string | null;
+  /** The builds of the built-in runtimes, read when their card is shown. */
+  variants: Partial<Record<RuntimeId, RuntimeVariants>>;
+  variantsLoading: Partial<Record<RuntimeId, boolean>>;
+  variantsError: Partial<Record<RuntimeId, string>>;
   local: LocalModels | null;
   localLoading: boolean;
   localError: string | null;
@@ -55,7 +66,7 @@ interface EnginesState {
 
   init(): Promise<void>;
   refreshRuntimes(): Promise<void>;
-  loadVariants(): Promise<void>;
+  loadVariants(id: RuntimeId): Promise<void>;
   refreshLocal(): Promise<void>;
   refreshServer(): Promise<void>;
   install(id: RuntimeId, variant?: string): Promise<void>;
@@ -64,6 +75,8 @@ interface EnginesState {
   start(id: RuntimeId): Promise<void>;
   stop(id: RuntimeId): Promise<void>;
   installModel(repoId: string, quant: string, target: Target): Promise<void>;
+  /** Downloads what an installed image model lacks to run. */
+  completeModel(model: LocalModel): Promise<void>;
   deleteModel(target: Target, id: string): Promise<void>;
   load(modelId: string, device: Device, context: number): Promise<void>;
   unload(): Promise<void>;
@@ -74,7 +87,7 @@ interface EnginesState {
 let started = false;
 let runtimesSeq = 0;
 let localSeq = 0;
-let llamaSeq = 0;
+const variantsSeq: Partial<Record<RuntimeId, number>> = {};
 
 function sortTasks(tasks: Task[]): Task[] {
   const running = tasks.filter((t) => !isFinal(t)).sort((a, b) => b.startedAt - a.startedAt);
@@ -114,12 +127,24 @@ function finished(task: Task) {
   } else if (task.kind === "model-install") {
     void engines.refreshLocal();
     void app.discover(); // a model pulled into Ollama shows up in the picker
+    // The first image model brings its engine along.
+    if (engines.runtimes.some((r) => r.id === IMAGE_ENGINE && !r.installed)) {
+      void engines.refreshRuntimes();
+      if (engines.variants[IMAGE_ENGINE]) void engines.loadVariants(IMAGE_ENGINE);
+    }
+    refreshNeeds();
   } else {
     void engines.refreshRuntimes();
-    if (task.subject === runtimeSubject("llama-cpp")) void engines.loadVariants();
+    for (const id of BUILT_IN) if (task.subject === runtimeSubject(id)) void engines.loadVariants(id);
+    refreshNeeds();
     void engines.refreshLocal(); // Ollama models appear or vanish with Ollama itself
     void app.discover();
   }
+}
+
+/** The image model shown in the hub says which of its pieces are here: read it again when they change. */
+function refreshNeeds() {
+  if (useHub.getState().detail?.image) void useHub.getState().loadDetail();
 }
 
 /** Starts a background task and shows it at once, before its first event. */
@@ -148,6 +173,13 @@ async function startTask(kind: TaskKind, subject: string, title: string, run: ()
   }
 }
 
+/** The message box goes to the image model just loaded. */
+function pickImages() {
+  const { endpoints, setModel } = useApp.getState();
+  const model = endpoints.find((e) => e.online && e.endpoint.id === IMAGE_ENDPOINT)?.models[0];
+  if (model) setModel({ endpointId: IMAGE_ENDPOINT, model });
+}
+
 const runtimeName = (id: RuntimeId): string =>
   useEngines.getState().runtimes.find((r) => r.id === id)?.name ?? id;
 
@@ -156,9 +188,9 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   runtimes: [],
   runtimesLoading: false,
   runtimesError: null,
-  llama: null,
-  llamaLoading: false,
-  llamaError: null,
+  variants: {},
+  variantsLoading: {},
+  variantsError: {},
   local: null,
   localLoading: false,
   localError: null,
@@ -200,16 +232,21 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     }
   },
 
-  async loadVariants() {
-    const seq = ++llamaSeq;
-    set({ llamaLoading: true, llamaError: null });
+  async loadVariants(id) {
+    const seq = (variantsSeq[id] ?? 0) + 1;
+    variantsSeq[id] = seq;
+    const latest = () => seq === variantsSeq[id];
+    set((s) => ({
+      variantsLoading: { ...s.variantsLoading, [id]: true },
+      variantsError: { ...s.variantsError, [id]: undefined },
+    }));
     try {
-      const llama = await api.llamaVariants();
-      if (seq === llamaSeq) set({ llama });
+      const variants = await api.runtimeVariants(id);
+      if (latest()) set((s) => ({ variants: { ...s.variants, [id]: variants } }));
     } catch (error) {
-      if (seq === llamaSeq) set({ llamaError: errorText(error) });
+      if (latest()) set((s) => ({ variantsError: { ...s.variantsError, [id]: errorText(error) } }));
     } finally {
-      if (seq === llamaSeq) set({ llamaLoading: false });
+      if (latest()) set((s) => ({ variantsLoading: { ...s.variantsLoading, [id]: false } }));
     }
   },
 
@@ -273,6 +310,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
       set((s) => ({ pending: { ...s.pending, [id]: undefined } }));
       await get().refreshRuntimes();
       void get().refreshLocal();
+      if (isBuiltIn(id)) void get().refreshServer();
       void useApp.getState().discover();
     }
   },
@@ -285,6 +323,14 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     );
   },
 
+  completeModel(model) {
+    const name = `${model.repo.split("/").pop() ?? model.repo} ${model.quant}`;
+    const title = i18n().t("tasks.completing", { name });
+    return startTask("model-install", modelSubject(model.repo, model.quant, "djinio"), title, () =>
+      api.modelComplete(model.id),
+    );
+  },
+
   async deleteModel(target, id) {
     try {
       await api.modelDelete(target, id);
@@ -294,6 +340,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     await get().refreshLocal();
     if (target === "djinio" && get().server?.modelId === id) void get().refreshServer();
     if (target === "ollama") void useApp.getState().discover();
+    if (target === "djinio") refreshNeeds();
   },
 
   async load(modelId, device, context) {
@@ -307,8 +354,10 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
       void get().refreshServer();
     } finally {
       set({ loading: null });
-      void useApp.getState().discover();
+      await useApp.getState().discover();
     }
+    // An image model is loaded to be used now: the thread takes it, whatever writes elsewhere.
+    if (get().server?.modelId === modelId && get().server?.kind === "image") pickImages();
   },
 
   async unload() {
@@ -336,13 +385,15 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
   },
 }));
 
-// Runtime statuses and llama.cpp build notes are written by the backend in the language of the
+// Runtime statuses and build notes are written by the backend in the language of the
 // moment: fetch them again when the language changes, so the page never mixes two languages.
 useI18n.subscribe(({ lang }, previous) => {
   if (lang === previous.lang) return;
   void backendLanguage().then(() => {
     const engines = useEngines.getState();
     if (engines.runtimes.length > 0 || engines.runtimesError) void engines.refreshRuntimes();
-    if (engines.llama || engines.llamaError) void engines.loadVariants();
+    for (const id of BUILT_IN) {
+      if (engines.variants[id] || engines.variantsError[id]) void engines.loadVariants(id);
+    }
   });
 });

@@ -265,7 +265,13 @@ function RunsSection({ thread }: { thread: Thread }) {
           .reverse()
           .map((m) => {
             const live = running > 0 && m.id === last?.id;
-            const cut: ThreadStatus | null = live ? null : m.error ? "error" : m.content ? null : "stopped";
+            const cut: ThreadStatus | null = live
+              ? null
+              : m.error
+                ? "error"
+                : m.content || m.pictures?.length
+                  ? null
+                  : "stopped";
             const time = live ? Math.floor(Math.max(0, now - m.createdAt) / 1000) * 1000 : m.durationMs;
             const model = m.model?.model ?? t("panel.model");
             return (

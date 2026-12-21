@@ -3,7 +3,7 @@ import { backendLanguage, useI18n } from "../i18n";
 import { api } from "./api";
 import { errorText } from "./format";
 import { onCatalogChange, useKnowledge } from "./knowledge";
-import type { CatalogView, Device, HardwareInfo, HubHit, HubModel, SortBy } from "./types";
+import type { CatalogView, Device, HardwareInfo, HubHit, HubKind, HubModel, SortBy } from "./types";
 
 /** Context sizes offered in the hub and when loading a model, in tokens. */
 export const CONTEXTS = [4096, 8192, 16384, 32768, 131072];
@@ -50,10 +50,14 @@ interface HubState extends Settings {
   hardwareLoading: boolean;
   hardwareError: string | null;
 
+  /** Models that write, or that make pictures (live search only). */
+  kind: HubKind;
   text: string;
   hits: HubHit[];
   /** How many models matched that Djinio can't run. */
   hidden: number;
+  /** How many were left out because they are made for adults (when nothing is searched for). */
+  adult: number;
   searching: boolean;
   searchError: string | null;
   /** At least one search has answered, so an empty list means "no result". */
@@ -73,6 +77,7 @@ interface HubState extends Settings {
   detailError: string | null;
 
   loadHardware(refresh?: boolean): Promise<void>;
+  setKind(kind: HubKind): void;
   setText(text: string): void;
   setSort(sort: SortBy): void;
   setContext(context: number): void;
@@ -92,21 +97,23 @@ let detailSeq = 0;
 let catalogSeq = 0;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let hardwareRequest: Promise<void> | null = null;
-/** Live results no longer match the text, context or hardware: search again when shown. */
+/** Live results no longer match the kind, text, context or hardware: search again when shown. */
 let liveStale = true;
 
-/** Whether the hub shows the recommendations: chosen, and a catalog is at hand. */
-export const showsRecommended = (s: Pick<HubState, "mode" | "catalogState">) =>
-  s.mode === "recommended" && s.catalogState !== "unavailable";
+/** Whether the hub shows the recommendations: chosen, and a catalog is at hand (it only lists text models). */
+export const showsRecommended = (s: Pick<HubState, "kind" | "mode" | "catalogState">) =>
+  s.kind === "text" && s.mode === "recommended" && s.catalogState !== "unavailable";
 
 export const useHub = create<HubState>((set, get) => ({
   ...loadSettings(),
   hardware: null,
   hardwareLoading: false,
   hardwareError: null,
+  kind: "text",
   text: "",
   hits: [],
   hidden: 0,
+  adult: 0,
   searching: false,
   searchError: null,
   searched: false,
@@ -132,6 +139,15 @@ export const useHub = create<HubState>((set, get) => ({
       }
     })();
     return hardwareRequest;
+  },
+
+  setKind(kind) {
+    if (kind === get().kind) return;
+    clearTimeout(searchTimer);
+    searchSeq += 1; // drop the answer still on its way: it is about the other kind
+    set({ kind, hits: [], hidden: 0, adult: 0, searching: false, searched: false, searchError: null });
+    if (showsRecommended(get())) liveStale = true;
+    else void get().search();
   },
 
   setText(text) {
@@ -195,15 +211,15 @@ export const useHub = create<HubState>((set, get) => ({
 
   async search() {
     clearTimeout(searchTimer);
-    const { text, sort, context, device } = get();
+    const { kind, text, sort, context, device } = get();
     const seq = ++searchSeq;
     liveStale = false;
     set({ searching: true, searchError: null });
     try {
-      const { hits, hidden } = await api.hubSearch(text.trim(), sort, context, device);
-      if (seq === searchSeq) set({ hits, hidden, searched: true });
+      const { hits, hidden, adult } = await api.hubSearch(kind, text.trim(), sort, context, device);
+      if (seq === searchSeq) set({ hits, hidden, adult, searched: true });
     } catch (error) {
-      if (seq === searchSeq) set({ hits: [], hidden: 0, searched: true, searchError: errorText(error) });
+      if (seq === searchSeq) set({ hits: [], hidden: 0, adult: 0, searched: true, searchError: errorText(error) });
     } finally {
       if (seq === searchSeq) set({ searching: false });
     }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{borrow::Cow, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -90,6 +90,32 @@ pub struct Message {
     /// plan carried out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// What an image model made, in order: a stopped answer keeps those that were ready.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
+    /// What was asked of an image model; set from the start on its answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drawing: Option<PictureOptions>,
+}
+
+/// A picture made by an image model, kept in the app's data folder with its thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Picture {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    /// The noise it started from: the same one gives the same picture.
+    pub seed: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PictureOptions {
+    pub width: u32,
+    pub height: u32,
+    /// Pictures to make, one after the other.
+    pub count: u32,
 }
 
 /// One use of a tool by the model while it answers.
@@ -225,6 +251,19 @@ impl Message {
             steps: Vec::new(),
             notice: None,
             plan: false,
+            pictures: Vec::new(),
+            drawing: None,
+        }
+    }
+
+    /// The message as a model that writes reads it, pictures told in words. Empty: nothing
+    /// to read, a failed or stopped answer.
+    pub fn words(&self) -> Cow<'_, str> {
+        match self.pictures.len() {
+            _ if !self.content.trim().is_empty() => self.content.as_str().into(),
+            0 => "".into(),
+            1 => "[Here an image model made a picture from the message above. You can't see it.]".into(),
+            n => format!("[Here an image model made {n} pictures from the message above. You can't see them.]").into(),
         }
     }
 

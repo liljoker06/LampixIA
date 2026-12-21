@@ -5,6 +5,7 @@ import { useArtifacts } from "../lib/artifacts";
 import { useEngines } from "../lib/engines";
 import { CONTEXTS, useHub } from "../lib/hub";
 import { idleKey, parentOf, rootOf } from "../lib/lineage";
+import { makesPictures } from "../lib/picture";
 import { threadTitle, useApp } from "../lib/store";
 import type { LocalModel } from "../lib/types";
 import { Composer } from "./Composer";
@@ -111,6 +112,7 @@ function DraftIntro() {
   const pickProject = useApp((s) => s.pickProject);
   const endpoints = useApp((s) => s.endpoints);
   const discovering = useApp((s) => s.discovering);
+  const draws = useApp((s) => makesPictures(s.model));
   const { t } = useT();
   const hasModels = endpoints.some((e) => e.online && e.models.length > 0);
 
@@ -127,7 +129,7 @@ function DraftIntro() {
       <div className="w-full max-w-xl text-center">
         <img src="/logo.svg" alt="" className="mx-auto size-12" />
         <h1 className="mt-4 text-xl font-semibold tracking-tight">{t("chat.newThread")}</h1>
-        <p className="mt-1.5 text-muted">{t("chat.intro")}</p>
+        <p className="mt-1.5 text-muted">{t(draws ? "chat.introPictures" : "chat.intro")}</p>
 
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {projects.map((p) => (
@@ -183,8 +185,13 @@ function GetStarted() {
     void engines.refreshLocal();
   }, []);
 
-  const installed = llama?.installed ?? false;
-  const model = library?.[0];
+  // A model that writes first, rather than one that is only here to read for an image model.
+  const model =
+    library?.find((m) => m.kind === "text" && m.usedBy.length === 0) ??
+    library?.find((m) => m.image?.family && !m.image.engineMissing && m.image.parts.every((part) => part.installed)) ??
+    library?.find((m) => m.kind === "text");
+  const draws = model?.kind === "image"; // its own runtime came with it
+  const installed = draws || (llama?.installed ?? false);
   const installing = task !== undefined;
   const status = task?.progress
     ? [task.progress.message, progressText(task.progress)].filter(Boolean).join(" · ")
@@ -216,7 +223,11 @@ function GetStarted() {
         </Step>
 
         <Step number={2} done={false} title={model ? t("chat.loadStep") : t("chat.modelStep")}>
-          <p>{model ? t("chat.loadHint", { name: shortName(model) }) : t("chat.modelHint")}</p>
+          <p>
+            {model
+              ? t(draws ? "chat.loadPicturesHint" : "chat.loadHint", { name: shortName(model) })
+              : t("chat.modelHint")}
+          </p>
           {model ? (
             <LoadButton model={model} disabled={!installed || loadingId !== null} busy={loadingId === model.id} />
           ) : (

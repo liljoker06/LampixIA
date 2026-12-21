@@ -7,9 +7,12 @@ import { familyOf } from "./lineage";
 import type {
   AllowedCommand,
   Decision,
+  DrawingProgress,
   EndpointStatus,
   Message,
   ModelRef,
+  Picture,
+  PictureOptions,
   Project,
   SendResult,
   Thread,
@@ -20,6 +23,7 @@ import type {
 import { useCompact } from "./compact";
 import { useFiles } from "./files";
 import { useMode } from "./mode";
+import { makesPictures, pictureOptions } from "./picture";
 import { useWeb } from "./web";
 import { startInWorktree } from "./worktrees";
 
@@ -39,6 +43,8 @@ interface AppState {
   threads: ThreadSummary[];
   /** Threads with their messages, loaded when opened. */
   details: Record<string, Thread>;
+  /** The picture each answer is making, by message id: apart from the messages, it changes at every step. */
+  drawings: Record<string, DrawingProgress>;
   endpoints: EndpointStatus[];
   discovering: boolean;
   model: ModelRef | null;
@@ -58,7 +64,8 @@ interface AppState {
   newDraft(projectId?: string | null): void;
   pickProject(): Promise<void>;
   removeProject(projectId: string): Promise<void>;
-  send(content: string): Promise<boolean>;
+  /** `picture`: what to ask of an image model, when it isn't the choice made in the message box. */
+  send(content: string, picture?: PictureOptions): Promise<boolean>;
   stop(): Promise<void>;
   /** Compacts the open conversation; `focus`: what the summary must keep above all. */
   compact(focus: string | null): Promise<void>;
@@ -210,6 +217,17 @@ function progressSteps(previous: ToolStep[] | undefined, next: ToolStep[] | unde
   return previous && sameSteps(previous, next) ? previous : next;
 }
 
+const samePictures = (a: Picture[] = [], b: Picture[] = []) =>
+  a.length === b.length && a.every(({ file }, i) => file === b[i].file);
+
+/** The drawings under way, with one of them changed, or over (`null`). */
+function withDrawing(drawings: Record<string, DrawingProgress>, messageId: string, progress: DrawingProgress | null) {
+  if (progress) return { ...drawings, [messageId]: progress };
+  if (!(messageId in drawings)) return drawings;
+  const { [messageId]: _, ...others } = drawings;
+  return others;
+}
+
 function handleEvent(event: ThreadEvent) {
   useApp.setState((s) => {
     switch (event.type) {
@@ -235,10 +253,22 @@ function handleEvent(event: ThreadEvent) {
         };
         return { details: { ...s.details, [detail.id]: upsertMessage(detail, message) } };
       }
-      case "messageDone": {
+      case "drawing": {
+        const drawings = withDrawing(s.drawings, event.messageId, event.progress);
         const detail = s.details[event.threadId];
-        if (!detail) return {};
-        return { details: { ...s.details, [detail.id]: upsertMessage(detail, event.message) } };
+        const existing = detail?.messages.find((m) => m.id === event.messageId);
+        if (!detail || (existing && samePictures(existing.pictures, event.pictures))) return { drawings };
+        const message: Message = {
+          ...(existing ?? { id: event.messageId, role: "assistant", content: "", createdAt: Date.now() }),
+          pictures: event.pictures,
+        };
+        return { drawings, details: { ...s.details, [detail.id]: upsertMessage(detail, message) } };
+      }
+      case "messageDone": {
+        const drawings = withDrawing(s.drawings, event.message.id, null);
+        const detail = s.details[event.threadId];
+        if (!detail) return { drawings };
+        return { drawings, details: { ...s.details, [detail.id]: upsertMessage(detail, event.message) } };
       }
       case "compacted": {
         const detail = s.details[event.threadId];
@@ -304,6 +334,7 @@ export const useApp = create<AppState>((set, get) => ({
   projects: [],
   threads: [],
   details: {},
+  drawings: {},
   endpoints: [],
   discovering: false,
   model: null,
@@ -425,12 +456,13 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async send(content) {
+  async send(content, asked) {
     const { model, selectedId, draftProjectId } = get();
     if (!model) {
       get().notify(i18n().t("chat.noModelChosen"));
       return false;
     }
+    const picture = makesPictures(model) ? (asked ?? pictureOptions()) : null;
     try {
       let threadId = selectedId;
       if (!threadId) {
@@ -443,7 +475,8 @@ export const useApp = create<AppState>((set, get) => ({
         }));
         // "New threads in a git project start in a worktree" (Settings). If that fails, the
         // message isn't sent where the user didn't expect: sending again works in the project.
-        if (draftProjectId) {
+        // Pictures touch none of the project's files.
+        if (draftProjectId && !picture) {
           try {
             await startInWorktree(thread.id, draftProjectId, content);
           } catch (error) {
@@ -466,6 +499,7 @@ export const useApp = create<AppState>((set, get) => ({
           mode: useMode.getState().mode,
           effort: useMode.getState().effort,
           autoCompact: useCompact.getState().auto,
+          picture,
         },
       );
       const id = threadId;
@@ -494,6 +528,10 @@ export const useApp = create<AppState>((set, get) => ({
     const { model, selectedId } = get();
     if (!selectedId || !model) {
       get().notify(i18n().t(model ? "compact.needsThread" : "chat.noModelChosen"));
+      return;
+    }
+    if (makesPictures(model)) {
+      get().notify(i18n().t("compact.needsWriter"));
       return;
     }
     try {

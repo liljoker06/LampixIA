@@ -42,6 +42,11 @@ pub(crate) fn split_part(stem: &str) -> Option<u32> {
     (stripped.len() != stem.len()).then(|| stem[stripped.len() + 1..stripped.len() + 6].parse().ok())?
 }
 
+/// Only its letters and digits, in lower case: `FLUX.2-klein` and `flux2_klein` are the same.
+pub(crate) fn squash(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
+}
+
 fn is_quant(token: &str) -> bool {
     let up = token.to_ascii_uppercase();
     if matches!(up.as_str(), "BF16" | "F16" | "F32" | "FP16" | "FP32" | "FP8") {

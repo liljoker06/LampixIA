@@ -50,6 +50,8 @@ impl Cancel {
 pub enum RuntimeId {
     /// Built-in: downloaded and run by Djinio itself.
     LlamaCpp,
+    /// Built-in too: for the models that make pictures.
+    StableDiffusionCpp,
     Ollama,
     LmStudio,
     Vllm,
@@ -99,8 +101,16 @@ mod tests {
 
     #[test]
     fn runtime_ids_match_inference_kinds() {
-        let ids = [RuntimeId::LlamaCpp, RuntimeId::Ollama, RuntimeId::LmStudio, RuntimeId::Vllm];
+        let ids = [
+            RuntimeId::LlamaCpp,
+            RuntimeId::StableDiffusionCpp,
+            RuntimeId::Ollama,
+            RuntimeId::LmStudio,
+            RuntimeId::Vllm,
+        ];
         let json: Vec<String> = ids.iter().map(|i| serde_json::to_string(i).unwrap()).collect();
-        assert_eq!(json, [r#""llama-cpp""#, r#""ollama""#, r#""lm-studio""#, r#""vllm""#]);
+        assert_eq!(json, [
+            r#""llama-cpp""#, r#""stable-diffusion-cpp""#, r#""ollama""#, r#""lm-studio""#, r#""vllm""#
+        ]);
     }
 }

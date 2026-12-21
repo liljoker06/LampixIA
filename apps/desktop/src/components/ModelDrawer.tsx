@@ -1,11 +1,14 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  BookOpenText,
   Check,
   Download,
   ExternalLink,
+  Image,
   KeyRound,
   Lock,
   RefreshCw,
+  Server,
   Sparkles,
   TriangleAlert,
   WifiOff,
@@ -19,7 +22,7 @@ import { useHub } from "../lib/hub";
 import { useSettings } from "../lib/settings";
 import { openSettings } from "../lib/settingsNav";
 import { useApp } from "../lib/store";
-import type { Fit, GgufMeta, HubModel, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
+import type { Fit, GgufMeta, HubModel, ImageNeeds, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
 import { CatalogBadges, UseTags } from "./CatalogBadges";
 import { Button, EmptyState, FitBadge, Pill, Segmented, Slotted, Spinner, fitExplanation } from "./controls";
 import { TaskProgress } from "./Tasks";
@@ -117,16 +120,19 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
     djinio: installedQuants(model, "djinio", local),
     ollama: installedQuants(model, "ollama", local),
   };
-  // The search leaves these models out, but one may still be opened from a link or an older list.
-  const runnable = summary.kind === "text";
+  // The search leaves out what can't run, but one may still be opened from a link or an older list.
+  const pictures = summary.kind === "image";
+  const needs = pictures ? model.image : null;
+  const runnable = summary.kind === "text" || !!needs;
   const recommended = runnable ? recommendedIndex(variants, model.fits) : -1;
-  const effectiveTarget: Target = target === "ollama" && ollamaReason ? "djinio" : target;
+  // Ollama doesn't run image models.
+  const effectiveTarget: Target = pictures || (target === "ollama" && ollamaReason) ? "djinio" : target;
 
   return (
     <div className="space-y-5 p-4">
       {!runnable && (
         <Notice icon={<TriangleAlert size={14} />} tone="warn">
-          {t(summary.kind === "image" ? "model.makesPictures" : "model.notForChat")}
+          {t(pictures ? "model.unknownFamily" : summary.kind === "part" ? "model.isPart" : "model.notForChat")}
         </Notice>
       )}
       {runnable && summary.gated && <GatedNotice repoId={summary.id} target={effectiveTarget} />}
@@ -158,31 +164,36 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
         ]}
       />
 
-      {meta && <MetaSection meta={meta} />}
+      {meta && !pictures && <MetaSection meta={meta} />}
+      {needs && <NeedsSection needs={needs} />}
 
       <section>
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-[12px] font-medium text-text">{t("model.variants")}</h3>
-          <span className="text-[11px] text-faint">{t("model.forContext", { size: contextLabel(context) })}</span>
-          <div className="ml-auto">
-            <Segmented
-              label={t("model.installIn")}
-              value={effectiveTarget}
-              onChange={setTarget}
-              options={[
-                { value: "djinio", label: t("model.targetDjinio"), title: t("model.targetDjinioHint") },
-                {
-                  value: "ollama",
-                  label: "Ollama",
-                  title: ollamaReason ?? t("model.targetOllamaHint"),
-                  disabled: !!ollamaReason,
-                },
-              ]}
-            />
-          </div>
+          {!pictures && (
+            <>
+              <span className="text-[11px] text-faint">{t("model.forContext", { size: contextLabel(context) })}</span>
+              <div className="ml-auto">
+                <Segmented
+                  label={t("model.installIn")}
+                  value={effectiveTarget}
+                  onChange={setTarget}
+                  options={[
+                    { value: "djinio", label: t("model.targetDjinio"), title: t("model.targetDjinioHint") },
+                    {
+                      value: "ollama",
+                      label: "Ollama",
+                      title: ollamaReason ?? t("model.targetOllamaHint"),
+                      disabled: !!ollamaReason,
+                    },
+                  ]}
+                />
+              </div>
+            </>
+          )}
         </div>
 
-        {effectiveTarget === "djinio" && llama && !llama.installed && (
+        {!pictures && effectiveTarget === "djinio" && llama && !llama.installed && (
           <Notice tone="info" className="mt-2">
             <Slotted
               text={t("model.llamaMissing")}
@@ -196,7 +207,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
             />
           </Notice>
         )}
-        {ollamaReason && <p className="mt-2 text-[11px] text-faint">{t("model.ollamaReason", { reason: ollamaReason })}</p>}
+        {!pictures && ollamaReason && <p className="mt-2 text-[11px] text-faint">{t("model.ollamaReason", { reason: ollamaReason })}</p>}
 
         {variants.length === 0 ? (
           <p className="mt-3 rounded-lg border border-line px-3 py-4 text-center text-[12px] text-faint">
@@ -207,7 +218,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
             <div className="grid grid-cols-[minmax(0,1fr)_64px_84px_auto_88px] items-center gap-2 border-b border-line bg-panel px-3 py-1.5 text-[10.5px] text-faint">
               <span>{t("model.quantization")}</span>
               <span className="text-right">{t("model.size")}</span>
-              <span className="text-right" title={t("model.memoryHint")}>
+              <span className="text-right" title={t(pictures ? "model.memoryPicturesHint" : "model.memoryHint")}>
                 {t("model.memory")}
               </span>
               <span>{t("model.onThisMachine")}</span>
@@ -225,6 +236,8 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
                 installedOllama={installed.ollama.has(variant.quant.toLowerCase())}
                 gated={summary.gated}
                 runnable={runnable}
+                pictures={pictures}
+                extra={needs ? lacking(needs) : 0}
                 running={
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "djinio")) ??
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "ollama"))
@@ -250,6 +263,8 @@ function VariantRow({
   installedOllama,
   gated,
   runnable,
+  pictures,
+  extra,
   running,
   onInstall,
 }: {
@@ -262,6 +277,9 @@ function VariantRow({
   installedOllama: boolean;
   gated: boolean;
   runnable: boolean;
+  pictures: boolean;
+  /** What an image model still has to bring along, in bytes. */
+  extra: number;
   running: ReturnType<typeof runningFor>;
   onInstall: () => void;
 }) {
@@ -301,7 +319,7 @@ function VariantRow({
                 gated
                   ? t("model.installGated")
                   : fit?.verdict === "tooBig"
-                    ? t("model.installTooBig")
+                    ? t(pictures ? "model.installPicturesTooBig" : "model.installTooBig")
                     : t("model.installTitle", { repo: repoId, quant: variant.quant })
               }
             >
@@ -311,12 +329,93 @@ function VariantRow({
         </div>
       </div>
       {running && <TaskProgress task={running} className="mt-2" />}
+      {!running && runnable && extra > 0 && !installedHere && (
+        <p className="mt-1 text-[10.5px] text-faint">{t("model.totalDownload", { size: bytes(variant.size + extra) })}</p>
+      )}
       {!running && runnable && fit?.verdict === "tooBig" && !installedHere && (
         <p className="mt-1 flex items-center gap-1 text-[10.5px] text-red-300/80">
-          <TriangleAlert size={11} /> {t("model.wontFit")}
+          <TriangleAlert size={11} /> {t(pictures ? "model.wontFitAtAll" : "model.wontFit")}
         </p>
       )}
     </div>
+  );
+}
+
+/** What an image model would download besides its own file, in bytes. */
+function lacking(needs: ImageNeeds): number {
+  const parts = needs.parts.reduce((sum, part) => sum + (part.installed ? 0 : part.size), 0);
+  return parts + (needs.engine.installed ? 0 : (needs.engine.size ?? 0));
+}
+
+/** The pieces an image model works with, what each one is for, and whether it is already here. */
+function NeedsSection({ needs }: { needs: ImageNeeds }) {
+  const { t } = useT();
+  return (
+    <section>
+      <h3 className="text-[12px] font-medium text-text">{t("model.needs")}</h3>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-faint">{t("model.needsHint")}</p>
+      <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-panel">
+        {needs.parts.map((part) => (
+          <Need
+            key={part.id}
+            icon={part.role === "encoder" ? <BookOpenText size={14} /> : <Image size={14} />}
+            title={t(part.role === "encoder" ? "model.encoder" : "model.decoder")}
+            hint={t(part.role === "encoder" ? "model.encoderHint" : "model.decoderHint")}
+            name={part.name}
+            size={part.size}
+            installed={part.installed}
+          />
+        ))}
+        {!needs.engine.installed && (
+          <Need
+            icon={<Server size={14} />}
+            title={t("model.engine")}
+            hint={t("model.engineHint")}
+            name={needs.engine.name}
+            size={needs.engine.size}
+            installed={false}
+          />
+        )}
+      </ul>
+    </section>
+  );
+}
+
+function Need({
+  icon,
+  title,
+  hint,
+  name,
+  size,
+  installed,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint: string;
+  name: string;
+  size: number | null;
+  installed: boolean;
+}) {
+  const { t } = useT();
+  return (
+    <li className="flex items-start gap-2.5 px-3 py-2">
+      <span className="mt-0.5 shrink-0 text-muted">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[12.5px] text-text">{title}</p>
+        <p className="text-[11px] leading-relaxed text-faint">{hint}</p>
+        <p className="selectable truncate text-[11px] text-muted">{name}</p>
+      </div>
+      {installed ? (
+        <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-emerald-300">
+          <Check size={13} /> {t("model.alreadyHere")}
+        </span>
+      ) : (
+        <span className="shrink-0 text-right text-[11.5px] text-muted">
+          {size !== null && bytes(size)}
+          <span className="block text-[10.5px] text-faint">{t("model.toDownload")}</span>
+        </span>
+      )}
+    </li>
   );
 }
 

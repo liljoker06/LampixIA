@@ -11,6 +11,8 @@ pub enum ModelKind {
     Text,
     /// Makes pictures.
     Image,
+    /// A piece that image models need, nothing to run by itself (see `picture.rs`).
+    Part,
     /// Anything else: video, voice, speech recognition, embeddings…
     Other,
 }

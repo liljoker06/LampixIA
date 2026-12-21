@@ -151,7 +151,8 @@ fn split(messages: &[Message], question_waiting: bool, keep: u32, known: Known) 
 fn transcript(messages: &[Message]) -> String {
     let mut text = String::new();
     for message in messages {
-        if message.content.trim().is_empty() && message.steps.is_empty() {
+        let words = message.words();
+        if words.is_empty() && message.steps.is_empty() {
             continue; // a failed or stopped answer
         }
         text.push_str(match message.role {
@@ -170,7 +171,7 @@ fn transcript(messages: &[Message]) -> String {
             };
             text.push_str(&format!("[used {} on {}: {outcome}]\n", step.tool, step.input));
         }
-        text.push_str(message.content.trim());
+        text.push_str(words.trim());
         text.push_str("\n\n");
     }
     text

@@ -1,8 +1,8 @@
-//! Installs, updates and removes the llama.cpp build in `data_dir/runtimes/llama.cpp`.
-//! Each build gets its own folder (`b13549-vulkan/`); `current.json` names the active one.
+//! The engine that runs the models that write text: finds the llama.cpp build that suits the
+//! machine in the project's latest release (see `installer.rs` for what happens to it).
 
 use std::{
-    path::{Path, PathBuf},
+    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -11,63 +11,31 @@ use djinio_core::{Cancel, Progress, RuntimeId, RuntimeStatus};
 use djinio_hardware::Hardware;
 use djinio_i18n::tr;
 use reqwest::header::{ACCEPT, USER_AGENT};
-use serde::{Deserialize, Serialize};
 
 use crate::{
-    Error, Result, archive, blocking,
+    Error, InstalledBuild, Result,
     builds::{self, Builds, Plan, Platform, Release},
-    creating,
-    download::{self, FileSpec, Meter},
-    io_err, writing,
+    installer::Installer,
 };
 
 const RELEASES_URL: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 /// GitHub allows 60 anonymous API calls an hour: reuse a recent answer.
 const CACHE_FOR: Duration = Duration::from_secs(10 * 60);
-const CURRENT: &str = "current.json";
-const DOWNLOADS: &str = ".downloads";
-
-/// The active llama.cpp build.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstalledBuild {
-    pub tag: String,
-    pub variant: String,
-    pub backend: String,
-    pub dir: PathBuf,
-    /// The `llama-server` executable.
-    pub server: PathBuf,
-}
-
-/// `current.json`, with paths relative to the runtime folder so it survives a move.
-#[derive(Serialize, Deserialize)]
-struct Current {
-    tag: String,
-    variant: String,
-    backend: String,
-    dir: String,
-    server: String,
-}
+pub(crate) const NAME: &str = "llama.cpp";
 
 type ReleaseCache = Arc<Mutex<Option<(Instant, Arc<Vec<Release>>)>>>;
 
 #[derive(Clone)]
 pub struct LlamaCpp {
-    client: reqwest::Client,
-    root: PathBuf,
+    installer: Installer,
     releases_url: String,
     cache: ReleaseCache,
-}
-
-pub(crate) fn server_exe() -> &'static str {
-    if cfg!(windows) { "llama-server.exe" } else { "llama-server" }
 }
 
 impl LlamaCpp {
     pub fn new(client: reqwest::Client, data_dir: &Path) -> Self {
         Self {
-            client,
-            root: data_dir.join("runtimes").join("llama.cpp"),
+            installer: Installer::new(client, data_dir, NAME, "llama-server"),
             releases_url: RELEASES_URL.to_owned(),
             cache: ReleaseCache::default(),
         }
@@ -81,18 +49,16 @@ impl LlamaCpp {
     }
 
     pub fn root(&self) -> &Path {
-        &self.root
+        self.installer.root()
     }
 
     pub fn installed(&self) -> Option<InstalledBuild> {
-        let text = std::fs::read_to_string(self.root.join(CURRENT)).ok()?;
-        let current: Current = serde_json::from_str(&text).ok()?;
-        let dir = self.root.join(&current.dir);
-        let server = dir.join(&current.server);
-        if !server.is_file() {
-            return None;
-        }
-        Some(InstalledBuild { tag: current.tag, variant: current.variant, backend: current.backend, dir, server })
+        self.installer.installed()
+    }
+
+    /// Removes every build and download. Fails if the server still runs (files in use on Windows).
+    pub async fn uninstall(&self) -> Result<()> {
+        self.installer.uninstall().await
     }
 
     async fn releases(&self, fresh: bool) -> Result<Arc<Vec<Release>>> {
@@ -100,7 +66,8 @@ impl LlamaCpp {
             return Ok(cached);
         }
         let response = self
-            .client
+            .installer
+            .client()
             .get(&self.releases_url)
             .header(USER_AGENT, crate::USER_AGENT)
             .header(ACCEPT, "application/vnd.github+json")
@@ -145,7 +112,7 @@ impl LlamaCpp {
         let platform = platform()?;
         let releases = self.releases(false).await?;
         let plan = choose(&releases, platform, hw, variant_id)?;
-        self.install_plan(plan, progress, cancel).await
+        self.installer.install(plan, progress, cancel).await
     }
 
     /// Installs the newest release of the active variant, then removes the old build.
@@ -155,7 +122,7 @@ impl LlamaCpp {
         progress: &(dyn Fn(Progress) + Send + Sync),
         cancel: &Cancel,
     ) -> Result<InstalledBuild> {
-        let current = self.installed().ok_or(Error::NotInstalled)?;
+        let current = self.installed().ok_or(Error::NotInstalled(NAME))?;
         progress(Progress::step(tr!(
             "Checking for a new llama.cpp version…",
             "Recherche d'une nouvelle version de llama.cpp…",
@@ -181,118 +148,8 @@ impl LlamaCpp {
             .or_else(|| plans.iter().find(|p| p.variant.backend == current.backend && p.variant.recommended))
             .or_else(|| plans.iter().find(|p| p.variant.backend == current.backend))
             .cloned()
-            .ok_or_else(|| Error::UnknownVariant(current.variant.clone()))?;
-        self.install_plan(plan, progress, cancel).await
-    }
-
-    async fn install_plan(
-        &self,
-        plan: Plan,
-        progress: &(dyn Fn(Progress) + Send + Sync),
-        cancel: &Cancel,
-    ) -> Result<InstalledBuild> {
-        if let Some(current) = self.installed()
-            && current.tag == plan.tag
-            && current.variant == plan.variant.id
-        {
-            let tag = &current.tag;
-            progress(Progress::step(tr!(
-                "llama.cpp {tag} is already installed",
-                "llama.cpp {tag} est déjà installé",
-                "llama.cpp {tag} ya está instalado",
-            )));
-            return Ok(current);
-        }
-
-        let downloads = self.root.join(DOWNLOADS);
-        tokio::fs::create_dir_all(&downloads)
-            .await
-            .map_err(io_err(creating(&downloads)))?;
-        let total = plan.assets.iter().map(|a| a.size).sum();
-        let (tag, label) = (&plan.tag, &plan.variant.label);
-        let mut meter = Meter::new(
-            progress,
-            tr!(
-                "Downloading llama.cpp {tag} ({label})…",
-                "Téléchargement de llama.cpp {tag} ({label})…",
-                "Descargando llama.cpp {tag} ({label})…",
-            ),
-            Some(total),
-        );
-        let mut archives = Vec::new();
-        for asset in &plan.assets {
-            let dest = downloads.join(safe_name(&asset.name));
-            let spec = FileSpec {
-                url: asset.browser_download_url.clone(),
-                dest: &dest,
-                size: Some(asset.size),
-                sha256: asset.sha256(),
-                token: None,
-                repo: None,
-            };
-            download::fetch(&self.client, &spec, &mut meter, cancel).await?;
-            archives.push(dest);
-        }
-
-        progress(Progress::step(tr!("Extracting llama.cpp…", "Extraction de llama.cpp…", "Extrayendo llama.cpp…")));
-        let folder = safe_name(&format!("{}-{}", plan.tag, plan.variant.id));
-        let root = self.root.clone();
-        let task_cancel = cancel.clone();
-        let extract_archives = archives.clone();
-        let extract_folder = folder.clone();
-        let server = blocking(move || unpack(&root, &extract_folder, &extract_archives, &task_cancel)).await?;
-
-        let current = Current {
-            tag: plan.tag.clone(),
-            variant: plan.variant.id.clone(),
-            backend: plan.variant.backend.clone(),
-            dir: folder.clone(),
-            server: server.to_string_lossy().replace('\\', "/"),
-        };
-        write_atomic(&self.root.join(CURRENT), &serde_json::to_vec_pretty(&current).expect("serializable")).await?;
-
-        for archive in &archives {
-            let _ = tokio::fs::remove_file(archive).await;
-        }
-        let root = self.root.clone();
-        let _ = blocking(move || {
-            prune(&root, &folder);
-            Ok(())
-        })
-        .await;
-
-        let installed = self.installed().ok_or_else(|| {
-            Error::Invalid(tr!(
-                "incomplete llama.cpp installation",
-                "installation de llama.cpp incomplète",
-                "instalación de llama.cpp incompleta",
-            ))
-        })?;
-        let (tag, label) = (&installed.tag, &plan.variant.label);
-        progress(Progress::step(tr!(
-            "llama.cpp {tag} installed ({label})",
-            "llama.cpp {tag} installé ({label})",
-            "llama.cpp {tag} instalado ({label})",
-        )));
-        Ok(installed)
-    }
-
-    /// Removes every build and download. Fails if the server still runs (files in use on Windows).
-    pub async fn uninstall(&self) -> Result<()> {
-        let root = self.root.clone();
-        blocking(move || match std::fs::remove_dir_all(&root) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Error::Io {
-                context: tr!(
-                    "deleting llama.cpp (is the server still running?)",
-                    "suppression de llama.cpp (le serveur est-il encore lancé ?)",
-                    "al eliminar llama.cpp (¿sigue en ejecución el servidor?)",
-                ),
-                source: e,
-            }),
-        })
-        .await
+            .ok_or_else(|| unknown_variant(&current.variant))?;
+        self.installer.install(plan, progress, cancel).await
     }
 
     /// What the Runtimes page shows. Uses the last release list fetched, if any,
@@ -349,7 +206,11 @@ fn platform() -> Result<Platform> {
 }
 
 fn no_build() -> Error {
-    Error::NoBuild(format!("{} {}", std::env::consts::OS, std::env::consts::ARCH))
+    Error::NoBuild(NAME)
+}
+
+fn unknown_variant(id: &str) -> Error {
+    Error::UnknownVariant { engine: NAME, variant: id.to_owned() }
 }
 
 /// The variant to install: `variant_id` (searched in older releases too, in case the
@@ -368,99 +229,13 @@ fn choose(releases: &[Release], platform: Platform, hw: &Hardware, variant_id: O
         .filter(|r| builds::is_tag(&r.tag_name))
         .flat_map(|r| builds::plans(r, platform, hw))
         .find(|p| p.variant.id == id)
-        .ok_or_else(|| Error::UnknownVariant(id.to_owned()))
-}
-
-/// Extracts the archives into `root/<folder>` (via a `.partial` folder removed on
-/// failure) and returns the server path relative to it.
-fn unpack(root: &Path, folder: &str, archives: &[PathBuf], cancel: &Cancel) -> Result<PathBuf> {
-    let staging = root.join(format!("{folder}.partial"));
-    let result = (|| {
-        if staging.exists() {
-            std::fs::remove_dir_all(&staging).map_err(io_err(tr!(
-                "cleaning up an earlier extraction",
-                "nettoyage d'une extraction précédente",
-                "al limpiar una extracción anterior",
-            )))?;
-        }
-        let build = staging.join("build");
-        for (index, archive) in archives.iter().enumerate() {
-            let out = staging.join(format!("archive-{index}"));
-            archive::extract(archive, &out, cancel)?;
-            archive::merge_into(&archive::content_root(&out)?, &build)?;
-        }
-        let server = archive::find_file(&build, server_exe()).ok_or_else(|| {
-            let exe = server_exe();
-            Error::Archive(tr!(
-                "{exe} not found in the archive",
-                "{exe} introuvable dans l'archive",
-                "no se encontró {exe} en el archivo comprimido",
-            ))
-        })?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&server, std::fs::Permissions::from_mode(0o755));
-        }
-        let relative = server.strip_prefix(&build).expect("found under build").to_path_buf();
-        let target = root.join(folder);
-        let path = target.display();
-        if target.exists() {
-            std::fs::remove_dir_all(&target).map_err(io_err(tr!(
-                "replacing {path} (is the server still running?)",
-                "remplacement de {path} (le serveur est-il encore lancé ?)",
-                "al reemplazar {path} (¿sigue en ejecución el servidor?)",
-            )))?;
-        }
-        std::fs::rename(&build, &target).map_err(io_err(tr!(
-            "installing into {path}",
-            "installation dans {path}",
-            "al instalar en {path}",
-        )))?;
-        Ok(relative)
-    })();
-    let _ = std::fs::remove_dir_all(&staging);
-    result
-}
-
-/// Removes the builds other than `keep` (best effort: a running server keeps its files).
-fn prune(root: &Path, keep: &str) {
-    let Ok(entries) = std::fs::read_dir(root) else { return };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) && name != keep && name != DOWNLOADS {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
-fn safe_name(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect()
-}
-
-pub(crate) async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-    let tmp = path.with_file_name(format!("{name}.tmp"));
-    tokio::fs::write(&tmp, bytes).await.map_err(io_err(writing(&name)))?;
-    tokio::fs::rename(&tmp, path).await.map_err(io_err(writing(&name)))
+        .ok_or_else(|| unknown_variant(id))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-
     use super::*;
     use crate::testutil::temp_dir;
-
-    fn zip_bytes(files: &[(&str, &[u8])]) -> Vec<u8> {
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        for (name, data) in files {
-            zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
-            zip.write_all(data).unwrap();
-        }
-        zip.finish().unwrap().into_inner()
-    }
 
     /// Asset name of `variant` for this machine (Linux spells the CPU build without "cpu").
     // macOS has a single (Metal) build: these scenarios use the CPU and Vulkan builds.
@@ -469,7 +244,10 @@ mod tests {
         use std::sync::Mutex;
 
         use super::*;
-        use crate::testutil::{FakeServer, machine, sha256_hex};
+        use crate::{
+            installer::{DOWNLOADS, exe_name, tests::zip_bytes},
+            testutil::{FakeServer, machine, sha256_hex},
+        };
 
         fn asset_name(tag: &str, variant: &str) -> String {
             let p = builds::this_platform().expect("tests run on a supported platform");
@@ -485,7 +263,10 @@ mod tests {
             let mut assets = Vec::new();
             for variant in ["cpu", "vulkan"] {
                 let name = asset_name(tag, variant);
-                let body = zip_bytes(&[(server_exe(), format!("{tag} {variant}").as_bytes()), ("ggml.dll", b"lib")]);
+                let body = zip_bytes(&[
+                    (exe_name("llama-server").as_str(), format!("{tag} {variant}").as_bytes()),
+                    ("ggml.dll", b"lib"),
+                ]);
                 assets.push(serde_json::json!({
                     "name": name,
                     "size": body.len(),
@@ -550,7 +331,7 @@ mod tests {
             assert!(!vulkan.dir.exists());
 
             let error = llama.install(Some("cuda-99"), &hw, &progress, &Cancel::default()).await.unwrap_err();
-            assert!(matches!(error, Error::UnknownVariant(_)), "{error}");
+            assert!(matches!(error, Error::UnknownVariant { .. }), "{error}");
 
             llama.uninstall().await.unwrap();
             assert!(llama.installed().is_none());
@@ -573,14 +354,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn unpack_cleans_up_when_the_server_is_missing() {
-        let dir = temp_dir("llamacpp-unpack");
-        let archive = dir.join("a.zip");
-        std::fs::write(&archive, zip_bytes(&[("README.md", b"no server here")])).unwrap();
-        let error = unpack(&dir, "b1-cpu", &[archive], &Cancel::default()).unwrap_err();
-        assert!(matches!(error, Error::Archive(_)), "{error}");
-        assert!(!dir.join("b1-cpu.partial").exists());
-        assert!(!dir.join("b1-cpu").exists());
-    }
 }

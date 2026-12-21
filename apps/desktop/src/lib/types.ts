@@ -46,6 +46,39 @@ export interface Message {
   notice?: string;
   /** Answered in Plan mode, with the project's files at hand: the plan can be carried out. */
   plan?: boolean;
+  /** What an image model made, in order: a stopped answer keeps those that were ready. */
+  pictures?: Picture[];
+  /** What was asked of an image model; set from the start on its answers. */
+  drawing?: PictureOptions;
+}
+
+/** A picture made by an image model, kept in the app's data folder with its thread. */
+export interface Picture {
+  file: string;
+  width: number;
+  height: number;
+  /** The noise it started from. */
+  seed: number;
+}
+
+export interface PictureOptions {
+  width: number;
+  height: number;
+  /** Pictures to make, one after the other. */
+  count: number;
+}
+
+/** Where an image model stands with the picture it is making. */
+export interface DrawingProgress {
+  /** Which picture is being made, from 1. */
+  number: number;
+  /** Loads the model, reads the description, draws step by step, then turns the result into pixels. */
+  stage: "loading" | "reading" | "drawing" | "finishing";
+  /** While "drawing". */
+  step: number | null;
+  steps: number | null;
+  /** A rough look at the picture, as a `data:` URL. */
+  preview: string | null;
 }
 
 /** What the model may do to the project's files, and when it asks first. */
@@ -108,7 +141,7 @@ export interface Snapshot {
   lastModel: ModelRef | null;
 }
 
-export type RuntimeKind = "ollama" | "lm-studio" | "llama-cpp" | "vllm" | "custom";
+export type RuntimeKind = "ollama" | "lm-studio" | "llama-cpp" | "stable-diffusion-cpp" | "vllm" | "custom";
 
 export interface Endpoint {
   id: string;
@@ -149,6 +182,8 @@ export type ThreadEvent =
       steps: ToolStep[];
       notice: string | null;
     }
+  /** An image model at work: the pictures ready so far, and the one being made. */
+  | { type: "drawing"; threadId: string; messageId: string; pictures: Picture[]; progress: DrawingProgress | null }
   | { type: "messageDone"; threadId: string; message: Message }
   | { type: "compacted"; threadId: string; compaction: Compaction }
   | { type: "updated"; thread: ThreadSummary };
@@ -158,7 +193,7 @@ export type ThreadEvent =
 export type Device = "auto" | "gpu" | "cpu";
 export type SortBy = "trending" | "downloads" | "recent" | "likes";
 export type Verdict = "gpu" | "hybrid" | "cpu" | "noGpu" | "tooBig";
-export type RuntimeId = "llama-cpp" | "ollama" | "lm-studio" | "vllm";
+export type RuntimeId = "llama-cpp" | "stable-diffusion-cpp" | "ollama" | "lm-studio" | "vllm";
 /** Where a downloaded model goes: Djinio's own library or Ollama. */
 export type Target = "djinio" | "ollama";
 
@@ -189,8 +224,8 @@ export interface HardwareInfo {
   mainGpu: Gpu | null;
 }
 
-/** `other`: video, voice, embeddings… */
-export type ModelKind = "text" | "image" | "other";
+/** `part`: a piece image models need (picture decoder), nothing to run by itself; `other`: video, voice, embeddings… */
+export type ModelKind = "text" | "image" | "part" | "other";
 
 export interface ModelSummary {
   id: string;
@@ -261,6 +296,9 @@ export interface Fit {
   usableRam: number;
 }
 
+/** What the hub looks for. */
+export type HubKind = "text" | "image";
+
 export interface HubHit {
   model: ModelSummary;
   /** Size estimated from the parameter count (Q4), not read from the files. */
@@ -272,6 +310,26 @@ export interface HubHits {
   hits: HubHit[];
   /** How many models matched that Djinio can't run. */
   hidden: number;
+  /** Made for adults, and left out when nothing is searched for. */
+  adult: number;
+}
+
+/** A piece an image model needs besides its own file; models of a family share them. */
+export interface ImagePart {
+  id: string;
+  /** `encoder`: reads the description; `decoder`: turns the result into a picture. */
+  role: "encoder" | "decoder";
+  name: string;
+  repo: string;
+  size: number;
+  installed: boolean;
+}
+
+/** What it takes to run an image model. */
+export interface ImageNeeds {
+  family: string;
+  parts: ImagePart[];
+  engine: { name: string; installed: boolean; size: number | null };
 }
 
 export interface HubModel {
@@ -282,6 +340,8 @@ export interface HubModel {
   installed: { djinio: string[]; ollama: string[] };
   /** What the curated catalog says of it, when it is listed there (its details then come from it). */
   catalog?: CatalogInfo | null;
+  /** For an image model; `null` when its family is one Djinio can't run yet. */
+  image: ImageNeeds | null;
 }
 
 export interface RuntimeStatus {
@@ -313,7 +373,8 @@ export interface BuildVariant {
   note: string | null;
 }
 
-export interface LlamaVariants {
+/** The builds of a built-in runtime (llama.cpp, stable-diffusion.cpp). */
+export interface RuntimeVariants {
   tag: string;
   publishedAt: string | null;
   variants: BuildVariant[];
@@ -331,6 +392,10 @@ export interface LocalModel {
   kind: ModelKind;
   params: number | null;
   installedAt: number;
+  /** For an image model; `family` is `null` when Djinio can't run it. */
+  image: { family: string | null; parts: ImagePart[]; engineMissing: boolean } | null;
+  /** The installed image models this one is a piece of (a text encoder is an ordinary chat model too). */
+  usedBy: string[];
 }
 
 export interface OllamaModel {
@@ -347,11 +412,13 @@ export interface LocalModels {
   ollamaReachable: boolean;
 }
 
-/** The model loaded in Djinio's built-in llama.cpp server. */
+/** The model loaded in Djinio's built-in server: llama.cpp, or stable-diffusion.cpp for an image model. */
 export interface ServerInfo {
   modelId: string;
   alias: string;
+  kind: ModelKind;
   device: Device;
+  /** 0 for an image model. */
   context: number;
   gpuLayers: number;
   port: number;

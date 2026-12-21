@@ -90,8 +90,6 @@ impl FakeServer {
         format!("http://127.0.0.1:{}{path}", self.port)
     }
 
-    // Only the release scenarios, which do not run on macOS, add routes later.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub fn add(&self, path: &str, body: Vec<u8>) {
         self.shared.routes.lock().unwrap().insert(path.to_owned(), Route::Body(body));
     }
@@ -238,6 +236,7 @@ pub fn sample_summary() -> ModelSummary {
         kind: Default::default(),
         base_model: None,
         gated: false,
+        adult: false,
     }
 }
 

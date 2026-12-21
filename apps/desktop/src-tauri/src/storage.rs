@@ -117,6 +117,8 @@ fn downloading(state: &AppState) -> Vec<String> {
             let (repo, quant) = t.subject.strip_prefix(DOWNLOAD_PREFIX)?.rsplit_once(':')?;
             Some(Library::id_for(repo, quant))
         })
+        // The pieces that come with an image model.
+        .chain(state.library.downloading())
         .collect()
 }
 

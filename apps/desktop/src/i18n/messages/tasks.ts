@@ -17,6 +17,7 @@ export default defineMessages({
     installing: "Installing {name}",
     uninstalling: "Uninstalling {name}",
     updating: "Updating {name}",
+    completing: "Completing {name}",
   },
   fr: {
     title: "Tâches",
@@ -33,6 +34,7 @@ export default defineMessages({
     installing: "Installation de {name}",
     uninstalling: "Désinstallation de {name}",
     updating: "Mise à jour de {name}",
+    completing: "Compléments de {name}",
   },
   es: {
     title: "Tareas",
@@ -49,5 +51,6 @@ export default defineMessages({
     installing: "Instalando {name}",
     uninstalling: "Desinstalando {name}",
     updating: "Actualizando {name}",
+    completing: "Completando {name}",
   },
 });

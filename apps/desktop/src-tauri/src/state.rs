@@ -5,11 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use djinio_core::Store;
+use djinio_core::{RuntimeId, Store};
 use djinio_hardware::{Device, Hardware};
-use djinio_hub::ModelDetail;
+use djinio_hub::{ModelDetail, ModelKind};
 use djinio_inference::Endpoint;
-use djinio_llama::{Builds, LlamaCpp, LlamaServer, Library};
+use djinio_llama::{Builds, Library, LlamaCpp, LlamaServer, Painter, PictureServer, SdCpp};
 use djinio_runtime::Engines;
 use djinio_web::Web;
 use serde::Serialize;
@@ -20,16 +20,58 @@ use crate::{approvals::Approvals, compact::Known, secrets, tasks::Tasks};
 /// How long a model page or the llama.cpp release list stays cached.
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
 
-/// The model the built-in llama.cpp server is serving.
+/// The model Djinio's built-in server is serving.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerInfo {
     pub model_id: String,
     pub alias: String,
+    /// What it makes: text or pictures.
+    pub kind: ModelKind,
     pub device: Device,
+    /// 0 for an image model.
     pub context: u32,
     pub gpu_layers: u32,
     pub port: u16,
+}
+
+/// The built-in server at work: one model at a time, whatever it makes.
+pub enum Server {
+    Text(LlamaServer),
+    Pictures(PictureServer),
+}
+
+impl Server {
+    pub fn engine(&self) -> RuntimeId {
+        match self {
+            Self::Text(_) => RuntimeId::LlamaCpp,
+            Self::Pictures(_) => RuntimeId::StableDiffusionCpp,
+        }
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        match self {
+            Self::Text(server) => server.is_alive(),
+            Self::Pictures(server) => server.is_alive(),
+        }
+    }
+
+    pub async fn stop(self) -> djinio_llama::Result<()> {
+        match self {
+            Self::Text(server) => server.stop().await,
+            Self::Pictures(server) => server.stop().await,
+        }
+    }
+}
+
+/// What the built-in server serves.
+pub struct Loaded {
+    pub info: ServerInfo,
+    pub endpoint: Endpoint,
+    /// What makes the pictures, with an image model.
+    pub painter: Option<Painter>,
+    /// The installed models whose files it reads: the model itself, and its pieces.
+    pub files_of: Vec<String>,
 }
 
 /// The Hugging Face token, read from the keychain once, and whose account it is.
@@ -56,10 +98,12 @@ pub struct AppState {
     pub tasks: Tasks,
     pub engines: Engines,
     pub llama: LlamaCpp,
+    /// The engine of the image models.
+    pub sd: SdCpp,
     pub library: Library,
-    pub server: tokio::sync::Mutex<Option<LlamaServer>>,
+    pub server: tokio::sync::Mutex<Option<Server>>,
     /// What `server` serves, readable without waiting for a model to load.
-    loaded: Mutex<Option<(ServerInfo, Endpoint)>>,
+    loaded: Mutex<Option<Loaded>>,
     hf: Mutex<HfAuth>,
     /// Web search and page reading for the model's tools.
     pub web: Web,
@@ -82,6 +126,7 @@ impl AppState {
             runs: Mutex::default(),
             engines: Engines::new(http.clone(), data_dir.clone()),
             llama: LlamaCpp::new(http.clone(), &data_dir),
+            sd: SdCpp::new(http.clone(), &data_dir),
             library: crate::storage::library(&data_dir),
             http,
             data_dir,
@@ -123,7 +168,7 @@ impl AppState {
 
     /// The context size of the built-in server, when it is the one behind this endpoint.
     pub fn context_of(&self, endpoint_id: &str) -> Option<u32> {
-        self.loaded().as_ref().filter(|(_, endpoint)| endpoint.id == endpoint_id).map(|(info, _)| info.context)
+        self.loaded().as_ref().filter(|loaded| loaded.endpoint.id == endpoint_id).map(|loaded| loaded.info.context)
     }
 
     /// A poisoned lock is recovered: the data itself is still consistent.
@@ -135,7 +180,7 @@ impl AppState {
         lock(&self.runs)
     }
 
-    pub fn loaded(&self) -> MutexGuard<'_, Option<(ServerInfo, Endpoint)>> {
+    pub fn loaded(&self) -> MutexGuard<'_, Option<Loaded>> {
         lock(&self.loaded)
     }
 

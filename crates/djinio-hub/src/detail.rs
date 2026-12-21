@@ -40,11 +40,16 @@ pub struct ModelDetail {
 
 /// Download URL of a file in a Hugging Face repository.
 pub fn file_url(repo: &str, path: &str) -> String {
+    file_url_at(repo, "main", path)
+}
+
+/// The same at a given revision: the file as it was then, whatever its repository becomes.
+pub fn file_url_at(repo: &str, revision: &str, path: &str) -> String {
     let mut url = reqwest::Url::parse(HF_BASE).expect("valid base URL");
     url.path_segments_mut()
         .expect("base URL has a path")
         .extend(repo.split('/'))
-        .extend(["resolve", "main"])
+        .extend(["resolve", revision])
         .extend(path.split('/'));
     url.into()
 }

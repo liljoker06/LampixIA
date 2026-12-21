@@ -20,6 +20,7 @@ pub async fn context_window(client: &reqwest::Client, endpoint: &Endpoint, model
         RuntimeKind::Ollama => &["/api/ps"],
         RuntimeKind::LmStudio => &["/api/v1/models", "/api/v0/models"],
         RuntimeKind::LlamaCpp => &["/props"],
+        RuntimeKind::StableDiffusionCpp => &[],
         RuntimeKind::Vllm | RuntimeKind::Custom => &["/v1/models"],
     };
     for path in paths {
@@ -50,6 +51,7 @@ fn tokens_in(kind: RuntimeKind, answer: &Value, model: &str) -> Option<u64> {
             }),
         },
         RuntimeKind::LlamaCpp => answer["default_generation_settings"]["n_ctx"].as_u64(),
+        RuntimeKind::StableDiffusionCpp => None,
         RuntimeKind::Vllm | RuntimeKind::Custom => find(&answer["data"], &["id"], model)?["max_model_len"].as_u64(),
     }
 }

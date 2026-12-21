@@ -1,8 +1,10 @@
-import { Check, ChevronDown, Cpu, RefreshCw, WrenchOff } from "lucide-react";
+import { Check, ChevronDown, Cpu, Image, RefreshCw, WrenchOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { capabilitiesOf, useKnowledge } from "../lib/knowledge";
+import { makesPictures } from "../lib/picture";
 import { sameModel, useApp } from "../lib/store";
+import type { ModelRef } from "../lib/types";
 import { cx } from "./ui";
 
 export function ModelPicker() {
@@ -33,7 +35,9 @@ export function ModelPicker() {
   const online = endpoints.filter((e) => e.online);
   const offline = endpoints.filter((e) => !e.online);
   // Only what the catalog says: a model it doesn't list gets no hint either way.
-  const noTools = (name: string) => capabilitiesOf(capabilities, name)?.tools === false;
+  // An image model has no use for tools.
+  const noTools = (ref: ModelRef) =>
+    !makesPictures(ref) && capabilitiesOf(capabilities, ref.model)?.tools === false;
 
   return (
     <div ref={root} className="relative min-w-0">
@@ -42,9 +46,9 @@ export function ModelPicker() {
         onClick={() => setOpen((v) => !v)}
         className="flex max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-[12px] text-muted hover:bg-hover hover:text-text"
       >
-        <Cpu size={13} className="shrink-0" />
+        {makesPictures(model) ? <Image size={13} className="shrink-0" /> : <Cpu size={13} className="shrink-0" />}
         <span className="max-w-52 min-w-0 truncate">{model?.model ?? t("chat.chooseModel")}</span>
-        {model && noTools(model.model) && (
+        {model && noTools(model) && (
           <span title={t("hub.noToolsHint")} className="shrink-0 text-amber-300/70">
             <WrenchOff size={12} />
           </span>
@@ -80,8 +84,13 @@ export function ModelPicker() {
                       selected && "text-text",
                     )}
                   >
+                    {makesPictures(ref) && (
+                      <span title={t("runtimes.picturesHint")} className="shrink-0 text-muted">
+                        <Image size={13} />
+                      </span>
+                    )}
                     <span className="truncate">{name}</span>
-                    {noTools(name) && (
+                    {noTools(ref) && (
                       <span
                         title={t("hub.noToolsHint")}
                         className="shrink-0 rounded-full border border-amber-500/25 px-1.5 text-[10.5px] text-amber-300/80"

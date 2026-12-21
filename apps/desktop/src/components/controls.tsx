@@ -174,7 +174,10 @@ export function fitLabel(t: T, fit: Fit): string {
 /** The memory arithmetic behind a verdict, for tooltips. */
 export function fitExplanation({ t, tn }: Translator, fit: Fit): string {
   const lines = [
-    t("controls.fitNeeded", { needed: bytes(fit.needed), weights: bytes(fit.weights), kv: bytes(fit.kvCache) }),
+    // An image model keeps no KV cache.
+    fit.kvCache > 0
+      ? t("controls.fitNeeded", { needed: bytes(fit.needed), weights: bytes(fit.weights), kv: bytes(fit.kvCache) })
+      : t("controls.fitNeededPlain", { needed: bytes(fit.needed), weights: bytes(fit.weights) }),
     t("controls.fitUsable", { gpu: bytes(fit.usableGpu), ram: bytes(fit.usableRam) }),
   ];
   if (fit.gpuLayers !== null && fit.verdict !== "cpu") lines.push(tn("controls.fitLayers", fit.gpuLayers));

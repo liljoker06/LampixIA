@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    HF_BASE, ModelKind, Result, authorize, check_with, detail::is_drafter_file, naming::params_from_name, token_for,
+    Family, HF_BASE, ModelKind, Result, authorize, check_with, detail::is_drafter_file, naming::params_from_name,
+    token_for,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +27,16 @@ impl SortBy {
             Self::Likes => "likes",
         }
     }
+
+    /// Puts the models of several lists in this order.
+    fn apply(self, models: &mut [ApiModel]) {
+        models.sort_by(|a, b| match self {
+            Self::Trending => b.trending.total_cmp(&a.trending),
+            Self::Downloads => b.downloads.cmp(&a.downloads),
+            Self::Recent => b.last_modified.cmp(&a.last_modified),
+            Self::Likes => b.likes.cmp(&a.likes),
+        });
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -40,8 +51,11 @@ pub struct SearchQuery {
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
     pub models: Vec<ModelSummary>,
-    /// How many others matched, of another kind.
+    /// How many others matched that Djinio can't run: another kind, an image model of an unknown
+    /// family.
     pub hidden: usize,
+    /// Image models made for adults, left out unless the user searches for something.
+    pub adult: usize,
 }
 
 /// A model as listed by the hub (GGUF repositories only: what local runtimes load).
@@ -75,23 +89,52 @@ pub struct ModelSummary {
     /// Access must be requested on Hugging Face before downloading.
     #[serde(default)]
     pub gated: bool,
+    /// Its page says it isn't for all audiences.
+    #[serde(default)]
+    pub adult: bool,
 }
 
-const EXPAND: [&str; 9] =
-    ["gguf", "downloads", "likes", "lastModified", "createdAt", "cardData", "pipeline_tag", "gated", "siblings"];
+const EXPAND: [&str; 11] = [
+    "gguf", "downloads", "likes", "lastModified", "createdAt", "cardData", "pipeline_tag", "gated", "siblings", "tags",
+    "trendingScore",
+];
 
 /// Searches GGUF models of one kind. `token` (optional) is sent to huggingface.co only; it
 /// adds the user's private repositories to the results.
 pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option<&str>) -> Result<SearchResults> {
     let wanted = query.limit.clamp(1, 100);
     // Hugging Face can't leave kinds out: ask for some more than shown.
-    let limit = (wanted * 3 / 2).min(100).to_string();
+    let limit = (wanted * 3 / 2).min(100);
+    let found = if query.kind == ModelKind::Image {
+        // Models that also edit pictures are filed under the second task.
+        let list = |task| list(client, query, limit, Some(task), token);
+        let (making, editing) = tokio::join!(list("text-to-image"), list("image-to-image"));
+        let mut found = making?;
+        found.extend(editing?);
+        query.sort.apply(&mut found);
+        found
+    } else {
+        list(client, query, limit, None, token).await?
+    };
+    let browsing = query.text.trim().is_empty();
+    Ok(only(query.kind, found.into_iter().map(ApiModel::into_summary).collect(), wanted as usize, browsing))
+}
+
+async fn list(
+    client: &reqwest::Client,
+    query: &SearchQuery,
+    limit: u32,
+    task: Option<&str>,
+    token: Option<&str>,
+) -> Result<Vec<ApiModel>> {
+    let limit = limit.to_string();
     let mut params: Vec<(&str, &str)> = vec![
         ("filter", "gguf"),
         ("sort", query.sort.api_field()),
         ("direction", "-1"),
         ("limit", limit.as_str()),
     ];
+    params.extend(task.map(|task| ("pipeline_tag", task)));
     let text = query.text.trim();
     if !text.is_empty() {
         params.push(("search", text));
@@ -101,16 +144,20 @@ pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option
     let url = format!("{HF_BASE}/api/models");
     let response = authorize(client.get(&url), &url, token).query(&params).send().await?;
     let with_token = token_for(&url, token).is_some();
-    let models: Vec<ApiModel> = check_with(response, None, with_token).await?.json().await?;
-    Ok(only(query.kind, models.into_iter().map(ApiModel::into_summary).collect(), wanted as usize))
+    Ok(check_with(response, None, with_token).await?.json().await?)
 }
 
-fn only(kind: ModelKind, mut models: Vec<ModelSummary>, limit: usize) -> SearchResults {
+/// The models to show: of the kind asked, and that Djinio can run. `browsing`: the user asked
+/// for nothing in particular.
+fn only(kind: ModelKind, mut models: Vec<ModelSummary>, limit: usize, browsing: bool) -> SearchResults {
     let found = models.len();
-    models.retain(|model| model.kind == kind);
+    models.retain(|model| model.kind == kind && (kind != ModelKind::Image || Family::of_model(model).is_some()));
     let hidden = found - models.len();
+    let runnable = models.len();
+    models.retain(|model| !(browsing && kind == ModelKind::Image && model.adult));
+    let adult = runnable - models.len();
     models.truncate(limit);
-    SearchResults { models, hidden }
+    SearchResults { models, hidden, adult }
 }
 
 /// The fields we read from `/api/models`. Hugging Face is lenient with types
@@ -134,6 +181,10 @@ pub(crate) struct ApiModel {
     gated: Value,
     #[serde(default)]
     pub siblings: Vec<ApiSibling>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(rename = "trendingScore", default)]
+    trending: f64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -191,29 +242,53 @@ impl ApiModel {
             task: self.pipeline_tag,
             base_model: first_string(card.and_then(|c| c.get("base_model"))),
             gated: matches!(self.gated, Value::String(_) | Value::Bool(true)),
+            adult: self.tags.iter().any(|tag| tag == "not-for-all-audiences"),
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) fn summary() -> ModelSummary {
+        serde_json::from_str::<ApiModel>(r#"{"id": "org/model"}"#).unwrap().into_summary()
+    }
 
     #[test]
     fn only_the_models_of_the_kind_asked_are_answered() {
         let models: Vec<ApiModel> = serde_json::from_str(
             r#"[{"id": "org/Chat", "pipeline_tag": "text-generation"},
-                {"id": "org/Pictures", "pipeline_tag": "text-to-image", "gguf": {"architecture": "qwen_image21"}},
+                {"id": "org/Qwen-Image-2.1", "pipeline_tag": "text-to-image", "gguf": {"architecture": "qwen_image21"}},
                 {"id": "org/Voice", "pipeline_tag": "text-to-speech"},
                 {"id": "org/Untold"}, {"id": "org/Third", "pipeline_tag": "image-text-to-text"}]"#,
         )
         .unwrap();
         let all: Vec<ModelSummary> = models.into_iter().map(ApiModel::into_summary).collect();
         let ids = |found: &SearchResults| found.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
-        let text = only(ModelKind::Text, all.clone(), 2);
+        let text = only(ModelKind::Text, all.clone(), 2, true);
         assert_eq!((ids(&text), text.hidden), (vec!["org/Chat".to_owned(), "org/Untold".to_owned()], 2));
-        let image = only(ModelKind::Image, all, 10);
-        assert_eq!((ids(&image), image.hidden), (vec!["org/Pictures".to_owned()], 4));
+        let image = only(ModelKind::Image, all, 10, true);
+        assert_eq!((ids(&image), image.hidden), (vec!["org/Qwen-Image-2.1".to_owned()], 4));
+    }
+
+    #[test]
+    fn image_models_are_ones_djinio_runs_and_merge_in_order() {
+        let mut found: Vec<ApiModel> = serde_json::from_str(
+            r#"[{"id": "org/Z-Image-Turbo-GGUF", "pipeline_tag": "text-to-image", "trendingScore": 3},
+                {"id": "org/Of-Tomorrow", "pipeline_tag": "text-to-image", "trendingScore": 9},
+                {"id": "org/Z-Image-Late-GGUF", "pipeline_tag": "text-to-image", "tags": ["not-for-all-audiences"]},
+                {"id": "org/FLUX.2-klein-4B-GGUF", "pipeline_tag": "image-to-image", "trendingScore": 5}]"#,
+        )
+        .unwrap();
+        SortBy::Trending.apply(&mut found);
+        let all: Vec<ModelSummary> = found.into_iter().map(ApiModel::into_summary).collect();
+        let names = |found: &SearchResults| found.models.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        let browsed = only(ModelKind::Image, all.clone(), 10, true);
+        assert_eq!(names(&browsed), ["FLUX.2-klein-4B-GGUF", "Z-Image-Turbo-GGUF"]);
+        assert_eq!((browsed.hidden, browsed.adult), (1, 1));
+        let searched = only(ModelKind::Image, all, 10, false);
+        assert_eq!((searched.models.len(), searched.hidden, searched.adult), (3, 1, 0));
     }
 
     #[test]

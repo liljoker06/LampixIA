@@ -6,12 +6,14 @@ import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
 import { needingUser, parentOf } from "../lib/lineage";
 import { useMode } from "../lib/mode";
+import { makesPictures } from "../lib/picture";
 import { threadTitle, useApp } from "../lib/store";
 import { useWeb } from "../lib/web";
 import { ContextGauge } from "./Compaction";
 import { Button } from "./controls";
 import { ModelPicker } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
+import { PictureMenu } from "./PictureMenu";
 import { cx, useNow } from "./ui";
 
 export function Composer() {
@@ -36,6 +38,8 @@ export function Composer() {
 
   const running = status === "working";
   const isSubAgent = parentId !== undefined;
+  // An image model reads one description: no files, no web, no mode, and no context to fill.
+  const draws = makesPictures(model);
   const canSend = !!text.trim() && !!model && !running && !sending;
 
   // Grow with the text, up to a limit (measured again when the box comes back after a sub-agent).
@@ -89,24 +93,30 @@ export function Composer() {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void submit();
-              } else if (e.key === "Tab" && e.shiftKey && hasProject && useFiles.getState().enabled) {
+              } else if (e.key === "Tab" && e.shiftKey && !draws && hasProject && useFiles.getState().enabled) {
                 e.preventDefault();
                 useMode.getState().nextMode();
               }
             }}
-            placeholder={model ? t("chat.placeholder") : t("chat.placeholderNoModel")}
+            placeholder={t(!model ? "chat.placeholderNoModel" : draws ? "picture.placeholder" : "chat.placeholder")}
             className="block w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint"
           />
           {/* When the panels leave little room, the hint goes first, then the labels, then the model's name. */}
           <div className="relative mt-2 flex items-center gap-2">
             <span className="hidden min-w-0 flex-1 truncate text-[11px] text-faint @2xl:block">
-              {text.startsWith("/") ? t("compact.slashHint") : t("chat.keyHint")}
+              {text.startsWith("/") && !draws ? t("compact.slashHint") : t("chat.keyHint")}
             </span>
             <div className="ml-auto flex min-w-0 items-center gap-1.5">
-              {selectedId && <ContextGauge key={selectedId} threadId={selectedId} />}
-              {hasProject && <FilesToggle />}
-              <WebToggle />
-              <ModeMenu hasProject={hasProject} />
+              {draws ? (
+                <PictureMenu />
+              ) : (
+                <>
+                  {selectedId && <ContextGauge key={selectedId} threadId={selectedId} />}
+                  {hasProject && <FilesToggle />}
+                  <WebToggle />
+                  <ModeMenu hasProject={hasProject} />
+                </>
+              )}
               <ModelPicker />
               {running ? (
                 <button
@@ -216,8 +226,27 @@ function RunningBar({ onStop }: { onStop: () => void }) {
   const modelName = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.model?.model);
   const needsYou = useApp((s) => !!s.threads.find((t) => t.id === s.selectedId)?.waiting);
   const subNeedsYou = useApp((s) => !!s.selectedId && needingUser(s.threads).has(s.selectedId));
+  // The pictures asked for, when the answer under way makes some.
+  const drawing = useApp((s) => {
+    const last = s.selectedId ? s.details[s.selectedId]?.messages.at(-1) : undefined;
+    return last?.durationMs === undefined ? last?.drawing : undefined;
+  });
+  const progress = useApp((s) => {
+    const last = s.selectedId ? s.details[s.selectedId]?.messages.at(-1) : undefined;
+    return last && s.drawings[last.id];
+  });
   const now = useNow(1000);
   const { t } = useT();
+
+  // "Qwen-Image is drawing · picture 2 of 4 · step 7/20"
+  const drawingText = [
+    modelName && t("picture.drawing", { model: modelName }),
+    drawing && drawing.count > 1 && progress && t("picture.ofMany", { number: progress.number, count: drawing.count }),
+    progress?.stage === "drawing" &&
+      progress.step !== null &&
+      progress.steps !== null &&
+      t("picture.step", { step: progress.step, steps: progress.steps }),
+  ];
 
   return (
     <div className="mb-2 flex items-center gap-2 px-1 text-[12px] text-muted">
@@ -229,6 +258,8 @@ function RunningBar({ onStop }: { onStop: () => void }) {
           <span className="text-accent">{t("agents.subNeedsYou")}</span>
         ) : compacting ? (
           t("compact.running")
+        ) : drawing && modelName ? (
+          drawingText.filter(Boolean).join(" · ")
         ) : modelName ? (
           t("chat.answering", { model: modelName })
         ) : (
