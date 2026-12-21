@@ -265,7 +265,9 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
             disabled={!!task}
             onClick={() => void useEngines.getState().completeModel(model)}
           >
-            {missing > 0 ? t("local.completeSize", { size: bytes(missing) }) : t("local.complete")}
+            {missing > 0
+              ? t(model.image?.engineMissing ? "local.completeSizeEngine" : "local.completeSize", { size: bytes(missing) })
+              : t("local.complete")}
           </Button>
         ) : (
           !loaded && (

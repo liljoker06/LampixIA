@@ -167,7 +167,9 @@ const fn family(
 }
 
 static FAMILIES: [Family; 14] = [
-    family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 1.0, 32),
+    // Its authors run it at 1, but the versions reworked by others then lose the subject and the
+    // words: they ask for 5 or 6. The engine's own page runs the original at 6.
+    family("qwen-image-21", "Qwen Image 2.1", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 20, 5.0, 32),
     Family {
         sigmas: &TURBO_21,
         ..family("qwen-image-21-turbo", "Qwen Image 2.1 Turbo", [&QWEN3_VL_8B, &QWEN_IMAGE_21_VAE], 8, 1.0, 32)
