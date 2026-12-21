@@ -205,7 +205,7 @@ function AssistantMessage({
       {drawn && <Pictures threadId={threadId} message={message} prompt={request?.content ?? ""} running={running} />}
 
       {message.error && (
-        <div className="selectable rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+        <div className="selectable wrap-anywhere rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
           {message.error}
         </div>
       )}

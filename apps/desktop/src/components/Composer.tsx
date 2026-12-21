@@ -86,6 +86,8 @@ export function Composer() {
   useEffect(() => {
     const { caret } = useVoice.getState();
     const box = input.current;
+    // Enter and Escape are for the message, whatever was clicked before the microphone.
+    if (dictating) box?.focus();
     if (dictating || caret === null || !box) return;
     useVoice.setState({ caret: null });
     box.focus();
