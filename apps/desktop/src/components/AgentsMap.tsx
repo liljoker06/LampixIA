@@ -1,16 +1,17 @@
-import { ArrowRight, Check, CircleAlert, FolderGit2, Network, Square, SquareDashed, X } from "lucide-react";
+import { ArrowRight, Check, CircleAlert, CornerDownRight, FolderGit2, Network, Square, SquareDashed, X } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
-import { type Translator, useT } from "../i18n";
-import { type Branch, agentsOf, branchesOf, useAgents } from "../lib/agents";
+import { useT } from "../i18n";
+import { type Agent, type Branch, agentsOf, branchesOf, threadsOf, useAgents } from "../lib/agents";
 import { api } from "../lib/api";
-import { ago, duration } from "../lib/format";
+import { ago } from "../lib/format";
+import { parentOf } from "../lib/lineage";
 import { threadTitle, useApp } from "../lib/store";
-import type { Message, ThreadSummary, ToolStep } from "../lib/types";
+import type { ThreadSummary, ToolStep } from "../lib/types";
+import { AgentLine, activity, stepLabel } from "./AgentLine";
+import { hadProblem } from "./CommandSteps";
 import { Button } from "./controls";
 import { ModelIcon, Section } from "./panel";
 import { ProjectBadge, StatusIcon, cx, useNow } from "./ui";
-
-type T = Translator["t"];
 
 /** Steps the details show: the latest ones. */
 const SHOWN_STEPS = 5;
@@ -62,7 +63,7 @@ export function PanelTabs() {
   );
 }
 
-/** Every conversation where a model works, under its project, with what it is doing right now. */
+/** Every conversation where a model works, under its project and with its sub-agents: what each does right now. */
 export function AgentsMap() {
   const { t, tn } = useT();
   const threads = useApp((s) => s.threads);
@@ -70,9 +71,10 @@ export function AgentsMap() {
   const now = useNow(1000);
 
   const agents = agentsOf(threads, now);
-  const waiting = agents.filter((agent) => agent.waiting).length;
-  const working = agents.filter((agent) => agent.status === "working").length - waiting;
-  const resting = agents.length - waiting - working;
+  const everyone = threadsOf(agents);
+  const waiting = everyone.filter((thread) => thread.waiting).length;
+  const working = everyone.filter((thread) => thread.status === "working").length - waiting;
+  const resting = everyone.filter((thread) => thread.status !== "working" && thread.status !== "idle").length;
   const summary = [
     waiting > 0 && tn("agents.waiting", waiting),
     working > 0 && tn("agents.working", working),
@@ -119,156 +121,78 @@ function ProjectBranch({ branch, now }: { branch: Branch; now: number }) {
       </div>
       <ul>
         {agents.map((agent, i) => (
-          <Agent key={agent.id} agent={agent} now={now} last={i === agents.length - 1} />
+          <AgentBranch key={agent.thread.id} agent={agent} now={now} last={i === agents.length - 1} />
         ))}
       </ul>
     </div>
   );
 }
 
-/** One agent: its thread and what it is doing; its details open under it. */
-function Agent({ agent, now, last }: { agent: ThreadSummary; now: number; last: boolean }) {
+/**
+ * One agent: its thread and what it is doing, its details that open under it, then its own
+ * sub-agents, one step further to the right.
+ */
+function AgentBranch({ agent, now, last, sub = false }: { agent: Agent; now: number; last: boolean; sub?: boolean }) {
   const { t } = useT();
-  const open = useAgents((s) => s.open === agent.id);
+  const { thread, needsUser, subAgents } = agent;
+  const open = useAgents((s) => s.open === thread.id);
   const toggle = useAgents((s) => s.toggle);
-  const current = useApp((s) => s.selectedId === agent.id);
-  const answer = useApp((s) => s.details[agent.id]?.messages.at(-1));
-  const peek = useApp((s) => s.peek);
-  const working = agent.status === "working";
+  const current = useApp((s) => s.selectedId === thread.id);
+  const working = thread.status === "working";
+  // Under the project's badge, or under the dot of the agent that started this one.
+  const stem = sub ? "left-[12px]" : "left-[15px]";
 
-  // The progress of a thread is only followed once it was read.
-  useEffect(() => {
-    if (working || open) void peek(agent.id);
-  }, [agent.id, working, open, peek]);
-
-  const title = threadTitle(agent.title, t);
-  const started = answer?.role === "assistant" && answer.durationMs === undefined ? answer.createdAt : agent.updatedAt;
   return (
-    <li className="relative pl-[30px]">
-      {/* The branch: down from the project, then across to the agent. */}
-      <span aria-hidden className={cx("absolute top-0 left-[15px] w-px bg-line-strong", last ? "h-[15px]" : "h-full")} />
+    <li className={cx("relative", sub ? "pl-[22px]" : "pl-[30px]")}>
+      {/* The branch: down from the project or the parent, then across to the agent. */}
+      <span aria-hidden className={cx("absolute top-0 w-px bg-line-strong", stem, last ? "h-[15px]" : "h-full")} />
       <span
         aria-hidden
-        className={cx("absolute top-[15px] left-[15px] h-px w-2.5", working ? "animate-pulse bg-accent" : "bg-line-strong")}
+        className={cx(
+          "absolute top-[15px] h-px w-2.5",
+          stem,
+          working ? "bg-accent" : "bg-line-strong",
+          working && !needsUser && "animate-pulse",
+        )}
       />
-      <button
-        type="button"
-        aria-expanded={open}
-        title={`${title}\n${t("agents.details")}`}
-        onClick={() => toggle(agent.id)}
-        className={cx("block w-full rounded-md px-1.5 py-1 text-left hover:bg-hover", (open || current) && "bg-hover")}
-      >
-        <span className="flex items-center gap-1.5">
-          <Dot agent={agent} />
-          <span className={cx("min-w-0 flex-1 truncate text-[12px]", working ? "font-medium text-text" : "text-muted")}>{title}</span>
-          <span className="shrink-0 text-[10.5px] text-muted tabular-nums">
-            {working ? duration(Math.floor(Math.max(0, now - started) / 1000) * 1000) : ago(agent.updatedAt, now)}
-          </span>
-        </span>
-        <span className={cx("block truncate pl-[18px] text-[11px]", agent.waiting ? "text-accent" : "text-muted")}>
-          {activity(agent, answer, t)}
-        </span>
-      </button>
-      {open && <Details agent={agent} current={current} />}
+      <div className="relative">
+        {/* From its dot down to its sub-agents, past its details. */}
+        {subAgents.length > 0 && <span aria-hidden className="absolute top-[24px] bottom-0 left-[12px] w-px bg-line-strong" />}
+        <button
+          type="button"
+          aria-expanded={open}
+          title={`${threadTitle(thread.title, t)}\n${t("agents.details")}`}
+          onClick={() => toggle(thread.id)}
+          className={cx(
+            "block w-full rounded-md px-1.5 py-1 text-left",
+            needsUser ? "bg-accent/10 hover:bg-accent/15" : cx("hover:bg-hover", (open || current) && "bg-hover"),
+          )}
+        >
+          <AgentLine agent={thread} needsUser={needsUser} ended={ago(thread.updatedAt, now)} />
+        </button>
+        {open && (
+          <div className={subAgents.length > 0 ? "pl-[22px]" : undefined}>
+            <Details agent={thread} current={current} />
+          </div>
+        )}
+      </div>
+      {subAgents.length > 0 && (
+        <ul>
+          {subAgents.map((child, i) => (
+            <AgentBranch key={child.thread.id} agent={child} now={now} last={i === subAgents.length - 1} sub />
+          ))}
+        </ul>
+      )}
     </li>
   );
-}
-
-/** At work: a beating dot; waiting for the user: a steady one with a halo; else how it ended. */
-function Dot({ agent }: { agent: ThreadSummary }) {
-  const { t } = useT();
-  if (agent.status !== "working") return <StatusIcon status={agent.status} size={12} />;
-  return (
-    <span
-      role="img"
-      aria-label={t(agent.waiting ? "files.needsYou" : "chat.statusWorking")}
-      className="relative flex size-3 shrink-0 items-center justify-center"
-    >
-      <span className={cx("absolute size-3 rounded-full bg-accent/30", !agent.waiting && "animate-ping")} />
-      <span className="size-1.5 rounded-full bg-accent" />
-    </span>
-  );
-}
-
-/** What an agent is doing, in a few words. */
-function activity(agent: ThreadSummary, answer: Message | undefined, t: T): string {
-  if (agent.status === "done") return t("agents.finished");
-  if (agent.status === "error") return t("agents.failed");
-  if (agent.status === "stopped") return t("agents.stopped");
-  if (agent.compacting) return t("compact.running");
-  if (agent.waiting) {
-    const step = answer?.steps?.find((s) => s.status === "waiting");
-    return step ? t("agents.decides", { path: step.input }) : t("files.waitingDecision");
-  }
-  if (answer?.role !== "assistant" || answer.durationMs !== undefined) return t("agents.waitingModel");
-  const running = answer.steps?.find((s) => s.status === "running");
-  if (running) return stepLabel(running, t);
-  // Each round ends with a blank line: the model is then thinking about the next step.
-  if (answer.content && !answer.content.endsWith("\n\n")) return t("agents.writing");
-  return t(answer.reasoning || answer.steps?.length ? "agents.thinking" : "agents.waitingModel");
-}
-
-/** A step in a few words, as it runs or once it is over. */
-function stepLabel(step: ToolStep, t: T): string {
-  const running = step.status === "running";
-  const failed = step.status === "failed";
-  const pick = (going: () => string, done: () => string, wrong: () => string) => (running ? going : failed ? wrong : done)();
-  const path = step.input || t("files.rootFolder");
-  switch (step.tool) {
-    case "list_files":
-      return pick(() => t("files.listing", { path }), () => t("files.listed", { path }), () => t("files.listFailed", { path }));
-    case "search_files": {
-      const pattern = step.input;
-      return pick(
-        () => t("files.searching", { pattern }),
-        () => t("files.searched", { pattern }),
-        () => t("files.searchFailed", { pattern }),
-      );
-    }
-    case "read_file":
-      return pick(() => t("files.reading", { path }), () => t("files.read", { path }), () => t("files.readFailed", { path }));
-    case "edit_file":
-    case "write_file": {
-      if (step.status === "waiting") return t("agents.decides", { path });
-      if (step.status === "rejected") return t("files.rejected", { path });
-      const created = step.diff?.startsWith("--- /dev/null");
-      const made = created ? "files.created" : step.tool === "write_file" ? "files.wrote" : "files.edited";
-      return pick(() => t("files.preparing", { path }), () => t(made, { path }), () => t("files.changeFailed", { path }));
-    }
-    case "web_search": {
-      const query = step.input;
-      return pick(() => t("web.searching", { query }), () => t("web.searched", { query }), () => t("web.searchFailed", { query }));
-    }
-    case "fetch_url": {
-      const site = siteOf(step.input);
-      const title = step.sources?.[0]?.title || site;
-      return pick(() => t("web.reading", { site }), () => t("web.read", { title }), () => t("web.readFailed", { site }));
-    }
-    case "software_versions": {
-      const product = step.input;
-      return pick(
-        () => t("versions.checking", { product }),
-        () => t("versions.checked", { product }),
-        () => t("versions.failed", { product }),
-      );
-    }
-    default:
-      return t("agents.usesTool", { tool: step.tool });
-  }
-}
-
-function siteOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "") || url;
-  } catch {
-    return url;
-  }
 }
 
 /** Which thread it is, what was asked, the latest steps and words, and the way in. */
 function Details({ agent, current }: { agent: ThreadSummary; current: boolean }) {
   const { t, tn } = useT();
   const messages = useApp((s) => s.details[agent.id]?.messages);
+  const parent = useApp((s) => parentOf(s.threads, agent.id));
+  const peek = useApp((s) => s.peek);
   const select = useApp((s) => s.select);
   const notify = useApp((s) => s.notify);
   const answer = messages?.at(-1);
@@ -279,11 +203,23 @@ function Details({ agent, current }: { agent: ThreadSummary; current: boolean })
   const words = answer?.role === "assistant" ? lastWords(answer.content) : "";
   const working = agent.status === "working";
 
+  useEffect(() => {
+    void peek(agent.id);
+  }, [agent.id, peek]);
+
   return (
     // Padding, not margins: the branch at the left has no gap.
     <div className="pt-1 pb-1.5">
       <div className="space-y-2 rounded-lg border border-line bg-bg/60 p-2 text-[11.5px]">
         <div className="space-y-1 text-muted">
+          {parent && (
+            <p className="flex min-w-0 items-center gap-1.5">
+              <CornerDownRight size={13} className="shrink-0" />
+              <span className="truncate" title={threadTitle(parent.title, t)}>
+                {t("agents.subOf", { title: threadTitle(parent.title, t) })}
+              </span>
+            </p>
+          )}
           {agent.model && (
             <p className="flex min-w-0 items-center gap-1.5">
               <ModelIcon model={agent.model.model} />
@@ -303,7 +239,7 @@ function Details({ agent, current }: { agent: ThreadSummary; current: boolean })
         </div>
 
         {asked && (
-          <Part label={t("agents.asked")}>
+          <Part label={t(agent.parent ? "agents.task" : "agents.asked")}>
             <p className="selectable line-clamp-3 break-words whitespace-pre-wrap text-text">{asked}</p>
           </Part>
         )}
@@ -386,6 +322,7 @@ function StepIcon({ step }: { step: ToolStep }) {
     case "rejected":
       return <X size={11} className="shrink-0 text-faint" />;
     default:
+      if (hadProblem(step)) return <CircleAlert size={11} className="shrink-0 text-amber-300/90" />;
       return <Check size={11} className="shrink-0 text-faint" />;
   }
 }

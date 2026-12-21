@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, CircleStop, LoaderCircle } from "lucide-react";
 import { type ButtonHTMLAttributes, useEffect, useState } from "react";
 import { useT } from "../i18n";
+import { duration } from "../lib/format";
 import type { ThreadStatus } from "../lib/types";
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -83,4 +84,10 @@ export function useNow(intervalMs: number): number {
     return () => clearInterval(id);
   }, [intervalMs]);
   return now;
+}
+
+/** "18 s", counted since then. */
+export function Elapsed({ since }: { since: number }) {
+  const seconds = Math.max(0, Math.floor((useNow(1000) - since) / 1000));
+  return <span className="tabular-nums">{duration(seconds * 1000)}</span>;
 }

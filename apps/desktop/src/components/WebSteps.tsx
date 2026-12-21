@@ -1,58 +1,78 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ChevronRight, CircleAlert, FileText, FolderOpen, Globe, History, Info, LoaderCircle, Search, Wrench } from "lucide-react";
-import { type ReactNode, memo, useState } from "react";
+import {
+  ChevronRight,
+  FileText,
+  FolderOpen,
+  Globe,
+  History,
+  Info,
+  LoaderCircle,
+  type LucideIcon,
+  Network,
+  Search,
+  SquareTerminal,
+  Wrench,
+} from "lucide-react";
+import { memo, useState } from "react";
 import { useT } from "../i18n";
+import { siteOf } from "../lib/format";
 import type { Source, ToolStep } from "../lib/types";
+import { AgentStep, agentSummary, isAgentTool } from "./AgentSteps";
+import { CommandStep, commandSummary, isCommandTool } from "./CommandSteps";
 import { FileStep, fileSummary, isFileTool } from "./FileSteps";
+import { Failure, Line, type Shown, Spinning } from "./steps";
 import { cx } from "./ui";
 import { VersionStep, isVersionsTool, versionsSummary } from "./VersionSteps";
 
 const isWebUrl = (url: string) => /^https?:\/\//i.test(url);
-
-/** "example.org" from a page address; the text itself when it isn't an address. */
-function siteOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "") || url;
-  } catch {
-    return url;
-  }
-}
 
 /** Opens a page in the system browser: navigating the app window away would lose it. */
 function openPage(url: string) {
   if (isWebUrl(url)) void openUrl(url);
 }
 
-/** How a step reads: a step still "running" (or "waiting") in an answer that is over was cut short. */
-type Shown = "running" | "waiting" | "done" | "failed" | "rejected" | "stopped";
+const isWebTool = (tool: string) => tool === "web_search" || tool === "fetch_url";
+const KINDS: [(tool: string) => boolean, LucideIcon][] = [
+  [isFileTool, FolderOpen],
+  [isCommandTool, SquareTerminal],
+  [isAgentTool, Network],
+  [isVersionsTool, History],
+];
+
+/** What the steps were about, at a glance. The globe says that the web was used: only then. */
+function iconOf(steps: ToolStep[]): LucideIcon {
+  if (steps.some((s) => isWebTool(s.tool))) return Globe;
+  return KINDS.find(([isKind]) => steps.every((s) => isKind(s.tool)))?.[1] ?? Wrench;
+}
 
 /**
- * What the model did on the web before answering, in order: a one-line summary that opens
- * onto the timeline. Open while the answer runs, closed once it is over, unless the user chose.
+ * What the model did before answering, in order: a one-line summary that opens onto the
+ * timeline. Open while the answer runs, closed once it is over, unless the user chose.
  */
 export const WebSteps = memo(function WebSteps({ steps, running }: { steps: ToolStep[]; running: boolean }) {
   const { tn } = useT();
   const [open, setOpen] = useState<boolean | null>(null);
-  // A change waiting for the user stays in sight until they decide.
+  // A change or a command waiting for the user stays in sight until they decide.
   const waiting = running && steps.some((s) => s.status === "waiting");
   const shown = waiting || (open ?? running);
   const active = running && steps.some((s) => s.status === "running");
 
   const searches = steps.filter((s) => s.tool === "web_search").length;
   const pages = steps.filter((s) => s.tool === "fetch_url").length;
-  const fileSteps = steps.filter((s) => isFileTool(s.tool)).length;
-  const versionSteps = steps.filter((s) => isVersionsTool(s.tool)).length;
-  const others = steps.length - searches - pages - fileSteps - versionSteps;
+  const others = steps.filter((s) => !isWebTool(s.tool) && !KINDS.some(([isKind]) => isKind(s.tool))).length;
   const failed = steps.filter((s) => s.status === "failed").length;
   const summary = [
     searches > 0 && tn("web.searches", searches),
     pages > 0 && tn("web.pages", pages),
     ...fileSummary(steps, tn),
+    ...commandSummary(steps, tn),
+    ...agentSummary(steps, tn),
     ...versionsSummary(steps, tn),
     others > 0 && tn("web.otherSteps", others),
   ]
     .filter(Boolean)
     .join(" · ");
+  const Icon = iconOf(steps);
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -63,16 +83,7 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
         className="flex items-center gap-1.5 self-start text-[12px] text-muted hover:text-text"
       >
         {/* While open, the running step shows its own spinner. */}
-        {active && !shown ? (
-          <LoaderCircle size={13} className="animate-spin" />
-        ) : fileSteps === steps.length ? (
-          <FolderOpen size={13} />
-        ) : versionSteps === steps.length ? (
-          // Looked up on this computer: no globe, which would say the web was used.
-          <History size={13} />
-        ) : (
-          <Globe size={13} />
-        )}
+        {active && !shown ? <LoaderCircle size={13} className="animate-spin" /> : <Icon size={13} />}
         <span>{summary}</span>
         {failed > 0 && <span className="text-red-300/70">· {tn("web.failed", failed)}</span>}
         <ChevronRight size={13} className={cx("transition-transform", shown && "rotate-90")} />
@@ -95,6 +106,8 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
 
 function Step({ step, shown }: { step: ToolStep; shown: Shown }) {
   if (isFileTool(step.tool)) return <FileStep step={step} shown={shown} />;
+  if (isCommandTool(step.tool)) return <CommandStep step={step} shown={shown} />;
+  if (isAgentTool(step.tool)) return <AgentStep step={step} shown={shown} />;
   if (isVersionsTool(step.tool)) return <VersionStep step={step} shown={shown} />;
   if (step.tool === "web_search") return <SearchStep step={step} shown={shown} />;
   if (step.tool === "fetch_url") return <PageStep step={step} shown={shown} />;
@@ -152,7 +165,7 @@ function PageStep({ step, shown }: { step: ToolStep; shown: Shown }) {
       </Line>
     );
   }
-  if (shown !== "done") return <Failure step={step} shown={shown} label={t("web.readFailed", { site })} title={step.input} />;
+  if (shown !== "done") return <Failure step={step} shown={shown} label={t("web.readFailed", { site })} />;
 
   // The page itself, at the address it ended on (after redirects).
   const page = step.sources?.[0];
@@ -196,44 +209,12 @@ function OtherStep({ step, shown }: { step: ToolStep; shown: Shown }) {
       </Line>
     );
   }
-  if (shown !== "done") return <Failure step={step} shown={shown} label={t("web.toolFailed", { tool })} title={step.input} />;
+  if (shown !== "done") return <Failure step={step} shown={shown} label={t("web.toolFailed", { tool })} />;
   return (
     <Line icon={<Wrench size={12} className="shrink-0 text-faint" />} title={step.input}>
       {t("web.toolDone", { tool })}
     </Line>
   );
-}
-
-/** A step that failed, with the backend's reason, or that the user stopped. */
-function Failure({ step, shown, label, title }: { step: ToolStep; shown: Shown; label: string; title?: string }) {
-  const { t } = useT();
-  return (
-    <li className="text-[12px]">
-      <div title={title ?? step.input} className="flex min-w-0 items-center gap-1.5 text-red-300/75">
-        <CircleAlert size={12} className="shrink-0" />
-        <span className="truncate">{label}</span>
-        {shown === "stopped" && <span className="shrink-0 text-faint">· {t("chat.stopped")}</span>}
-      </div>
-      {step.error && (
-        <p className="selectable mt-0.5 pl-[18px] text-[11.5px] leading-relaxed break-words text-red-300/60">
-          {step.error}
-        </p>
-      )}
-    </li>
-  );
-}
-
-function Line({ icon, title, children }: { icon: ReactNode; title?: string; children: ReactNode }) {
-  return (
-    <li title={title} className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
-      {icon}
-      <span className="truncate">{children}</span>
-    </li>
-  );
-}
-
-function Spinning() {
-  return <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />;
 }
 
 /** A search result: its title and site, opened in the browser. */

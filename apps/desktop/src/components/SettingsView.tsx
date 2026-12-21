@@ -29,6 +29,7 @@ import {
   UpdatesSection,
   WebSection,
 } from "./SettingsSections";
+import { CommandsSection } from "./CommandsSettings";
 import { StorageSection } from "./StorageSettings";
 import { ThemeSettings } from "./ThemeSettings";
 import { IconButton, cx } from "./ui";
@@ -49,6 +50,7 @@ const COMPONENTS: Record<SectionId, ComponentType> = {
   theme: ThemeSettings,
   updates: UpdatesSection,
   answers: AnswersSection,
+  commands: CommandsSection,
   storage: StorageSection,
   huggingFace: HuggingFaceSection,
   webSearch: WebSection,

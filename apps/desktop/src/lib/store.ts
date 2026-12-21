@@ -3,7 +3,10 @@ import { create } from "zustand";
 import { type Translator, i18n } from "../i18n";
 import { api, onThreadEvent } from "./api";
 import { errorText } from "./format";
+import { familyOf } from "./lineage";
 import type {
+  AllowedCommand,
+  Decision,
   EndpointStatus,
   Message,
   ModelRef,
@@ -59,7 +62,11 @@ interface AppState {
   stop(): Promise<void>;
   /** Compacts the open conversation; `focus`: what the summary must keep above all. */
   compact(focus: string | null): Promise<void>;
-  /** `removeWorktree`: the thread's worktree goes too (else its folder and branch stay). */
+  /** The user's answer to a change or a command that waits; throws when it doesn't wait any more. */
+  decide(threadId: string, step: ToolStep, decision: Decision): Promise<void>;
+  /** A command allowed in a project asks again from now on. */
+  forgetCommand(projectId: string, command: AllowedCommand): Promise<void>;
+  /** Its sub-agents go with it. `removeWorktree`: its worktree too (else its folder and branch stay). */
   deleteThread(threadId: string, removeWorktree?: boolean): Promise<void>;
   setView(view: View): void;
   togglePanel(): void;
@@ -100,8 +107,8 @@ function upsertSummary(list: ThreadSummary[], next: ThreadSummary): ThreadSummar
 
 function applySummary(thread: Thread, summary: ThreadSummary): Thread {
   if (thread.updatedAt > summary.updatedAt) return thread;
-  const { title, status, model, projectId, updatedAt, worktree, compacting } = summary;
-  return { ...thread, title, status, model, projectId, updatedAt, worktree, compacting };
+  const { title, status, model, projectId, parent, updatedAt, worktree, compacting } = summary;
+  return { ...thread, title, status, model, projectId, parent, updatedAt, worktree, compacting };
 }
 
 const summaryOf = ({ messages, compactions: _, ...rest }: Thread): ThreadSummary => ({
@@ -148,6 +155,8 @@ function sameSteps(a: ToolStep[], b: ToolStep[]): boolean {
       step.diff === other.diff &&
       step.reason === other.reason &&
       sameFacts(step.files, other.files) &&
+      sameRun(step.command, other.command) &&
+      sameAgents(step.agents, other.agents) &&
       sources.length === otherSources.length &&
       sources.every((s, j) => s.url === otherSources[j].url && s.title === otherSources[j].title)
     );
@@ -167,6 +176,28 @@ function sameFacts(a: ToolStep["files"], b: ToolStep["files"]): boolean {
     paths.length === otherPaths.length &&
     paths.every((path, i) => path === otherPaths[i])
   );
+}
+
+/** Whether a command stands at the same point: it prints as it runs. */
+function sameRun(a: ToolStep["command"], b: ToolStep["command"]): boolean {
+  if (!a || !b) return a === b;
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof typeof a>;
+  return [...keys].every((key) => a[key] === b[key]);
+}
+
+function sameAgents(a: ToolStep["agents"] = [], b: ToolStep["agents"] = []): boolean {
+  return a.length === b.length && a.every(({ threadId, title }, i) => threadId === b[i].threadId && title === b[i].title);
+}
+
+const sameCommand = (a: AllowedCommand, b: AllowedCommand) => a.command === b.command && a.folder === b.folder;
+
+/** The projects, with the commands allowed in one of them changed. */
+function changeAllowed(
+  projects: Project[],
+  projectId: string,
+  change: (allowed: AllowedCommand[]) => AllowedCommand[],
+): Project[] {
+  return projects.map((p) => (p.id === projectId ? { ...p, allowedCommands: change(p.allowedCommands ?? []) } : p));
 }
 
 /**
@@ -219,11 +250,36 @@ function handleEvent(event: ThreadEvent) {
       }
     }
   });
-  if (event.type === "updated" && event.thread.waiting) void catchUp(event.thread.id);
+  if (event.type !== "updated") return;
+  const { id, parent, messageCount, waiting } = event.thread;
+  const known = useApp.getState().details[id]?.messages.length;
+  if (parent && known !== undefined && known < messageCount) void readStart(id);
+  if (waiting) void catchUp(id);
 }
 
 /**
- * A change waits for the user, and no other event comes until they decide. If the thread was
+ * A sub-agent opened before its turn had no message. Events only bring its answer: the task it
+ * was given is read once it starts. What the events said of the answer is newer, and stays.
+ */
+async function readStart(threadId: string) {
+  try {
+    const { messages } = await api.getThread(threadId);
+    useApp.setState((s) => {
+      const detail = s.details[threadId];
+      if (!detail) return {};
+      const merged = messages.map((m) => {
+        const known = detail.messages.find((other) => other.id === m.id);
+        return known ? { ...m, ...known, createdAt: m.createdAt } : m;
+      });
+      return { details: { ...s.details, [threadId]: { ...detail, messages: merged } } };
+    });
+  } catch {
+    // The thread was deleted meanwhile.
+  }
+}
+
+/**
+ * A change or a command waits for the user, and no other event comes until they decide. If the thread was
  * being opened at that moment, what was read just before may have replaced the waiting step:
  * the buttons would never show. Then it is read again.
  */
@@ -267,7 +323,7 @@ export const useApp = create<AppState>((set, get) => ({
         projects: snapshot.projects,
         threads: snapshot.threads,
         model: snapshot.lastModel,
-        draftProjectId: snapshot.threads[0]?.projectId ?? snapshot.projects[0]?.id ?? null,
+        draftProjectId: snapshot.threads.find((t) => !t.parent)?.projectId ?? snapshot.projects[0]?.id ?? null,
       });
     } catch (error) {
       get().notify(error);
@@ -398,7 +454,7 @@ export const useApp = create<AppState>((set, get) => ({
       }
       // The 🌐 and Files toggles of the message box: whether the model may use the web, and the
       // project's files, for this answer (the backend ignores Files for a thread without a project).
-      // The mode says what it may do to them.
+      // The mode says what it may do there.
       const sent = await api.sendMessage(
         threadId,
         content,
@@ -406,6 +462,7 @@ export const useApp = create<AppState>((set, get) => ({
         {
           web: useWeb.getState().enabled,
           files: useFiles.getState().enabled,
+          agents: useMode.getState().agents,
           mode: useMode.getState().mode,
           effort: useMode.getState().effort,
           autoCompact: useCompact.getState().auto,
@@ -446,16 +503,38 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  async decide(threadId, step, decision) {
+    await api.toolDecide(threadId, step.id, decision);
+    const projectId = get().threads.find((t) => t.id === threadId)?.projectId;
+    if (decision !== "always" || !projectId) return;
+    const allowed: AllowedCommand = { command: step.input, folder: step.command?.folder };
+    set((s) => ({
+      projects: changeAllowed(s.projects, projectId, (known) =>
+        known.some((c) => sameCommand(c, allowed)) ? known : [...known, allowed],
+      ),
+    }));
+  },
+
+  async forgetCommand(projectId, command) {
+    try {
+      await api.forgetCommand(projectId, command);
+      set((s) => ({
+        projects: changeAllowed(s.projects, projectId, (known) => known.filter((c) => !sameCommand(c, command))),
+      }));
+    } catch (error) {
+      get().notify(error);
+    }
+  },
+
   async deleteThread(threadId, removeWorktree = false) {
     try {
       await api.deleteThread(threadId, removeWorktree);
       set((s) => {
-        const details = { ...s.details };
-        delete details[threadId];
+        const family = familyOf(s.threads, threadId);
         return {
-          details,
-          threads: s.threads.filter((t) => t.id !== threadId),
-          selectedId: s.selectedId === threadId ? null : s.selectedId,
+          details: Object.fromEntries(Object.entries(s.details).filter(([id]) => !family.has(id))),
+          threads: s.threads.filter((t) => !family.has(t.id)),
+          selectedId: s.selectedId && family.has(s.selectedId) ? null : s.selectedId,
         };
       });
     } catch (error) {

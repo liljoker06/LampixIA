@@ -1,13 +1,15 @@
-import { ArrowUp, FolderClosed, FolderOpen, Globe, GlobeOff, LoaderCircle, Square } from "lucide-react";
+import { ArrowUp, CornerLeftUp, FolderClosed, FolderOpen, Globe, GlobeOff, LoaderCircle, Network, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { compactCommand } from "../lib/compact";
 import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
+import { needingUser, parentOf } from "../lib/lineage";
 import { useMode } from "../lib/mode";
-import { useApp } from "../lib/store";
+import { threadTitle, useApp } from "../lib/store";
 import { useWeb } from "../lib/web";
 import { ContextGauge } from "./Compaction";
+import { Button } from "./controls";
 import { ModelPicker } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { cx, useNow } from "./ui";
@@ -22,6 +24,7 @@ export function Composer() {
     const thread = s.threads.find((t) => t.id === s.selectedId);
     return !!thread?.projectId || !!thread?.worktree;
   });
+  const parentId = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.parent?.threadId);
   const model = useApp((s) => s.model);
   const send = useApp((s) => s.send);
   const stop = useApp((s) => s.stop);
@@ -32,15 +35,16 @@ export function Composer() {
   const { t } = useT();
 
   const running = status === "working";
+  const isSubAgent = parentId !== undefined;
   const canSend = !!text.trim() && !!model && !running && !sending;
 
-  // Grow with the text, up to a limit.
+  // Grow with the text, up to a limit (measured again when the box comes back after a sub-agent).
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, [text]);
+  }, [text, isSubAgent]);
 
   useEffect(() => input.current?.focus(), [selectedId]);
 
@@ -57,6 +61,18 @@ export function Composer() {
     const sent = await send(content);
     setSending(false);
     if (!sent) setText(content);
+  }
+
+  // The text being written is kept: it is still there back in the user's own threads.
+  if (isSubAgent) {
+    return (
+      <div className="shrink-0 px-6 pb-5">
+        <div className="mx-auto max-w-3xl">
+          {running && <RunningBar onStop={() => void stop()} />}
+          <SubAgentBanner parentId={parentId} />
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -127,6 +143,22 @@ export function Composer() {
   );
 }
 
+/** In place of the message box in a sub-agent's thread: the user talks to the thread that started it. */
+function SubAgentBanner({ parentId }: { parentId: string }) {
+  const title = useApp((s) => parentOf(s.threads, s.selectedId)?.title ?? "");
+  const select = useApp((s) => s.select);
+  const { t } = useT();
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-line bg-panel py-2 pr-2 pl-3.5 text-[12px] leading-relaxed text-muted">
+      <Network size={14} className="shrink-0" />
+      <p className="min-w-0 flex-1 break-words">{t("agents.readOnly", { title: threadTitle(title, t) })}</p>
+      <Button icon={<CornerLeftUp size={13} />} onClick={() => void select(parentId)}>
+        {t("agents.openParent")}
+      </Button>
+    </div>
+  );
+}
+
 /** 🌐: whether the model may search the web and read pages for the messages sent (remembered). */
 function WebToggle() {
   const enabled = useWeb((s) => s.enabled);
@@ -150,7 +182,7 @@ function WebToggle() {
   );
 }
 
-/** Files: whether the model may work on the project's files, as the mode allows, for the messages sent (remembered). */
+/** Files: whether the model may work in the project (files and commands), as the mode allows, for the messages sent (remembered). */
 function FilesToggle() {
   const enabled = useFiles((s) => s.enabled);
   const setEnabled = useFiles((s) => s.setEnabled);
@@ -183,6 +215,7 @@ function RunningBar({ onStop }: { onStop: () => void }) {
   });
   const modelName = useApp((s) => s.threads.find((t) => t.id === s.selectedId)?.model?.model);
   const needsYou = useApp((s) => !!s.threads.find((t) => t.id === s.selectedId)?.waiting);
+  const subNeedsYou = useApp((s) => !!s.selectedId && needingUser(s.threads).has(s.selectedId));
   const now = useNow(1000);
   const { t } = useT();
 
@@ -192,6 +225,8 @@ function RunningBar({ onStop }: { onStop: () => void }) {
       <span>
         {needsYou ? (
           <span className="text-accent">{t("files.waitingDecision")}</span>
+        ) : subNeedsYou ? (
+          <span className="text-accent">{t("agents.subNeedsYou")}</span>
         ) : compacting ? (
           t("compact.running")
         ) : modelName ? (

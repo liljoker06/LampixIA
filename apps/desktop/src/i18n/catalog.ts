@@ -1,6 +1,7 @@
 import agents from "./messages/agents";
 import artifacts from "./messages/artifacts";
 import chat from "./messages/chat";
+import commands from "./messages/commands";
 import common from "./messages/common";
 import compact from "./messages/compact";
 import controls from "./messages/controls";
@@ -28,6 +29,7 @@ export const catalog = {
   agents,
   artifacts,
   chat,
+  commands,
   common,
   compact,
   controls,

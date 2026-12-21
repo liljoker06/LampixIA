@@ -6,7 +6,7 @@ export default defineMessages({
     // The toggle in the message box
     toggleLabel: "Files",
     toggleOn:
-      "Files on: the model may read this project's files and change them, as the mode allows. Click to turn it off.",
+      "Files on: the model may read this project's files, change them and run commands, as the mode allows. Click to turn it off.",
     toggleOff: "Files off: click to let the model work on this project's files.",
 
     // The steps above an answer
@@ -56,15 +56,15 @@ export default defineMessages({
     accept: "Accept",
     reject: "Reject",
     acceptAll: "Accept all in this answer",
-    acceptAllHint: "Accept this change and the next ones of this answer without asking again.",
+    acceptAllHint: "Accept this change and the next ones of this answer without asking again. Commands still ask.",
     needsYou: "Needs you",
-    needsYouHint: "A change waits for your decision",
+    needsYouHint: "The model waits for your decision",
     waitingDecision: "Waiting for your decision",
   },
   fr: {
     toggleLabel: "Fichiers",
     toggleOn:
-      "Fichiers activés : le modèle peut lire les fichiers de ce projet et les modifier, selon le mode choisi. Cliquez pour les couper.",
+      "Fichiers activés : le modèle peut lire les fichiers de ce projet, les modifier et lancer des commandes, selon le mode choisi. Cliquez pour les couper.",
     toggleOff:
       "Fichiers coupés : cliquez pour laisser le modèle travailler sur les fichiers de ce projet.",
 
@@ -112,15 +112,15 @@ export default defineMessages({
     accept: "Accepter",
     reject: "Refuser",
     acceptAll: "Tout accepter pour cette réponse",
-    acceptAllHint: "Accepter cette modification et les suivantes de cette réponse sans vous redemander.",
+    acceptAllHint: "Accepter cette modification et les suivantes de cette réponse sans vous redemander. Les commandes demandent toujours.",
     needsYou: "Vous attend",
-    needsYouHint: "Une modification attend votre décision",
+    needsYouHint: "Le modèle attend votre décision",
     waitingDecision: "En attente de votre décision",
   },
   es: {
     toggleLabel: "Archivos",
     toggleOn:
-      "Archivos activados: el modelo puede leer los archivos de este proyecto y cambiarlos, según el modo elegido. Haz clic para desactivarlos.",
+      "Archivos activados: el modelo puede leer los archivos de este proyecto, cambiarlos y ejecutar comandos, según el modo elegido. Haz clic para desactivarlos.",
     toggleOff: "Archivos desactivados: haz clic para que el modelo pueda trabajar en los archivos de este proyecto.",
 
     rootFolder: "la carpeta del proyecto",
@@ -167,9 +167,9 @@ export default defineMessages({
     accept: "Aceptar",
     reject: "Rechazar",
     acceptAll: "Aceptar todo en esta respuesta",
-    acceptAllHint: "Acepta este cambio y los siguientes de esta respuesta sin volver a preguntarte.",
+    acceptAllHint: "Acepta este cambio y los siguientes de esta respuesta sin volver a preguntarte. Los comandos siguen preguntando.",
     needsYou: "Te necesita",
-    needsYouHint: "Un cambio espera tu decisión",
+    needsYouHint: "El modelo espera tu decisión",
     waitingDecision: "Esperando tu decisión",
   },
 });

@@ -5,6 +5,7 @@ import { useFiles } from "../lib/files";
 import { EFFORTS, MODES, useMode } from "../lib/mode";
 import { useApp } from "../lib/store";
 import type { Effort, Mode } from "../lib/types";
+import { useWeb } from "../lib/web";
 import { Button } from "./controls";
 import { cx } from "./ui";
 
@@ -33,7 +34,7 @@ export const EFFORT_NAMES: Record<Effort, Key> = {
   high: "mode.high",
 };
 
-/** What the model may change without asking, and how hard it thinks, for the messages sent (remembered). */
+/** What the model may do without asking, how hard it thinks and whether it may split the work, for the messages sent (remembered). */
 export function ModeMenu({ hasProject }: { hasProject: boolean }) {
   const { t } = useT();
   const mode = useMode((s) => s.mode);
@@ -101,7 +102,7 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
       {open && (
         <div
           onKeyDown={onKeyDown}
-          className="absolute right-0 bottom-full z-30 mb-2 w-88 max-w-full rounded-xl border border-line bg-elev p-1.5 text-[12px] shadow-2xl shadow-shade @2xl:max-w-none"
+          className="absolute right-0 bottom-full z-30 mb-2 max-h-[calc(100vh-5rem)] w-88 max-w-full overflow-y-auto rounded-xl border border-line bg-elev p-1.5 text-[12px] shadow-2xl shadow-shade @2xl:max-w-none"
         >
           <div className="flex items-center gap-1.5 px-2 pt-1 pb-1.5 text-[11px] text-faint">
             <span className="mr-auto">{t("mode.title")}</span>
@@ -150,6 +151,9 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
           )}
           <div className="mx-2 mt-1.5 border-t border-line pt-2.5 pb-1.5">
             <EffortSlider />
+          </div>
+          <div className="mx-2 mt-1.5 border-t border-line pt-2.5 pb-1.5">
+            <AgentsSwitch hasFiles={usable} />
           </div>
         </div>
       )}
@@ -233,7 +237,43 @@ export function EffortSlider() {
   );
 }
 
-/** Under a plan: the user has it carried out, asking before each change or not. */
+/** Whether the model may split a task between sub-agents. */
+function AgentsSwitch({ hasFiles }: { hasFiles: boolean }) {
+  const { t } = useT();
+  const web = useWeb((s) => s.enabled);
+  const agents = useMode((s) => s.agents);
+  const setAgents = useMode((s) => s.setAgents);
+  // Without any tool, a sub-agent could do nothing more than the model itself: none is offered.
+  const hint = t(web || hasFiles ? "mode.agentsHint" : "mode.agentsNeed");
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={agents}
+      aria-label={t("mode.agents")}
+      aria-description={hint}
+      onClick={() => setAgents(!agents)}
+      className="flex w-full items-center gap-3 text-left"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12.5px] text-text">{t("mode.agents")}</span>
+        <span className="mt-0.5 block text-[11.5px] leading-snug text-muted">{hint}</span>
+      </span>
+      <span
+        className={cx("relative h-4 w-7 shrink-0 rounded-full transition-colors", agents ? "bg-accent" : "bg-text/20")}
+      >
+        <span
+          className={cx(
+            "absolute top-0.5 size-3 rounded-full transition-[left]",
+            agents ? "left-3.5 bg-on-accent" : "left-0.5 bg-muted",
+          )}
+        />
+      </span>
+    </button>
+  );
+}
+
+/** Under a plan: the user has it carried out, asking before each change or not (always before a command). */
 export function PlanActions() {
   const { t } = useT();
   const send = useApp((s) => s.send);

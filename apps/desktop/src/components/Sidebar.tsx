@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Key, useT } from "../i18n";
-import { ago, duration } from "../lib/format";
+import { ago } from "../lib/format";
+import { needingUser, rootOf } from "../lib/lineage";
 import { SETTLED_DAYS, SIDEBAR_SHORTCUT, isSettled, useSidebar } from "../lib/sidebar";
 import { type View, threadTitle, useApp } from "../lib/store";
 import type { Project, ThreadSummary } from "../lib/types";
@@ -29,10 +30,12 @@ import { confirmThreadDelete } from "../lib/worktrees";
 import { ModelIcon } from "./panel";
 import { TasksTray } from "./Tasks";
 import { UpdateCard } from "./UpdateCard";
-import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
+import { Elapsed, IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
 
 export function Sidebar() {
-  const threads = useApp((s) => s.threads);
+  const all = useApp((s) => s.threads);
+  // A sub-agent's thread shows through its parent's: that is the one listed, and highlighted.
+  const openId = useApp((s) => (s.view === "threads" ? rootOf(s.threads, s.selectedId)?.id : undefined));
   const projects = useApp((s) => s.projects);
   const search = useApp((s) => s.search);
   const filter = useSidebar((s) => s.project);
@@ -42,6 +45,8 @@ export function Sidebar() {
   const [settledOpen, setSettledOpen] = useState(false);
   const { t } = useT();
 
+  const threads = all.filter((thread) => !thread.parent);
+  const needing = needingUser(all);
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const projectOf = (thread: ThreadSummary) =>
     thread.projectId ? projectById.get(thread.projectId) : undefined;
@@ -52,7 +57,7 @@ export function Sidebar() {
   // Everything a row shows can be searched: "New thread" finds the untitled ones.
   const visible = threads.filter((thread) => {
     // A thread that waits for the user is never hidden by the filter.
-    if (project !== undefined && !thread.waiting && (projectOf(thread)?.id ?? null) !== project) return false;
+    if (project !== undefined && !needing.has(thread.id) && (projectOf(thread)?.id ?? null) !== project) return false;
     if (!query) return true;
     const texts = [threadTitle(thread.title, t), projectOf(thread)?.name, thread.worktree?.branch, thread.model?.model];
     return texts.some((text) => text?.toLowerCase().includes(query));
@@ -64,7 +69,14 @@ export function Sidebar() {
   const recent = query ? others : others.filter((thread) => !isSettled(thread, now));
 
   const row = (thread: ThreadSummary) => (
-    <ThreadRow key={thread.id} thread={thread} project={projectOf(thread)} now={now} />
+    <ThreadRow
+      key={thread.id}
+      thread={thread}
+      project={projectOf(thread)}
+      active={thread.id === openId}
+      needsUser={needing.has(thread.id)}
+      now={now}
+    />
   );
 
   return (
@@ -275,8 +287,20 @@ function Group({
   );
 }
 
-function ThreadRow({ thread, project, now }: { thread: ThreadSummary; project?: Project; now: number }) {
-  const active = useApp((s) => s.view === "threads" && s.selectedId === thread.id);
+function ThreadRow({
+  thread,
+  project,
+  active,
+  needsUser,
+  now,
+}: {
+  thread: ThreadSummary;
+  project?: Project;
+  active: boolean;
+  /** It waits for the user, or one of its sub-agents does. */
+  needsUser: boolean;
+  now: number;
+}) {
   const fresh = useSidebar((s) => s.fresh.includes(thread.id));
   const select = useApp((s) => s.select);
   const deleteThread = useApp((s) => s.deleteThread);
@@ -313,7 +337,7 @@ function ThreadRow({ thread, project, now }: { thread: ThreadSummary; project?: 
           </span>
         )}
         <span className="min-w-0 truncate">{project?.name ?? t("chat.noProject")}</span>
-        <ThreadState thread={thread} fresh={fresh} now={now} />
+        <ThreadState thread={thread} needsUser={needsUser} fresh={fresh} now={now} />
       </div>
       <div className={cx("mt-1 truncate text-[12.5px] text-text", (active || fresh) && "font-medium")}>{title}</div>
       <div className="mt-0.5 flex h-4 items-center gap-1 text-[10.5px] text-muted">
@@ -345,11 +369,21 @@ function ThreadRow({ thread, project, now }: { thread: ThreadSummary; project?: 
 }
 
 /** At the end of a thread's first line: what it is doing, or when it last did something. */
-function ThreadState({ thread, fresh, now }: { thread: ThreadSummary; fresh: boolean; now: number }) {
+function ThreadState({
+  thread,
+  needsUser,
+  fresh,
+  now,
+}: {
+  thread: ThreadSummary;
+  needsUser: boolean;
+  fresh: boolean;
+  now: number;
+}) {
   const { t } = useT();
   const className = "ml-auto flex shrink-0 items-center gap-1";
-  if (thread.waiting) {
-    // A change waits for the user's decision: the one status worth catching the eye.
+  if (needsUser) {
+    // A change or a command waits for the user: the one status worth catching the eye.
     return (
       <span title={t("files.needsYouHint")} className={cx(className, "text-accent")}>
         <span className="size-1.5 rounded-full bg-accent" />
@@ -376,12 +410,6 @@ function ThreadState({ thread, fresh, now }: { thread: ThreadSummary; fresh: boo
     );
   }
   return <span className={className}>{ago(thread.updatedAt, now)}</span>;
-}
-
-/** "18 s", counted since the thread's last change of state. */
-function Elapsed({ since }: { since: number }) {
-  const seconds = Math.max(0, Math.floor((useNow(1000) - since) / 1000));
-  return <span className="tabular-nums">{duration(seconds * 1000)}</span>;
 }
 
 const VIEWS: { view: View; label: Key; Icon: LucideIcon }[] = [

@@ -70,7 +70,10 @@ useApp.subscribe((app, before) => {
   let next = fresh;
   if (app.threads !== before.threads) {
     const answering = new Set(before.threads.filter((t) => t.status === "working").map((t) => t.id));
-    const ended = app.threads.filter((t) => t.status === "done" && answering.has(t.id) && !next.includes(t.id));
+    // A sub-agent that ends is news for its parent, not for the user.
+    const ended = app.threads.filter(
+      (t) => !t.parent && t.status === "done" && answering.has(t.id) && !next.includes(t.id),
+    );
     if (ended.length > 0) next = [...next, ...ended.map((t) => t.id)];
   }
   if (opened && next.includes(opened)) next = next.filter((id) => id !== opened);

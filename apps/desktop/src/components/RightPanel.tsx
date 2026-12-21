@@ -17,6 +17,7 @@ import { useT } from "../i18n";
 import { useAgents } from "../lib/agents";
 import { api } from "../lib/api";
 import { duration, longDate } from "../lib/format";
+import { rootOf } from "../lib/lineage";
 import { useApp } from "../lib/store";
 import type { Project, RepoInfo, Thread, ThreadStatus } from "../lib/types";
 import { AgentsMap, PanelTabs } from "./AgentsMap";
@@ -41,22 +42,32 @@ export function RightPanel() {
 function ThreadSide() {
   const selectedId = useApp((s) => s.selectedId);
   const thread = useApp((s) => (s.selectedId ? s.details[s.selectedId] : undefined));
+  // Where the thread works: a sub-agent has no place of its own, it works in the one of the
+  // user's thread that started it.
+  const rootId = useApp((s) => rootOf(s.threads, s.selectedId)?.id);
+  const place = useApp((s) => (rootId ? s.details[rootId] : undefined));
+  const peek = useApp((s) => s.peek);
   const draftProjectId = useApp((s) => s.draftProjectId);
   const projects = useApp((s) => s.projects);
   const { t } = useT();
 
+  // The open thread itself is read when it opens.
+  useEffect(() => {
+    if (rootId && rootId !== selectedId) void peek(rootId);
+  }, [rootId, selectedId, peek]);
+
   const projectId = selectedId ? thread?.projectId : draftProjectId;
   const project = projects.find((p) => p.id === projectId);
   const { repo, loading, refresh } = useRepo(project?.id, thread?.status);
-  const worktree = thread?.worktree;
+  const worktree = place?.worktree;
 
   return (
     <>
       <Section>
         {project ? (
           <>
-            <ProjectRows key={project.id} project={project} thread={thread} />
-            {thread && !worktree && repo?.isRepo && <WorktreeSetup thread={thread} />}
+            <ProjectRows key={project.id} project={project} thread={place} />
+            {thread && !thread.parent && !worktree && repo?.isRepo && <WorktreeSetup thread={thread} />}
           </>
         ) : (
           <Row icon={<Folder size={14} />}>
@@ -65,10 +76,10 @@ function ThreadSide() {
         )}
       </Section>
 
-      {project && thread && worktree ? (
+      {project && place && worktree ? (
         <WorktreeSection
-          key={thread.id}
-          thread={thread}
+          key={place.id}
+          thread={place}
           worktree={worktree}
           checkout={repo}
           onRepoChanged={() => void refresh()}

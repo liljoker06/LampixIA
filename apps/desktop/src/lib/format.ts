@@ -165,6 +165,15 @@ export function shortDate(date: string | number | null | undefined): string {
   return new Date(ms).toLocaleDateString(i18n().locale, { day: "numeric", month: "short", year: "numeric" });
 }
 
+/** "example.org" from a page address; the text itself when it isn't an address. */
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "") || url;
+  } catch {
+    return url;
+  }
+}
+
 /** CPU name without the marketing noise: "Ryzen 7 9700X". */
 export function shortCpu(name: string): string {
   return name

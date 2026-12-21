@@ -128,12 +128,13 @@ function useUsage(threadId: string): ContextUsage | null {
   const web = useWeb((s) => s.enabled);
   const files = useFiles((s) => s.enabled);
   const mode = useMode((s) => s.mode);
+  const agents = useMode((s) => s.agents);
   const [usage, setUsage] = useState<{ threadId: string; value: ContextUsage } | null>(null);
 
   useEffect(() => {
     if (!model || messages === 0) return;
     let current = true;
-    api.contextUsage(threadId, model, web, files, mode).then(
+    api.contextUsage(threadId, model, { web, files, agents, mode }).then(
       (value) => {
         if (current) setUsage({ threadId, value });
       },
@@ -144,7 +145,7 @@ function useUsage(threadId: string): ContextUsage | null {
     return () => {
       current = false;
     };
-  }, [threadId, model, running, messages, compactions, web, files, mode]);
+  }, [threadId, model, running, messages, compactions, web, files, agents, mode]);
 
   return usage?.threadId === threadId && messages > 0 ? usage.value : null;
 }

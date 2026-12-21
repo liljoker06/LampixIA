@@ -8,19 +8,14 @@ import {
   FileSearch,
   FileText,
   FolderTree,
-  LoaderCircle,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { type PluralKey, type Translator, useT } from "../i18n";
-import { api } from "../lib/api";
-import { useApp } from "../lib/store";
-import type { Decision, FileToolName, ToolStep } from "../lib/types";
+import type { FileToolName, ToolStep } from "../lib/types";
 import { Button } from "./controls";
+import { Failure, Line, Reason, type Shown, Spinning, useDecision } from "./steps";
 import { cx } from "./ui";
-
-/** How a step reads: a step still running, or waiting, in an answer that is over was cut short. */
-export type FileShown = "running" | "waiting" | "done" | "failed" | "rejected" | "stopped";
 
 const FILE_TOOLS: ReadonlySet<string> = new Set<FileToolName>([
   "list_files",
@@ -48,7 +43,7 @@ export function fileSummary(steps: ToolStep[], tn: Translator["tn"]): string[] {
 }
 
 /** One use of a file tool: what was listed, searched or read, or the change made (or to decide on). */
-export function FileStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
+export function FileStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   switch (step.tool) {
     case "list_files":
       return <ListStep step={step} shown={shown} />;
@@ -61,7 +56,7 @@ export function FileStep({ step, shown }: { step: ToolStep; shown: FileShown }) 
   }
 }
 
-function ListStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
+function ListStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   const { t, tn } = useT();
   const path = step.input || t("files.rootFolder");
 
@@ -80,7 +75,7 @@ function ListStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
   );
 }
 
-function ReadStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
+function ReadStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   const { t, tn } = useT();
   const path = step.input;
 
@@ -100,7 +95,7 @@ function ReadStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
   );
 }
 
-function SearchStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
+function SearchStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   const { t, tn } = useT();
   const [open, setOpen] = useState(false);
   const pattern = step.input;
@@ -144,7 +139,7 @@ function SearchStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
 }
 
 /** `edit_file` and `write_file`: the change to decide on while it waits, then what became of it. */
-function ChangeStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
+function ChangeStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const path = step.input;
@@ -195,11 +190,7 @@ function ChangeStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
         {shown === "stopped" && <span className="shrink-0 text-faint">· {t("chat.stopped")}</span>}
         <ChevronRight size={12} className={cx("shrink-0 text-faint transition-transform", open && "rotate-90")} />
       </button>
-      {failed && step.error && (
-        <p className="selectable mt-0.5 pl-[18px] text-[11.5px] leading-relaxed break-words text-red-300/60">
-          {step.error}
-        </p>
-      )}
+      {failed && <Reason step={step} />}
       {open && (
         <div className="mt-1 mb-1.5 pl-[18px]">
           <DiffView diff={diff} />
@@ -209,37 +200,13 @@ function ChangeStep({ step, shown }: { step: ToolStep; shown: FileShown }) {
   );
 }
 
-/** How long a new card ignores clicks, in ms. */
-const SETTLE_MS = 600;
-
 /** A change the model proposes: the diff, and the user's three answers. */
 function ApprovalCard({ step }: { step: ToolStep }) {
   const { t } = useT();
-  // The steps shown are the open thread's: its id is the selected one.
-  const threadId = useApp((s) => s.selectedId);
-  const [sent, setSent] = useState<Decision | null>(null);
-  const [settled, setSettled] = useState(false);
+  const answer = useDecision(step);
   const path = step.input;
   const created = isNewFile(step);
   const notes = useMemo(() => diffNotes(step.diff ?? ""), [step.diff]);
-
-  // The next change can take the place of the one just decided: the second click of a
-  // double-click must not accept what the user hasn't seen.
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
-    return () => clearTimeout(timer);
-  }, []);
-
-  async function decide(decision: Decision) {
-    if (!threadId || sent || !settled) return;
-    setSent(decision);
-    try {
-      await api.toolDecide(threadId, step.id, decision);
-    } catch (error) {
-      setSent(null);
-      useApp.getState().notify(error);
-    }
-  }
 
   const question = created ? "files.wantsCreate" : step.tool === "write_file" ? "files.wantsWrite" : "files.wantsEdit";
   return (
@@ -269,30 +236,17 @@ function ApprovalCard({ step }: { step: ToolStep }) {
         </div>
       )}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <Button
-          variant="primary"
-          icon={<Check size={13} />}
-          busy={sent === "accept"}
-          disabled={!!sent || !settled}
-          onClick={() => void decide("accept")}
-        >
+        <Button variant="primary" icon={<Check size={13} />} {...answer("accept")}>
           {t("files.accept")}
         </Button>
-        <Button
-          icon={<X size={13} />}
-          busy={sent === "reject"}
-          disabled={!!sent || !settled}
-          onClick={() => void decide("reject")}
-        >
+        <Button icon={<X size={13} />} {...answer("reject")}>
           {t("files.reject")}
         </Button>
         <Button
           variant="ghost"
           icon={<CheckCheck size={13} />}
-          busy={sent === "acceptAll"}
-          disabled={!!sent || !settled}
           title={t("files.acceptAllHint")}
-          onClick={() => void decide("acceptAll")}
+          {...answer("acceptAll")}
         >
           {t("files.acceptAll")}
         </Button>
@@ -361,37 +315,4 @@ function DiffView({ diff }: { diff: string }) {
       </div>
     </div>
   );
-}
-
-/** A step that failed, with the backend's reason, or that the user stopped. */
-function Failure({ step, shown, label }: { step: ToolStep; shown: FileShown; label: string }) {
-  const { t } = useT();
-  return (
-    <li className="text-[12px]">
-      <div title={step.input} className="flex min-w-0 items-center gap-1.5 text-red-300/75">
-        <CircleAlert size={12} className="shrink-0" />
-        <span className="truncate">{label}</span>
-        {shown === "stopped" && <span className="shrink-0 text-faint">· {t("chat.stopped")}</span>}
-      </div>
-      {step.error && (
-        <p className="selectable mt-0.5 pl-[18px] text-[11.5px] leading-relaxed break-words text-red-300/60">
-          {step.error}
-        </p>
-      )}
-    </li>
-  );
-}
-
-function Line({ icon, title, detail, children }: { icon: ReactNode; title?: string; detail?: string; children: ReactNode }) {
-  return (
-    <li title={title} className="flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
-      {icon}
-      <span className="truncate">{children}</span>
-      {detail && <span className="shrink-0 text-faint">· {detail}</span>}
-    </li>
-  );
-}
-
-function Spinning() {
-  return <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />;
 }

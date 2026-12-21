@@ -622,6 +622,7 @@ export function AnswersSection() {
   const web = useWeb((s) => s.enabled);
   const files = useFiles((s) => s.enabled);
   const mode = useMode((s) => s.mode);
+  const agents = useMode((s) => s.agents);
   const compact = useCompact((s) => s.auto);
 
   return (
@@ -659,6 +660,7 @@ export function AnswersSection() {
           />
         </div>
         <EffortSlider />
+        <OnOff label={t("mode.agents")} hint={t("mode.agentsHint")} on={agents} set={useMode.getState().setAgents} />
         <OnOff
           label={t("compact.auto")}
           hint={t("settings.compactHint")}

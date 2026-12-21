@@ -12,6 +12,7 @@ export type SectionId =
   | "theme"
   | "updates"
   | "answers"
+  | "commands"
   | "storage"
   | "huggingFace"
   | "webSearch"
@@ -74,10 +75,20 @@ export const SECTIONS: readonly Section[] = [
       "mode.autoHint",
       "mode.effort",
       "mode.effortHint",
+      "mode.agents",
+      "mode.agentsHint",
       "settings.compactHint",
     ],
     words:
-      "compact compaction compacter compactar context contexte contexto summary résumé resumen memory mémoire memoria think thinking reasoning réfléchir raisonnement pensar razonamiento permission approve autorisation approuver permiso aprobar conversation conversación chat message mensaje default défaut defecto web files fichiers archivos",
+      "compact compaction compacter compactar context contexte contexto summary résumé resumen memory mémoire memoria think thinking reasoning réfléchir raisonnement pensar razonamiento permission approve autorisation approuver permiso aprobar conversation conversación chat message mensaje default défaut defecto web files fichiers archivos agents sub-agent sous-agent subagente parallel parallèle paralelo",
+  },
+  {
+    id: "commands",
+    category: "conversations",
+    title: "commands.title",
+    texts: ["commands.intro", "commands.always", "commands.none"],
+    words:
+      "command run terminal shell console script permission allow always approve commande lancer exécuter autorisation autoriser toujours approuver comando ejecutar permiso permitir siempre aprobar",
   },
   {
     id: "storage",

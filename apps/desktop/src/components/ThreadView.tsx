@@ -1,9 +1,10 @@
-import { Boxes, Check, Download, FolderPlus, PanelRight, Play } from "lucide-react";
+import { Boxes, Check, CircleDashed, CornerLeftUp, Download, FolderPlus, PanelRight, Play } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useT } from "../i18n";
 import { useArtifacts } from "../lib/artifacts";
 import { useEngines } from "../lib/engines";
 import { CONTEXTS, useHub } from "../lib/hub";
+import { idleKey, parentOf, rootOf } from "../lib/lineage";
 import { threadTitle, useApp } from "../lib/store";
 import type { LocalModel } from "../lib/types";
 import { Composer } from "./Composer";
@@ -17,6 +18,15 @@ export function ThreadView({ panel }: { panel?: ReactNode }) {
   const selectedId = useApp((s) => s.selectedId);
   const thread = useApp((s) => (s.selectedId ? s.details[s.selectedId] : undefined));
   const summary = useApp((s) => s.threads.find((t) => t.id === s.selectedId));
+  const parent = useApp((s) => parentOf(s.threads, s.selectedId));
+  // A sub-agent with nothing to show yet.
+  const idle = useApp((s) => {
+    const open = s.threads.find((t) => t.id === s.selectedId);
+    return open ? idleKey(s.threads, open) : null;
+  });
+  // A sub-agent works where the thread at the top works.
+  const worktree = useApp((s) => rootOf(s.threads, s.selectedId)?.worktree);
+  const select = useApp((s) => s.select);
   const draftProjectId = useApp((s) => s.draftProjectId);
   const projects = useApp((s) => s.projects);
   const showPanel = useApp((s) => s.showPanel);
@@ -28,7 +38,6 @@ export function ThreadView({ panel }: { panel?: ReactNode }) {
   const projectId = selectedId ? (thread?.projectId ?? summary?.projectId) : draftProjectId;
   const project = projects.find((p) => p.id === projectId);
   const savedTitle = thread?.title ?? summary?.title;
-  const worktree = selectedId ? (thread?.worktree ?? summary?.worktree) : undefined;
   const title = !selectedId
     ? t("chat.newThread")
     : savedTitle !== undefined
@@ -39,8 +48,24 @@ export function ThreadView({ panel }: { panel?: ReactNode }) {
     <main className="flex min-w-0 flex-1 flex-col">
       <header className="view-header flex h-12 shrink-0 items-center gap-2 px-5">
         {project && <ProjectBadge name={project.name} />}
-        <span className="max-w-[35%] shrink-0 truncate text-muted">{project?.name ?? t("chat.noProject")}</span>
+        <span className={cx("shrink-0 truncate text-muted", parent ? "max-w-[20%]" : "max-w-[35%]")}>
+          {project?.name ?? t("chat.noProject")}
+        </span>
         <span className="text-faint">/</span>
+        {parent && (
+          <>
+            <button
+              type="button"
+              title={t("agents.backTo", { title: threadTitle(parent.title, t) })}
+              onClick={() => void select(parent.id)}
+              className="flex max-w-[35%] min-w-0 items-center gap-1 text-muted underline-offset-2 hover:text-text hover:underline"
+            >
+              <CornerLeftUp size={13} className="shrink-0" />
+              <span className="truncate">{threadTitle(parent.title, t)}</span>
+            </button>
+            <span className="text-faint">/</span>
+          </>
+        )}
         <span className="min-w-0 truncate font-medium">{title}</span>
         {worktree && <BranchBadge branch={worktree.branch} className="max-w-[240px]" />}
         <IconButton
@@ -58,7 +83,16 @@ export function ThreadView({ panel }: { panel?: ReactNode }) {
 
       <div className="thread-area min-h-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-col">
-          {selectedId ? thread && <MessageList thread={thread} /> : <DraftIntro />}
+          {!selectedId ? (
+            <DraftIntro />
+          ) : idle ? (
+            <p className="m-auto flex items-center gap-1.5 text-[12.5px] text-muted">
+              <CircleDashed size={14} className="text-faint" />
+              {t(idle)}
+            </p>
+          ) : (
+            thread && <MessageList thread={thread} />
+          )}
         </div>
         {/* Placed in layout.css: at the left of the panel, or under it in a narrow window. */}
         <div className="thread-composer min-w-0">

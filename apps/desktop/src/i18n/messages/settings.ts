@@ -21,7 +21,7 @@ export default defineMessages({
     useWeb: "Use the web",
     useWebHint: "The model may search the web and read pages when it needs to.",
     useFiles: "Use the project's files",
-    useFilesHint: "In a project, the model may read the files and change them, as the mode below allows.",
+    useFilesHint: "In a project, the model may read the files, change them and run commands, as the mode below allows.",
     compactHint:
       "Just before a conversation fills the model's context, its beginning is summarised for the model. You keep all your messages.",
 
@@ -82,7 +82,7 @@ export default defineMessages({
     useWeb: "Utiliser le web",
     useWebHint: "Le modèle peut chercher sur le web et lire des pages quand il en a besoin.",
     useFiles: "Utiliser les fichiers du projet",
-    useFilesHint: "Dans un projet, le modèle peut lire les fichiers et les modifier, selon le mode choisi ci-dessous.",
+    useFilesHint: "Dans un projet, le modèle peut lire les fichiers, les modifier et lancer des commandes, selon le mode choisi ci-dessous.",
     compactHint:
       "Juste avant qu'une conversation remplisse le contexte du modèle, son début est résumé pour le modèle. Vous gardez tous vos messages.",
 
@@ -145,7 +145,7 @@ export default defineMessages({
     useWeb: "Usar la web",
     useWebHint: "El modelo puede buscar en la web y leer páginas cuando lo necesita.",
     useFiles: "Usar los archivos del proyecto",
-    useFilesHint: "En un proyecto, el modelo puede leer los archivos y cambiarlos, según el modo elegido abajo.",
+    useFilesHint: "En un proyecto, el modelo puede leer los archivos, cambiarlos y ejecutar comandos, según el modo elegido abajo.",
     compactHint:
       "Justo antes de que una conversación llene el contexto del modelo, su principio se resume para el modelo. Tú conservas todos tus mensajes.",
 

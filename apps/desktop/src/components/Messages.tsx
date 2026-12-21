@@ -46,7 +46,7 @@ export function MessageList({ thread }: { thread: Thread }) {
                 message={m}
                 running={running && m.id === last?.id}
                 compacting={!!thread.compacting && m.id === last?.id}
-                last={m.id === last?.id}
+                canCarryOut={m.id === last?.id && !thread.parent}
               />
             )}
             {compactions
@@ -91,19 +91,19 @@ function AssistantMessage({
   message,
   running,
   compacting,
-  last,
+  canCarryOut,
 }: {
   message: Message;
   running: boolean;
   /** The conversation is being summarised first, to make room for this answer. */
   compacting: boolean;
-  /** The end of the conversation: a plan can still be carried out. */
-  last: boolean;
+  /** The end of a conversation with the user: a plan can still be carried out. */
+  canCarryOut: boolean;
 }) {
   const [showReasoning, setShowReasoning] = useState(false);
   const { t } = useT();
   const steps = message.steps;
-  // While a step runs (or a change waits for the user), its own line shows the activity.
+  // While a step runs (or a change or a command waits for the user), its own line shows the activity.
   const stepRunning = running && !!steps?.some((s) => s.status === "running" || s.status === "waiting");
   const waiting = running && !message.content && !stepRunning;
   const hasReasoning = !!message.reasoning;
@@ -152,7 +152,7 @@ function AssistantMessage({
         </div>
       )}
 
-      {!running && last && message.plan && message.content && !message.error && <PlanActions />}
+      {!running && canCarryOut && message.plan && message.content && !message.error && <PlanActions />}
       {!running && <MessageMeta message={message} />}
     </div>
   );
