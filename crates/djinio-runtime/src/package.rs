@@ -73,7 +73,12 @@ pub(crate) fn spec(id: RuntimeId) -> Option<Spec> {
             winget: "ElementLabs.LMStudio",
             brew: brew::Formula { name: "lm-studio", cask: true },
         }),
-        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp | RuntimeId::Vllm => None,
+        // Elsewhere, Djinio installs it itself.
+        RuntimeId::WhisperCpp if cfg!(target_os = "macos") => Some(Spec {
+            winget: "",
+            brew: brew::Formula { name: "whisper-cpp", cask: false },
+        }),
+        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp | RuntimeId::WhisperCpp | RuntimeId::Vllm => None,
     }
 }
 

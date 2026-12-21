@@ -44,7 +44,8 @@ impl Cancel {
     }
 }
 
-/// Model runtimes Djinio manages. Same ids as `djinio_inference::RuntimeKind`.
+/// Model runtimes Djinio manages. Same ids as `djinio_inference::RuntimeKind`, for those a
+/// message can be sent to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum RuntimeId {
@@ -52,6 +53,8 @@ pub enum RuntimeId {
     LlamaCpp,
     /// Built-in too: for the models that make pictures.
     StableDiffusionCpp,
+    /// Built-in, for voice dictation; from Homebrew on macOS.
+    WhisperCpp,
     Ollama,
     LmStudio,
     Vllm,
@@ -104,13 +107,15 @@ mod tests {
         let ids = [
             RuntimeId::LlamaCpp,
             RuntimeId::StableDiffusionCpp,
+            RuntimeId::WhisperCpp,
             RuntimeId::Ollama,
             RuntimeId::LmStudio,
             RuntimeId::Vllm,
         ];
         let json: Vec<String> = ids.iter().map(|i| serde_json::to_string(i).unwrap()).collect();
         assert_eq!(json, [
-            r#""llama-cpp""#, r#""stable-diffusion-cpp""#, r#""ollama""#, r#""lm-studio""#, r#""vllm""#
+            r#""llama-cpp""#, r#""stable-diffusion-cpp""#, r#""whisper-cpp""#, r#""ollama""#, r#""lm-studio""#,
+            r#""vllm""#
         ]);
     }
 }

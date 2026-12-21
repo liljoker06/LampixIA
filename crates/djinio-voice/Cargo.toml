@@ -1,0 +1,13 @@
+[package]
+name = "djinio-voice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+cpal = "0.18.2"
+djinio-i18n = { version = "0.1.0", path = "../djinio-i18n" }
+serde = { version = "1.0.230", features = ["derive"] }
+tokio = { version = "1.54.2", features = ["sync"] }

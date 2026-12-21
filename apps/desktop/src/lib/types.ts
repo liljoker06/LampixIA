@@ -253,7 +253,7 @@ export type ThreadEvent =
 export type Device = "auto" | "gpu" | "cpu";
 export type SortBy = "trending" | "downloads" | "recent" | "likes";
 export type Verdict = "gpu" | "hybrid" | "cpu" | "noGpu" | "tooBig";
-export type RuntimeId = "llama-cpp" | "stable-diffusion-cpp" | "ollama" | "lm-studio" | "vllm";
+export type RuntimeId = "llama-cpp" | "stable-diffusion-cpp" | "whisper-cpp" | "ollama" | "lm-studio" | "vllm";
 /** Where a downloaded model goes: Djinio's own library or Ollama. */
 export type Target = "djinio" | "ollama";
 
@@ -284,8 +284,8 @@ export interface HardwareInfo {
   mainGpu: Gpu | null;
 }
 
-/** `part`: a piece image models need (picture decoder), nothing to run by itself; `other`: video, voice, embeddings… */
-export type ModelKind = "text" | "image" | "part" | "other";
+/** `part`: a piece image models need (picture decoder), nothing to run by itself; `voice`: writes down what is dictated; `other`: video, embeddings… */
+export type ModelKind = "text" | "image" | "part" | "voice" | "other";
 
 export interface ModelSummary {
   id: string;
@@ -856,3 +856,56 @@ export interface CatalogView {
 export interface ModelCapabilities extends Capabilities {
   id: string;
 }
+
+// ---------------------------------------------------------------- voice dictation
+
+export interface VoiceSettings {
+  /** The id of the chosen model; `null` for the best one installed. */
+  model: string | null;
+  /** "app" for the language of the interface, "auto" to find out, or a code: "fr". */
+  language: string;
+  /** `null` for the system's default one. */
+  microphone: string | null;
+  /** Names and words to expect. */
+  words: string;
+}
+
+export interface VoiceModel {
+  id: string;
+  name: string;
+  /** Bytes to download. */
+  size: number;
+  installed: boolean;
+}
+
+export interface VoiceStatus {
+  /** Why it can't work on this computer. */
+  unsupported: string | null;
+  engineInstalled: boolean;
+  /** The engine there is does without the graphics card. */
+  onCpu: boolean;
+  /** The builds of the engine, each with the model that goes with it here. None on a Mac. */
+  variants: (BuildVariant & { model: string })[];
+  models: VoiceModel[];
+  /** The id of the model that suits this computer. */
+  recommended: string;
+  /** The id of the model that listens. */
+  model: string | null;
+  ready: boolean;
+  settings: VoiceSettings;
+}
+
+export interface Microphone {
+  id: string;
+  name: string;
+  isDefault: boolean;
+}
+
+/** `preparing`: it listens already, while its engine starts. */
+export type VoiceStage = "preparing" | "listening" | "finishing";
+
+export type VoiceEvent = { session: string } & (
+  | { type: "pulse"; stage: VoiceStage; level: number; deaf: boolean }
+  | { type: "text"; settled: string; live: string }
+  | { type: "over"; text: string; error: string | null }
+);

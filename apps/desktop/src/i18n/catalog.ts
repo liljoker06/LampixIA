@@ -22,6 +22,7 @@ import tasks from "./messages/tasks";
 import theme from "./messages/theme";
 import updates from "./messages/updates";
 import versions from "./messages/versions";
+import voice from "./messages/voice";
 import web from "./messages/web";
 import welcome from "./messages/welcome";
 import worktree from "./messages/worktree";
@@ -52,6 +53,7 @@ export const catalog = {
   theme,
   updates,
   versions,
+  voice,
   web,
   welcome,
   worktree,

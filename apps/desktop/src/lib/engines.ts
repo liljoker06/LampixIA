@@ -38,8 +38,14 @@ export const modelSubject = (repoId: string, quant: string, target: Target) => `
 /** The runtime that makes pictures. */
 export const IMAGE_ENGINE: RuntimeId = "stable-diffusion-cpp";
 
-/** The runtimes in Djinio's own folder, installed by choosing one of their builds. */
-const BUILT_IN: RuntimeId[] = ["llama-cpp", IMAGE_ENGINE];
+/** The runtime that takes dictation. */
+export const VOICE_ENGINE: RuntimeId = "whisper-cpp";
+
+/** The runtimes in Djinio's own folder, installed by choosing one of their builds. The last one
+ * is Homebrew's on a Mac: see `managed` in its status. */
+const BUILT_IN: RuntimeId[] = ["llama-cpp", IMAGE_ENGINE, VOICE_ENGINE];
+/** Those that come along with the first model that needs them. */
+const BROUGHT: RuntimeId[] = [IMAGE_ENGINE, VOICE_ENGINE];
 export const isBuiltIn = (id: RuntimeId) => BUILT_IN.includes(id);
 
 /** Ollama's name for a GGUF pulled from Hugging Face. */
@@ -128,15 +134,15 @@ function finished(task: Task) {
     void engines.refreshLocal();
     void engines.refreshServer(); // loaded again with what it reads pictures with
     void app.discover(); // a model pulled into Ollama shows up in the picker
-    // The first image model brings its engine along.
-    if (engines.runtimes.some((r) => r.id === IMAGE_ENGINE && !r.installed)) {
-      void engines.refreshRuntimes();
-      if (engines.variants[IMAGE_ENGINE]) void engines.loadVariants(IMAGE_ENGINE);
-    }
+    const brought = engines.runtimes.filter((r) => BROUGHT.includes(r.id) && !r.installed);
+    if (brought.length > 0) void engines.refreshRuntimes();
+    for (const { id } of brought) if (engines.variants[id]) void engines.loadVariants(id);
     refreshNeeds();
   } else {
     void engines.refreshRuntimes();
-    for (const id of BUILT_IN) if (task.subject === runtimeSubject(id)) void engines.loadVariants(id);
+    for (const id of BUILT_IN) {
+      if (task.subject === runtimeSubject(id) && engines.variants[id]) void engines.loadVariants(id);
+    }
     refreshNeeds();
     void engines.refreshLocal(); // Ollama models appear or vanish with Ollama itself
     void app.discover();
@@ -149,7 +155,7 @@ function refreshNeeds() {
 }
 
 /** Starts a background task and shows it at once, before its first event. */
-async function startTask(kind: TaskKind, subject: string, title: string, run: () => Promise<string>) {
+export async function startTask(kind: TaskKind, subject: string, title: string, run: () => Promise<string>) {
   try {
     const id = await run();
     useEngines.setState((s) =>

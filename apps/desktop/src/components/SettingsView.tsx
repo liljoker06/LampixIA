@@ -34,6 +34,7 @@ import { StorageSection } from "./StorageSettings";
 import { ThemeSettings } from "./ThemeSettings";
 import { IconButton, cx } from "./ui";
 import { VersionsSection } from "./VersionsSettings";
+import { VoiceSection } from "./VoiceSettings";
 import { WorktreeSettingsSection } from "./Worktree";
 
 const ICONS: Record<Category, LucideIcon> = {
@@ -51,6 +52,7 @@ const COMPONENTS: Record<SectionId, ComponentType> = {
   updates: UpdatesSection,
   answers: AnswersSection,
   commands: CommandsSection,
+  voice: VoiceSection,
   storage: StorageSection,
   huggingFace: HuggingFaceSection,
   webSearch: WebSection,

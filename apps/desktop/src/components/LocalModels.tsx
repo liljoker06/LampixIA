@@ -40,7 +40,8 @@ export function InstalledModels() {
   }, []);
 
   // The pieces of image models run nothing by themselves: they come last, on their own.
-  const models = local?.djinio.filter((m) => m.kind !== "part") ?? [];
+  const models = local?.djinio.filter((m) => m.kind !== "part" && m.kind !== "voice") ?? [];
+  const voices = local?.djinio.filter((m) => m.kind === "voice") ?? [];
   const pieces = local?.djinio.filter((m) => m.kind === "part") ?? [];
   const empty = local && !unplugged && models.length === 0 && local.ollama.length === 0;
 
@@ -107,6 +108,14 @@ export function InstalledModels() {
           {!local.ollamaReachable && <p className="px-3 py-3 text-[12px] text-faint">{t("local.ollamaDown")}</p>}
           {local.ollama.map((model) => (
             <OllamaModelRow key={model.name} model={model} now={now} />
+          ))}
+        </Group>
+      )}
+
+      {voices.length > 0 && (
+        <Group title={t("voice.title")} hint={t("local.voicesHint")}>
+          {voices.map((voice) => (
+            <PieceRow key={voice.id} piece={voice} />
           ))}
         </Group>
       )}
@@ -340,7 +349,7 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
   );
 }
 
-/** A piece of image models: who needs it, or that it can go. */
+/** A piece of image models: who needs it, or that it can go. Or a model that takes dictation. */
 function PieceRow({ piece }: { piece: LocalModel }) {
   const { t } = useT();
   return (
@@ -353,10 +362,13 @@ function PieceRow({ piece }: { piece: LocalModel }) {
           <span className="shrink-0 font-mono text-[11px] text-faint">{piece.quant}</span>
         </div>
         <div className="mt-0.5 text-[11px] text-faint">
-          {bytes(sizeOnDisk(piece))} ·{" "}
-          {piece.usedBy.length > 0
-            ? t("local.pieceUsedBy", { names: piece.usedBy.join(", ") })
-            : t("local.pieceUnused")}
+          {bytes(sizeOnDisk(piece))}
+          {piece.kind === "part" &&
+            ` · ${
+              piece.usedBy.length > 0
+                ? t("local.pieceUsedBy", { names: piece.usedBy.join(", ") })
+                : t("local.pieceUnused")
+            }`}
         </div>
       </div>
       <Button

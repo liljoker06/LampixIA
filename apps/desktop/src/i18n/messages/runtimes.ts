@@ -5,7 +5,7 @@ export default defineMessages({
   en: {
     title: "Runtimes",
     intro:
-      "Runtimes run the models. Djinio has two built in, llama.cpp for text and stable-diffusion.cpp for pictures (nothing to install on the system, CPU or GPU as you choose), and can also install and manage Ollama, LM Studio and vLLM.",
+      "Runtimes run the models. Djinio has three built in, llama.cpp for text, stable-diffusion.cpp for pictures and whisper.cpp for dictation (nothing to install on the system, CPU or GPU as you choose), and can also install and manage Ollama, LM Studio and vLLM.",
     loadError: "Couldn't read the runtimes' status",
     detecting: "Detecting runtimes…",
     confirmInstall: "Djinio will install {name} on this system. Continue?",
@@ -16,6 +16,8 @@ export default defineMessages({
     builtInHint: "Installed in the Djinio folder, without touching the system",
     pictures: "Pictures",
     picturesHint: "Runs the models that make pictures",
+    voice: "Dictation",
+    voiceHint: "Writes down what you say",
     updateAvailable: "Update available: {version}",
     manualInstall: "Manual install:",
     unsupported: "Not supported here",
@@ -40,7 +42,7 @@ export default defineMessages({
   fr: {
     title: "Moteurs",
     intro:
-      "Les moteurs font tourner les modèles. Djinio en embarque deux, llama.cpp pour le texte et stable-diffusion.cpp pour les images (rien à installer sur le système, CPU ou GPU au choix), et sait aussi installer et piloter Ollama, LM Studio et vLLM.",
+      "Les moteurs font tourner les modèles. Djinio en embarque trois, llama.cpp pour le texte, stable-diffusion.cpp pour les images et whisper.cpp pour la dictée (rien à installer sur le système, CPU ou GPU au choix), et sait aussi installer et piloter Ollama, LM Studio et vLLM.",
     loadError: "Impossible de lire l'état des moteurs",
     detecting: "Détection des moteurs…",
     confirmInstall: "Djinio va installer {name} sur ce système. Continuer ?",
@@ -52,6 +54,8 @@ export default defineMessages({
     builtInHint: "Installé dans le dossier de Djinio, sans toucher au système",
     pictures: "Images",
     picturesHint: "Fait tourner les modèles qui font des images",
+    voice: "Dictée",
+    voiceHint: "Écrit ce que vous dites",
     updateAvailable: "Mise à jour disponible : {version}",
     manualInstall: "Installation manuelle :",
     unsupported: "Non pris en charge ici",
@@ -76,7 +80,7 @@ export default defineMessages({
   es: {
     title: "Motores",
     intro:
-      "Los motores ejecutan los modelos. Djinio incluye dos, llama.cpp para el texto y stable-diffusion.cpp para las imágenes (nada que instalar en el sistema, en CPU o GPU, como prefieras), y también puede instalar y gestionar Ollama, LM Studio y vLLM.",
+      "Los motores ejecutan los modelos. Djinio incluye tres, llama.cpp para el texto, stable-diffusion.cpp para las imágenes y whisper.cpp para el dictado (nada que instalar en el sistema, en CPU o GPU, como prefieras), y también puede instalar y gestionar Ollama, LM Studio y vLLM.",
     loadError: "No se pudo leer el estado de los motores",
     detecting: "Detectando motores…",
     confirmInstall: "Djinio instalará {name} en este sistema. ¿Continuar?",
@@ -88,6 +92,8 @@ export default defineMessages({
     builtInHint: "Instalado en la carpeta de Djinio, sin tocar el sistema",
     pictures: "Imágenes",
     picturesHint: "Ejecuta los modelos que hacen imágenes",
+    voice: "Dictado",
+    voiceHint: "Escribe lo que dices",
     updateAvailable: "Actualización disponible: {version}",
     manualInstall: "Instalación manual:",
     unsupported: "No compatible aquí",

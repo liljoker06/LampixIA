@@ -1,7 +1,8 @@
 //! The built-in engines: Djinio downloads the official build that suits the machine
 //! (CUDA, Vulkan, Metal or plain CPU), keeps a library of local models, and runs one of
 //! them: `llama-server` for those that write text, `sd-server` for those that make
-//! pictures. Nothing is installed system-wide: everything lives in the app's data folder.
+//! pictures. `whisper-server` writes down what is dictated, next to them. Nothing is installed
+//! system-wide: everything lives in the app's data folder.
 //!
 //! The GPU is never forced: `Device::Cpu` runs with no GPU at all, and hides the
 //! GPUs from the backend even when the installed build could use them.
@@ -13,9 +14,12 @@ mod installer;
 mod library;
 mod llamacpp;
 mod pictures;
+mod pinned;
 mod sdcpp;
 mod server;
 mod storage;
+mod voice;
+mod whisper;
 #[cfg(test)]
 mod testutil;
 
@@ -31,9 +35,11 @@ pub use installer::InstalledBuild;
 pub use library::{Library, LocalModel, Projector, find_eyes, find_part};
 pub use llamacpp::LlamaCpp;
 pub use pictures::{Canvas, Painter, PictureServer, PictureSetup, Sketch, Stage};
-pub use sdcpp::SdCpp;
+pub use pinned::PinnedEngine;
 pub use server::{Eyes, LlamaServer, ServerOptions};
 pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
+pub use voice::{Scribe, VoiceServer, VoiceSetup};
+pub use whisper::{VOICE_MODELS, VoiceModel};
 
 /// Errors shown to the user as-is, with their cause, in the language of the
 /// moment they are displayed.
@@ -46,7 +52,7 @@ pub enum Error {
     Archive(String),
     Checksum { file: String },
     Size { file: String, expected: u64, actual: u64 },
-    /// `engine`: "llama.cpp" or "stable-diffusion.cpp", here and below.
+    /// `engine`: "llama.cpp", "stable-diffusion.cpp" or "whisper.cpp", here and below.
     NoBuild(&'static str),
     UnknownVariant { engine: &'static str, variant: String },
     NotInstalled(&'static str),
@@ -56,6 +62,8 @@ pub enum Error {
     ServerTimeout { engine: &'static str, seconds: u64, log: String },
     /// The image engine refused or failed to make a picture.
     Picture(String),
+    /// The voice engine could not say what was dictated.
+    Dictation(String),
     Invalid(String),
     Cancelled,
     /// Hugging Face refused a file: gated repository, refused token… Shown as is.
@@ -133,6 +141,11 @@ impl fmt::Display for Error {
                 "l'image n'a pas pu être créée : {reason}",
                 "no se pudo crear la imagen: {reason}",
             ),
+            Self::Dictation(reason) => tr!(
+                "what was said could not be written down: {reason}",
+                "ce qui a été dit n'a pas pu être écrit : {reason}",
+                "no se pudo escribir lo que se dijo: {reason}",
+            ),
             Self::Invalid(message) => message.clone(),
             Self::Cancelled => tr!("operation cancelled", "opération annulée", "operación cancelada"),
             Self::Hub(error) => error.to_string(),
@@ -145,7 +158,7 @@ impl fmt::Display for Error {
                      Settings → Storage (now {folder}).",
                     "pas assez de place sur {drive} : il faut {needed}, plus {reserve} laissés libres pour le système, \
                      et il reste {available}. Libérez de la place, ou choisissez un autre disque pour les modèles dans \
-                     Réglages → Stockage (actuellement {folder}).",
+                     Paramètres → Stockage (actuellement {folder}).",
                     "no hay espacio suficiente en {drive}: hacen falta {needed}, más {reserve} libres para el sistema, \
                      y quedan {available}. Libera espacio o elige otro disco para los modelos en \
                      Ajustes → Almacenamiento (ahora {folder}).",
@@ -329,6 +342,9 @@ mod tests {
             eyes: None,
         };
         assert_send(LlamaServer::start(&build, options, Path::new("unused.log")));
+        let setup = VoiceSetup { model: "model.bin".into(), on_gpu: false, threads: 4 };
+        assert_send(VoiceServer::start(&build, setup, Path::new("unused.log")));
+        assert_send(library.install_voice(&client, &VOICE_MODELS[0], None, &progress, &cancel));
     }
 
     #[test]

@@ -243,3 +243,36 @@ input,
     left: 100%;
   }
 }
+
+/* Voice dictation: the words fade in as they are understood (Voice.tsx). */
+@keyframes djinio-word {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+@keyframes djinio-cursor {
+  50% {
+    opacity: 0.25;
+  }
+}
+.voice-word {
+  animation: djinio-word 260ms ease-out backwards;
+  transition: color 400ms;
+}
+.voice-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin: 0 1px -0.2em;
+  border-radius: 1px;
+  background: var(--color-accent);
+  animation: djinio-cursor 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-word,
+  .voice-cursor {
+    animation: none;
+    transition: none;
+  }
+}

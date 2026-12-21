@@ -51,7 +51,7 @@ export default defineMessages({
     chosenFolder: "Dossier choisi",
     willMove: "Vos modèles actuels ({size}) y seront déplacés.",
     privacy: "Politique de confidentialité",
-    later: "Vous pourrez tout changer plus tard dans les Réglages.",
+    later: "Vous pourrez tout changer plus tard dans les Paramètres.",
     start: "Commencer",
   },
   es: {

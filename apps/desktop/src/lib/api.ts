@@ -14,6 +14,7 @@ import type {
   HubModel,
   JoinedPicture,
   LocalModels,
+  Microphone,
   Mode,
   ModelRef,
   PictureOptions,
@@ -34,6 +35,9 @@ import type {
   UpdateEvent,
   UpdateInfo,
   UpdateSettings,
+  VoiceEvent,
+  VoiceSettings,
+  VoiceStatus,
   WebSettings,
 } from "./types";
 import type { ArtifactKind, ArtifactSaveResult } from "./types";
@@ -133,7 +137,7 @@ export const api = {
 
   // Runtimes ("moteurs"); long operations return a task id
   runtimesStatus: () => invoke<RuntimeStatus[]>("runtimes_status"),
-  /** The builds of a built-in runtime: "llama-cpp" or "stable-diffusion-cpp". */
+  /** The builds of a built-in runtime: "llama-cpp", "stable-diffusion-cpp" or "whisper-cpp". */
   runtimeVariants: (id: RuntimeId) => invoke<RuntimeVariants>("runtime_variants", { id }),
   runtimeInstall: (id: RuntimeId, variant?: string) =>
     invoke<string>("runtime_install", { id, variant: variant ?? null }),
@@ -180,6 +184,19 @@ export const api = {
   webSettings: () => invoke<WebSettings>("web_settings"),
   webSetSettings: (settings: WebSettings) => invoke<void>("web_set_settings", { settings }),
   webTestSearxng: (url: string) => invoke<void>("web_test_searxng", { url }),
+
+  // Voice dictation (src-tauri/src/voice/mod.rs). `voiceSetup` answers a task id; what is said
+  // comes through `onVoiceEvent`, with the id given to `voiceStart`.
+  voiceStatus: () => invoke<VoiceStatus>("voice_status"),
+  /** Answers the settings as they were kept. */
+  voiceSetSettings: (settings: VoiceSettings) => invoke<VoiceSettings>("voice_set_settings", { settings }),
+  voiceMicrophones: () => invoke<Microphone[]>("voice_microphones"),
+  voiceSetup: (model: string, variant: string | null) => invoke<string>("voice_setup", { model, variant }),
+  /** `before`: the text the words will follow. */
+  voiceStart: (session: string, before: string) => invoke<void>("voice_start", { session, before }),
+  voiceStop: () => invoke<void>("voice_stop"),
+  /** Without waiting for the last words. */
+  voiceCancel: () => invoke<void>("voice_cancel"),
 
   // Software versions table and curated catalog (src-tauri/src/knowledge.rs). `refresh` reads the
   // manifest first (a failure lands in `checkError`); install and update answer a task id (update:
@@ -231,6 +248,9 @@ export const onBackgroundEvent = (handler: (event: BackgroundEvent) => void) =>
 
 export const onTaskEvent = (handler: (task: Task) => void) =>
   listen<Task>("djinio:task", (event) => handler(event.payload));
+
+export const onVoiceEvent = (handler: (event: VoiceEvent) => void) =>
+  listen<VoiceEvent>("djinio:voice", (event) => handler(event.payload));
 
 export const onUpdateEvent = (handler: (event: UpdateEvent) => void) =>
   listen<UpdateEvent>("djinio:update", (event) => handler(event.payload));

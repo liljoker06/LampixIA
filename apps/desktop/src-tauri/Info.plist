@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Added to the app's own by Tauri: what macOS says when it asks for the microphone. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Djinio listens while you dictate a message. Your voice stays on this Mac.</string>
+</dict>
+</plist>

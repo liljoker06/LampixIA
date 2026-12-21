@@ -95,6 +95,10 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   screenshot, a photo, a chart. Models that can see read them on your machine. The extra file
   they need for that comes with them, or in one click for a model you already have. When a
   model can't read pictures, Djinio says so before you send.
+- **Speak instead of typing.** Press the microphone, or `Ctrl+Shift+D` (`⌘⇧D` on a Mac): your
+  words are written in the message box as you say them, and corrected as the sentence goes on. A
+  Whisper model listens on your machine, so your voice never leaves it. It knows about a hundred
+  languages, and you can teach it the names it should spell right in **Settings → Conversations**.
 - **Long conversations keep going.** A gauge shows how full the model's context is. Just
   before it overflows, the model summarises the beginning of the conversation and goes on
   from there. You can do it yourself with the gauge or by typing `/compact`, and say what to
@@ -242,6 +246,9 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   with it. Nothing is installed system-wide.
 - **Built-in stable-diffusion.cpp**, for the models that make pictures. It comes with the first
   one you download, in the version this Djinio was made for, checked file by file.
+- **Built-in whisper.cpp**, for voice dictation. The microphone offers to install it, with the
+  Whisper model that suits your machine: from 58 MB for a modest laptop to 1.2 GB with an NVIDIA
+  card. On a Mac, it comes from Homebrew.
 - **Ollama and LM Studio.** Install, update, start, stop and remove them from the app,
   through winget on Windows and Homebrew on macOS. On Linux, the app shows the official
   command.
@@ -278,7 +285,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - On the first launch, nothing goes online before you choose what may.
 - The app goes online for six things only:
   - the model hub: the Hugging Face API, and model downloads from Hugging Face;
-  - the built-in engines, llama.cpp and stable-diffusion.cpp: GitHub;
+  - the built-in engines, llama.cpp, stable-diffusion.cpp and whisper.cpp: GitHub;
   - runtime installs, through your package manager;
   - the recommended models and the table of software versions, two public files on this
     project's GitHub Pages;
@@ -339,8 +346,8 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
 - [x] **Show a picture** to the models that can read one.
 - [x] **Change a picture** with a sentence.
+- [x] **Voice.** Dictate your messages, with Whisper on your machine.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
-- [ ] **Voice.** Dictate your messages, with Whisper on your machine.
 
 ## Build from source
 
@@ -349,7 +356,8 @@ You need:
 - Rust 1.88 or later;
 - Node.js 20.19 or later;
 - the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. On
-  Windows 11, WebView2 is already there.
+  Windows 11, WebView2 is already there. On Linux, add ALSA for the microphone:
+  `libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora.
 
 That is all: the app can download llama.cpp and a model by itself, and it picks up an
 existing Ollama or LM Studio.
@@ -402,10 +410,11 @@ flowchart LR
   UI["React UI<br/>(apps/desktop/src)"] <-->|Tauri commands and events| App["Rust backend<br/>(src-tauri)"]
   App --> Core["djinio-core<br/>threads, store, context"]
   App --> Hub["djinio-hub<br/>search, GGUF, fit"]
-  App --> Llama["djinio-llama<br/>built-in llama.cpp and<br/>stable-diffusion.cpp"]
+  App --> Llama["djinio-llama<br/>built-in llama.cpp,<br/>stable-diffusion.cpp,<br/>whisper.cpp"]
   App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["djinio-inference<br/>OpenAI-compatible client"]
   App --> Shell["djinio-shell<br/>commands"]
+  App --> Voice["djinio-voice<br/>microphone, dictation"]
   App --> WebCrate["djinio-web<br/>search, page reading"]
   App --> Knowledge["djinio-knowledge<br/>software versions, catalog"]
   Hub --> HF[("Hugging Face")]
@@ -423,9 +432,10 @@ flowchart LR
 | `crates/djinio-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/djinio-git/` | Repository state and worktrees, through the git CLI |
 | `crates/djinio-shell/` | Runs a command line and ends everything it started with it |
+| `crates/djinio-voice/` | The microphone, and what to write down when |
 | `crates/djinio-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
 | `crates/djinio-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
-| `crates/djinio-llama/` | Built-in llama.cpp and stable-diffusion.cpp: builds, local model library, servers |
+| `crates/djinio-llama/` | Built-in llama.cpp, stable-diffusion.cpp and whisper.cpp: builds, local model library, servers |
 | `crates/djinio-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
 | `crates/djinio-knowledge/` | Software versions and recommended models: download, checks, look-ups |
 | `crates/djinio-i18n/` | The language of the backend's messages |

@@ -19,6 +19,7 @@ use crate::{
     models::unload,
     state::AppState,
     tasks::{TaskKind, TaskState},
+    voice,
 };
 
 /// The task subject of a move: one at a time.
@@ -223,6 +224,7 @@ pub fn storage_move(app: AppHandle, state: State<'_, AppState>, to: PathBuf) -> 
         // A loaded model keeps its files open: the move would fail on Windows.
         let state = tauri::Manager::state::<AppState>(&handle);
         unload(&state).await;
+        voice::stop(&state).await;
         // Saved as soon as the models are there, before any old copy is deleted.
         let moved = |folder: &Path| {
             save(&data_dir, folder).map_err(|error| djinio_llama::Error::Invalid(format!("{error:#}")))

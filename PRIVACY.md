@@ -22,6 +22,7 @@ their own privacy policies apply.
 | Hugging Face token | Hugging Face | Only if you set a token: when you save it, then once each time the app starts, to show whose account it is | The token | Remove the token in **Settings** |
 | Built-in llama.cpp | GitHub | When you open **Runtimes**, and when you install or update it | A request for the list of builds, then the download | Don't open **Runtimes** |
 | Built-in stable-diffusion.cpp, for image models | GitHub | When you install or update it in **Runtimes**, and with the first image model you download | The download only | Don't download image models |
+| Built-in whisper.cpp, for voice dictation | GitHub, and Hugging Face for the Whisper model. On a Mac, Homebrew instead of GitHub | When you install voice dictation, and when you install or update the engine in **Runtimes** | The download only. **Never your voice** | Don't install voice dictation |
 | Ollama, LM Studio | Your package manager (winget, Homebrew) | When you install, update or remove them in **Runtimes**. **Models**, **Runtimes** and the start screen also ask winget or Homebrew whether they are installed; winget may then refresh its own list of packages | What your package manager sends | Don't use these buttons. The question itself has no switch |
 | Web search and page reading | Search engines: Mwmbl, [Wikipedia](https://foundation.wikimedia.org/wiki/Policy:Privacy_policy), [DuckDuckGo](https://duckduckgo.com/privacy), or your own SearXNG; the websites the model reads | Only while the **🌐 Web** button is on, when the model decides to search or to read a page | The model's search words, the addresses of the pages it reads | The **🌐 Web** button, for each message |
 | Software versions table | The project's GitHub Pages site ([privacy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) | When you click **Download** or **Check for update** in **Settings**. While **Update automatically** is on: a small index when you open that page of Settings and the table is not downloaded, to show its size; once it is, a check when the app starts and every 12 hours | A request for the files | **Settings → Software versions → Update automatically** |
@@ -44,6 +45,9 @@ cannot make the app reach your other devices.
   too. Djinio keeps a copy it makes smaller, without what the original file says of the place, the
   date or the camera. It goes to the model you chose, on your computer, with each message of that
   thread; the original stays as it is.
+- **Your voice**, when you dictate. The microphone is only open while its button is lit, and closes
+  by itself after two minutes of silence. A Whisper model writes your words on your computer; the
+  sound stays in memory for that time and is never saved.
 - Your Hugging Face token, if you set one, is kept in your system's keychain (Windows
   Credential Manager, macOS Keychain, Secret Service on Linux).
 - To remove everything, uninstall the app and delete that folder; also the models folder if

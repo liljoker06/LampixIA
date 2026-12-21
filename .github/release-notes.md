@@ -23,6 +23,10 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
   to change, in English if you can: these models understand it better. It works with FLUX.2 klein,
   FLUX.3 Image klein and Qwen Image 2.1. If you already have Qwen Image 2.1, Djinio offers to
   download the one file it lacks for that.
+- **Dictate your messages.** Press the microphone, or `Ctrl+Shift+D`, and speak: your words are
+  written in the message box as you go. A Whisper model listens on your computer, and your voice
+  never leaves it. Choose the model that suits your machine, from 58 MB. On a Mac, it needs
+  [Homebrew](https://brew.sh).
 - **No model left behind (Windows).** If Djinio crashes or is killed, the engine that runs the
   model now stops with it, and gives the graphics memory back.
 

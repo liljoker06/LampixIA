@@ -1,6 +1,6 @@
 //! Commands for the model hub (the Models page), the runtimes (the Runtimes
 //! page) and the built-in server: llama.cpp, or stable-diffusion.cpp for the models
-//! that make pictures.
+//! that make pictures. The one that takes dictation is run by `voice`.
 
 use std::{fmt, time::Duration};
 
@@ -15,7 +15,8 @@ use djinio_i18n::{pick, tr};
 use djinio_inference::{Endpoint, EndpointStatus, RuntimeKind};
 use djinio_knowledge::{Capabilities, CatalogLicense, CatalogModel};
 use djinio_llama::{
-    Builds, Eyes, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_eyes, find_part,
+    Builds, Eyes, LlamaServer, LocalModel, PictureServer, PictureSetup, PinnedEngine, ServerOptions, find_eyes,
+    find_part,
 };
 use djinio_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,7 @@ use crate::{
     state::{AppState, Loaded, Server, ServerInfo},
     storage,
     tasks::{ProgressFn, Task, TaskKind},
+    voice,
 };
 
 /// Id of the built-in server in the model picker.
@@ -37,6 +39,8 @@ pub const DJINIO_ENDPOINT: &str = "djinio";
 pub const IMAGES_ENDPOINT: &str = "djinio-images";
 /// The engine of the image models.
 const SD: &str = "stable-diffusion.cpp";
+/// whisper.cpp publishes no server for macOS: Homebrew has one.
+pub const HOMEBREW_WHISPER: bool = cfg!(target_os = "macos");
 
 const SEARCH_LIMIT: u32 = 40;
 /// What reading a picture takes, besides the file that does it.
@@ -428,6 +432,12 @@ pub async fn runtimes_status(state: State<'_, AppState>) -> CmdResult<Vec<Runtim
     let mut all = vec![
         state.llama.status(running == Some(ModelKind::Text)),
         state.sd.status(running == Some(ModelKind::Image)),
+        if HOMEBREW_WHISPER {
+            state.engines.status(RuntimeId::WhisperCpp).await
+        } else {
+            // It starts with the microphone: nothing to tell here.
+            state.whisper.status(false)
+        },
     ];
     all.extend(state.engines.status_all().await);
     Ok(all)
@@ -455,6 +465,7 @@ pub async fn runtime_variants(state: State<'_, AppState>, id: RuntimeId) -> CmdR
     let (builds, installed) = match id {
         RuntimeId::LlamaCpp => (state.llama_builds(&hardware).await?, state.llama.installed()),
         RuntimeId::StableDiffusionCpp => (state.sd.variants(&hardware)?, state.sd.installed()),
+        RuntimeId::WhisperCpp => (state.whisper.variants(&hardware)?, state.whisper.installed()),
         other => return Err(anyhow!("{} has no variants", runtime_name(other)).into()),
     };
     let installed = installed.map(|b| InstalledBuildRef { tag: b.tag, variant: b.variant, backend: b.backend });
@@ -463,7 +474,20 @@ pub async fn runtime_variants(state: State<'_, AppState>, id: RuntimeId) -> CmdR
 
 /// The engines Djinio brings and runs itself.
 fn is_built_in(id: RuntimeId) -> bool {
-    matches!(id, RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp)
+    match id {
+        RuntimeId::LlamaCpp | RuntimeId::StableDiffusionCpp => true,
+        RuntimeId::WhisperCpp => !HOMEBREW_WHISPER,
+        RuntimeId::Ollama | RuntimeId::LmStudio | RuntimeId::Vllm => false,
+    }
+}
+
+/// The engines that come as files Djinio installs, to be used in a task.
+fn pinned(state: &AppState, id: RuntimeId) -> Option<PinnedEngine> {
+    match id {
+        RuntimeId::StableDiffusionCpp => Some(state.sd.clone()),
+        RuntimeId::WhisperCpp if !HOMEBREW_WHISPER => Some(state.whisper.clone()),
+        _ => None,
+    }
 }
 
 #[tauri::command]
@@ -477,18 +501,18 @@ pub async fn runtime_install(
     // Switching to another build replaces the one the server may be running.
     unload_from(&state, id).await;
     let hardware = state.hardware(false).await?;
-    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
+    let (llama, pinned, engines) = (state.llama.clone(), pinned(&state, id), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Installing {name}", "Installation {of_name}", "Instalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeInstall, title, runtime_subject(id), move |progress, cancel| async move {
-        match id {
-            RuntimeId::LlamaCpp => {
+        match (id, pinned) {
+            (RuntimeId::LlamaCpp, _) => {
                 llama.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
             }
-            RuntimeId::StableDiffusionCpp => {
-                sd.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
+            (_, Some(engine)) => {
+                engine.install(variant.as_deref(), &hardware, &*progress, &cancel).await?;
             }
-            other => engines.install(other, &*progress, &cancel).await?,
+            (other, None) => engines.install(other, &*progress, &cancel).await?,
         }
         Ok(())
     })?;
@@ -501,14 +525,14 @@ pub async fn runtime_uninstall(app: AppHandle, state: State<'_, AppState>, id: R
     ensure_idle(&state, id)?;
     // The server's binary cannot be deleted while it runs (Windows).
     unload_from(&state, id).await;
-    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
+    let (llama, pinned, engines) = (state.llama.clone(), pinned(&state, id), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Uninstalling {name}", "Désinstallation {of_name}", "Desinstalación de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUninstall, title, runtime_subject(id), move |progress, cancel| async move {
-        match id {
-            RuntimeId::LlamaCpp => llama.uninstall().await?,
-            RuntimeId::StableDiffusionCpp => sd.uninstall().await?,
-            other => engines.uninstall(other, &*progress, &cancel).await?,
+        match (id, pinned) {
+            (RuntimeId::LlamaCpp, _) => llama.uninstall().await?,
+            (_, Some(engine)) => engine.uninstall().await?,
+            (other, None) => engines.uninstall(other, &*progress, &cancel).await?,
         }
         Ok(())
     })?;
@@ -520,18 +544,18 @@ pub async fn runtime_update(app: AppHandle, state: State<'_, AppState>, id: Runt
     ensure_idle(&state, id)?;
     unload_from(&state, id).await;
     let hardware = state.hardware(false).await?;
-    let (llama, sd, engines) = (state.llama.clone(), state.sd.clone(), state.engines.clone());
+    let (llama, pinned, engines) = (state.llama.clone(), pinned(&state, id), state.engines.clone());
     let (name, of_name) = (runtime_name(id), of(runtime_name(id)));
     let title = tr!("Updating {name}", "Mise à jour {of_name}", "Actualización de {name}");
     let task = state.tasks.spawn(&app, TaskKind::RuntimeUpdate, title, runtime_subject(id), move |progress, cancel| async move {
-        match id {
-            RuntimeId::LlamaCpp => {
+        match (id, pinned) {
+            (RuntimeId::LlamaCpp, _) => {
                 llama.update(&hardware, &*progress, &cancel).await?;
             }
-            RuntimeId::StableDiffusionCpp => {
-                sd.update(&hardware, &*progress, &cancel).await?;
+            (_, Some(engine)) => {
+                engine.update(&hardware, &*progress, &cancel).await?;
             }
-            other => engines.update(other, &*progress, &cancel).await?,
+            (other, None) => engines.update(other, &*progress, &cancel).await?,
         }
         Ok(())
     })?;
@@ -668,7 +692,7 @@ pub async fn model_install(
 struct Rest {
     family: &'static Family,
     library: djinio_llama::Library,
-    sd: djinio_llama::SdCpp,
+    sd: PinnedEngine,
     http: reqwest::Client,
     hardware: Hardware,
 }
@@ -859,6 +883,11 @@ fn runnable(kind: ModelKind, family: Option<&Family>) -> anyhow::Result<()> {
             "Ce fichier est une pièce de modèles d'images : chargez plutôt l'un d'eux.",
             "Este archivo es una pieza de modelos de imágenes: carga uno de ellos.",
         )),
+        ModelKind::Voice => bail!(pick(
+            "This model writes down what you dictate: use the microphone of the message box.",
+            "Ce modèle écrit ce que vous dictez : utilisez le micro de la zone de message.",
+            "Este modelo escribe lo que dictas: usa el micrófono del cuadro de mensaje.",
+        )),
         ModelKind::Other => bail!(pick(
             "This model doesn't write text (it is for video, voice, search…): Djinio can't run it.",
             "Ce modèle n'écrit pas de texte (il sert à la vidéo, à la voix, à la recherche…) : Djinio ne peut pas le lancer.",
@@ -952,6 +981,9 @@ pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String
             if served {
                 unload(&state).await;
             }
+            if state.library.get(&id)?.is_some_and(|model| model.kind == ModelKind::Voice) {
+                voice::stop(&state).await;
+            }
             state.library.delete(&id)?;
         }
         Target::Ollama => ollama::delete(&state.http, &ollama::default_url(), &id).await?,
@@ -1001,6 +1033,7 @@ fn not_found(model_id: &str) -> anyhow::Error {
 
 /// Stops the model at work, so that the next one finds its memory free.
 async fn make_room(state: &AppState, server: &mut Option<Server>) {
+    voice::make_room(state).await;
     let Some(old) = server.take() else { return };
     *state.loaded() = None;
     if let Err(error) = old.stop().await {
@@ -1017,7 +1050,7 @@ fn no_gpu() -> anyhow::Error {
     ))
 }
 
-fn logs_folder(state: &AppState) -> anyhow::Result<std::path::PathBuf> {
+pub fn logs_folder(state: &AppState) -> anyhow::Result<std::path::PathBuf> {
     let logs = state.data_dir.join("logs");
     std::fs::create_dir_all(&logs).with_context(|| {
         pick(
@@ -1241,6 +1274,9 @@ pub async fn unload(state: &AppState) {
 
 /// The same when it is this engine that runs: the other one can go on.
 async fn unload_from(state: &AppState, id: RuntimeId) {
+    if id == RuntimeId::WhisperCpp {
+        return voice::stop(state).await;
+    }
     stop(state, |server| server.engine() == id).await;
 }
 
@@ -1362,6 +1398,7 @@ fn runtime_name(id: RuntimeId) -> &'static str {
     match id {
         RuntimeId::LlamaCpp => "llama.cpp",
         RuntimeId::StableDiffusionCpp => SD,
+        RuntimeId::WhisperCpp => "whisper.cpp",
         RuntimeId::Ollama => "Ollama",
         RuntimeId::LmStudio => "LM Studio",
         RuntimeId::Vllm => "vLLM",
@@ -1373,6 +1410,7 @@ fn runtime_subject(id: RuntimeId) -> String {
     let id = match id {
         RuntimeId::LlamaCpp => "llama-cpp",
         RuntimeId::StableDiffusionCpp => "stable-diffusion-cpp",
+        RuntimeId::WhisperCpp => "whisper-cpp",
         RuntimeId::Ollama => "ollama",
         RuntimeId::LmStudio => "lm-studio",
         RuntimeId::Vllm => "vllm",
@@ -1381,7 +1419,7 @@ fn runtime_subject(id: RuntimeId) -> String {
 }
 
 /// Refuses to remove or update a runtime while another task works on it.
-fn ensure_idle(state: &AppState, id: RuntimeId) -> anyhow::Result<()> {
+pub fn ensure_idle(state: &AppState, id: RuntimeId) -> anyhow::Result<()> {
     if state.tasks.is_running(&runtime_subject(id)) {
         let name = runtime_name(id);
         bail!(tr!(

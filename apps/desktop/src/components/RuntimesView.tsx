@@ -5,6 +5,7 @@ import {
   Download,
   ExternalLink,
   Image,
+  Mic,
   Play,
   RefreshCw,
   Server,
@@ -14,7 +15,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useT } from "../i18n";
-import { IMAGE_ENGINE, isBuiltIn, runningFor, runtimeSubject, useEngines } from "../lib/engines";
+import { IMAGE_ENGINE, VOICE_ENGINE, isBuiltIn, runningFor, runtimeSubject, useEngines } from "../lib/engines";
 import { bytes, shortDate } from "../lib/format";
 import { useHub } from "../lib/hub";
 import type { RuntimeStatus } from "../lib/types";
@@ -94,8 +95,10 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
   const pending = useEngines((s) => s.pending[runtime.id]);
   const { install, uninstall, update, start, stop } = useEngines.getState();
   const { t } = useT();
-  const builtIn = isBuiltIn(runtime.id);
+  // On a Mac, the one that takes dictation comes from Homebrew.
+  const builtIn = isBuiltIn(runtime.id) && runtime.managed;
   const pictures = runtime.id === IMAGE_ENGINE;
+  const voice = runtime.id === VOICE_ENGINE;
   const busy = !!task || !!pending;
 
   async function confirmInstall() {
@@ -125,7 +128,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
     <section className={cx("rounded-xl border border-line bg-panel p-4", !runtime.supported && "opacity-80")}>
       <div className="flex items-start gap-3">
         <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-elev text-muted">
-          {pictures ? <Image size={15} /> : <Server size={15} />}
+          {pictures ? <Image size={15} /> : voice ? <Mic size={15} /> : <Server size={15} />}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -137,6 +140,7 @@ function RuntimeCard({ runtime }: { runtime: RuntimeStatus }) {
               </Pill>
             )}
             {pictures && <Pill title={t("runtimes.picturesHint")}>{t("runtimes.pictures")}</Pill>}
+            {voice && <Pill title={t("runtimes.voiceHint")}>{t("runtimes.voice")}</Pill>}
             {runtime.version && <span className="text-[11.5px] text-faint">{/^\d/.test(runtime.version) ? `v${runtime.version}` : runtime.version}</span>}
             <IconButton className="ml-auto size-6" title={runtime.website} onClick={() => void openUrl(runtime.website)}>
               <ExternalLink size={12} />

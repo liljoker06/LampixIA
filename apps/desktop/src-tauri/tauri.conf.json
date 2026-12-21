@@ -37,7 +37,8 @@
     "homepage": "https://github.com/liljoker06/djinio",
     "shortDescription": "Run open-weight AI models on your own computer",
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
     },
     "windows": {
       "nsis": {
@@ -49,11 +50,13 @@
     },
     "linux": {
       "deb": {
+        "depends": ["libasound2t64 | libasound2"],
         "provides": ["lampix-ia"],
         "conflicts": ["lampix-ia"],
         "replaces": ["lampix-ia"]
       },
       "rpm": {
+        "depends": ["libasound.so.2()(64bit)"],
         "provides": ["lampix-ia"],
         "obsoletes": ["lampix-ia"]
       }

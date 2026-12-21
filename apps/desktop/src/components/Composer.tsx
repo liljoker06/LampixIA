@@ -19,6 +19,7 @@ import { duration } from "../lib/format";
 import { needingUser, parentOf } from "../lib/lineage";
 import { makesPictures } from "../lib/picture";
 import { nextMode, threadTitle, useApp } from "../lib/store";
+import { useVoice } from "../lib/voice";
 import { useWeb } from "../lib/web";
 import { AttachButton, DraftPictures, SightNote, blocksPictures, usePictureDrop, useSight } from "./Attach";
 import { ContextGauge } from "./Compaction";
@@ -27,6 +28,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { PictureMenu } from "./PictureMenu";
 import { cx, useNow } from "./ui";
+import { Spoken, VoiceButton } from "./Voice";
 
 export function Composer() {
   const selectedId = useApp((s) => s.selectedId);
@@ -48,7 +50,10 @@ export function Composer() {
   const pictures = useDraft((s) => s.pictures);
   const reading = useDraft((s) => s.reading > 0);
   const broughtBack = useDraft((s) => s.broughtBack);
+  const dictation = useVoice((s) => s.dictation);
   const [sending, setSending] = useState(false);
+  /** Sent while speaking: as soon as the last words are there. */
+  const [sendNext, setSendNext] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const { t } = useT();
 
@@ -62,7 +67,7 @@ export function Composer() {
   const something = !!text.trim() || pictures.length > 0;
   // An image model has to be told what to change.
   const enough = draws ? !!text.trim() : something;
-  const canSend = enough && !!model && !running && !sending && (!!command || (!reading && !blocked));
+  const canSend = (enough || !!dictation) && !!model && !running && !sending && (!!command || (!reading && !blocked));
   const dropping = usePictureDrop(!isSubAgent);
 
   // Grow with the text, up to a limit (measured again when the box comes back after a sub-agent).
@@ -71,14 +76,36 @@ export function Composer() {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, [text, isSubAgent]);
+  }, [text, isSubAgent, dictation]);
 
   useEffect(() => input.current?.focus(), [selectedId, broughtBack]);
+
+  // Elsewhere, the microphone closes: the last words still come.
+  useEffect(() => () => useVoice.getState().finish(), [selectedId]);
+  const dictating = !!dictation;
+  useEffect(() => {
+    const { caret } = useVoice.getState();
+    const box = input.current;
+    if (dictating || caret === null || !box) return;
+    useVoice.setState({ caret: null });
+    box.focus();
+    box.setSelectionRange(caret, caret);
+  }, [dictating]);
+  useEffect(() => {
+    if (dictating || !sendNext) return;
+    setSendNext(false);
+    if (!useVoice.getState().failed) void submit();
+  });
 
   const drafting = something && !isSubAgent;
   useEffect(() => useApp.setState({ drafting }), [drafting]);
 
   async function submit() {
+    if (dictation) {
+      setSendNext(canSend);
+      useVoice.getState().finish();
+      return;
+    }
     if (!canSend) return;
     if (command) {
       setText("");
@@ -131,10 +158,12 @@ export function Composer() {
           )}
           <DraftPictures />
           {pictures.length > 0 && <SightNote sight={sight} draws={draws} />}
+          {dictation && <Spoken dictation={dictation} />}
           <textarea
             ref={input}
             rows={1}
             value={text}
+            readOnly={dictating}
             onChange={(e) => setText(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files];
@@ -147,21 +176,33 @@ export function Composer() {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void submit();
+              } else if (e.key === "Escape" && dictating) {
+                e.preventDefault();
+                useVoice.getState().finish();
               } else if (e.key === "Tab" && e.shiftKey && !draws && hasProject && useFiles.getState().enabled) {
                 e.preventDefault();
                 nextMode();
               }
             }}
             placeholder={t(placeholder)}
-            className="block w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint"
+            // It keeps the keyboard while the words come above it.
+            className={cx(
+              "w-full resize-none bg-transparent text-[13.5px] leading-relaxed outline-none placeholder:text-faint",
+              dictating ? "pointer-events-none absolute inset-x-0 bottom-0 -z-10 opacity-0" : "block",
+            )}
           />
           {/* When the panels leave little room, the hint goes first, then the labels, then the model's name. */}
           <div className="relative mt-2 flex items-center gap-2">
-            <span className="-ml-1.5 shrink-0">
+            <span className="-ml-1.5 flex shrink-0 items-center">
               <AttachButton draws={draws} />
+              <VoiceButton input={input} />
             </span>
             <span className="hidden min-w-0 flex-1 truncate text-[11px] text-faint @2xl:block">
-              {text.startsWith("/") && !draws ? t("compact.slashHint") : t("chat.keyHint")}
+              {dictation
+                ? t(dictation.deaf ? "voice.deaf" : "voice.keyHint")
+                : text.startsWith("/") && !draws
+                  ? t("compact.slashHint")
+                  : t("chat.keyHint")}
             </span>
             <div className="ml-auto flex min-w-0 items-center gap-1.5">
               {draws ? (

@@ -30,7 +30,7 @@ pub struct InstalledBuild {
     pub variant: String,
     pub backend: String,
     pub dir: PathBuf,
-    /// The server's executable: `llama-server` or `sd-server`.
+    /// The server's executable: `llama-server`, `sd-server` or `whisper-server`.
     pub server: PathBuf,
 }
 

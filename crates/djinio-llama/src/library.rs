@@ -26,6 +26,7 @@ use crate::{
     installer::write_atomic,
     io_err,
     storage::{MARKER, MARKER_TEXT},
+    whisper::{PinnedFile, VoiceModel},
 };
 
 pub(crate) const MANIFEST: &str = "djinio.json";
@@ -293,6 +294,7 @@ impl Library {
             quant: &variant.quant,
             revision: None,
             files: &variant.files,
+            with: None,
             meta: meta.cloned(),
             kind: summary.kind,
             params: summary.params,
@@ -321,11 +323,36 @@ impl Library {
             quant: part.label,
             revision: Some(part.revision),
             files: &[file],
+            with: None,
             meta: None,
             kind: match part.role {
                 PartRole::Encoder => ModelKind::Text,
                 PartRole::Decoder => ModelKind::Part,
             },
+            params: None,
+            base_model: None,
+        };
+        self.download(client, order, token, progress, cancel).await
+    }
+
+    /// Downloads a model that writes down what is said, unless it is already there.
+    pub async fn install_voice(
+        &self,
+        client: &reqwest::Client,
+        model: &VoiceModel,
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
+        let order = Order {
+            repo: model.file.repo,
+            name: model.name,
+            quant: model.label,
+            revision: Some(model.file.revision),
+            files: &[remote(&model.file)],
+            with: Some(&model.detector),
+            meta: None,
+            kind: ModelKind::Voice,
             params: None,
             base_model: None,
         };
@@ -511,24 +538,31 @@ impl Library {
                 "the drive of the models folder isn't connected ({root}). Connect it, or choose another folder in \
                  Settings → Storage.",
                 "le disque du dossier des modèles n'est pas connecté ({root}). Branchez-le, ou choisissez un autre \
-                 dossier dans Réglages → Stockage.",
+                 dossier dans Paramètres → Stockage.",
                 "el disco de la carpeta de modelos no está conectado ({root}). Conéctalo o elige otra carpeta en \
                  Ajustes → Almacenamiento.",
             )));
         }
         let dir = root.join(&id);
-        // The label of a decoder is no version of it.
-        let what = if order.kind == ModelKind::Part { name.to_owned() } else { format!("{name} {quant}") };
+        // The label of a decoder is no version of it; a voice model has its own in its name.
+        let named = matches!(order.kind, ModelKind::Part | ModelKind::Voice);
+        let what = if named { name.to_owned() } else { format!("{name} {quant}") };
         let _turn = self.turn(&id, &what, progress, cancel).await?;
         if let Some(existing) = self.load(&dir) {
             return Ok(existing);
         }
+        let extra = order.with.map(|file| (file.repo, Some(file.revision), remote(file)));
+        let files: Vec<(&str, Option<&str>, &RemoteFile)> = files
+            .iter()
+            .map(|file| (repo, revision, file))
+            .chain(extra.iter().map(|(repo, revision, file)| (*repo, *revision, file)))
+            .collect();
         let mut targets = Vec::with_capacity(files.len());
-        for file in files {
+        for (_, _, file) in &files {
             targets.push(dir.join(relative_path(&file.path)?));
         }
 
-        let sizes: Vec<u64> = files.iter().map(|f| f.size).collect();
+        let sizes: Vec<u64> = files.iter().map(|(_, _, f)| f.size).collect();
         crate::storage::ensure_space(&root, crate::storage::left_to_download(&targets, &sizes))?;
 
         let total: u64 = sizes.iter().sum();
@@ -540,7 +574,7 @@ impl Library {
         // From now on this folder is known as a download of ours, even between two files.
         tokio::fs::create_dir_all(&dir).await.map_err(io_err(creating(&dir)))?;
         let _ = tokio::fs::write(dir.join(MARKER), MARKER_TEXT).await;
-        for (file, target) in files.iter().zip(&targets) {
+        for (&(repo, revision, file), target) in files.iter().zip(&targets) {
             if let Some(parent) = target.parent() {
                 tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
             }
@@ -564,7 +598,7 @@ impl Library {
             size: total,
             files: files
                 .iter()
-                .map(|f| ManifestFile { path: f.path.clone(), size: f.size, sha256: f.sha256.clone() })
+                .map(|(_, _, f)| ManifestFile { path: f.path.clone(), size: f.size, sha256: f.sha256.clone() })
                 .collect(),
             // A piece comes without having been looked at first: its file tells.
             meta: order.meta.or_else(|| header(targets.first()?)).as_ref().map(Meta::from),
@@ -672,10 +706,16 @@ struct Order<'a> {
     /// The latest one when `None`.
     revision: Option<&'a str>,
     files: &'a [RemoteFile],
+    /// A file of another repository that goes with them.
+    with: Option<&'a PinnedFile>,
     meta: Option<GgufMeta>,
     kind: ModelKind,
     params: Option<u64>,
     base_model: Option<String>,
+}
+
+fn remote(file: &PinnedFile) -> RemoteFile {
+    RemoteFile { path: file.path.into(), size: file.size, sha256: Some(file.sha256.into()) }
 }
 
 /// The beginning of a model file, where its type is written.
@@ -732,7 +772,7 @@ mod tests {
     use djinio_hub::RemoteFile;
 
     use super::*;
-    use crate::testutil::{sample_summary, temp_dir};
+    use crate::testutil::{FakeServer, payload, sample_summary, sha256_hex, temp_dir};
 
     #[test]
     fn ids_are_stable_and_safe() {
@@ -804,6 +844,38 @@ mod tests {
         assert!(library.delete("../escape").is_err());
     }
 
+    #[tokio::test]
+    async fn a_voice_model_comes_with_what_tells_a_voice_from_noise() {
+        let small = crate::VOICE_MODELS[1];
+        let (voice, detector) = (payload(9_000), payload(500));
+        let like = |file: PinnedFile, data: &[u8]| PinnedFile {
+            size: data.len() as u64,
+            sha256: sha256_hex(data).leak(),
+            ..file
+        };
+        let model =
+            VoiceModel { file: like(small.file, &voice), detector: like(small.detector, &detector), ..small };
+        let server = FakeServer::start([], false);
+        let address = |file: &PinnedFile| format!("/{}/resolve/{}/{}", file.repo, file.revision, file.path);
+        server.add(&address(&model.file), voice);
+        server.add(&address(&model.detector), detector);
+        let mut library = Library::new(&temp_dir("library-voice"));
+        library.origin = Some(server.url(""));
+        let (client, cancel) = (reqwest::Client::new(), Cancel::default());
+        let said = std::sync::Mutex::new(Vec::new());
+        let progress = |step: Progress| said.lock().unwrap().push(step.message);
+        let installed = library.install_voice(&client, &model, None, &progress, &cancel).await.unwrap();
+        assert_eq!((installed.kind, installed.size), (ModelKind::Voice, 9_500));
+        assert!(installed.path.ends_with("ggml-small-q5_1.bin"));
+        assert!(installed.path.with_file_name("ggml-silero-v6.2.0.bin").is_file());
+        assert!(said.lock().unwrap().iter().any(|message| message.contains("Whisper small")));
+        assert!(!said.lock().unwrap().iter().any(|message| message.contains("q5_1")));
+
+        let models = library.list().unwrap();
+        assert_eq!(model.find(&models).map(|found| &found.id), Some(&installed.id));
+        assert!(crate::VOICE_MODELS[0].find(&models).is_none());
+    }
+
     #[test]
     fn an_image_model_finds_its_pieces() {
         let library = Library::new(&temp_dir("library-parts"));
@@ -851,7 +923,6 @@ mod tests {
     /// Two image models downloaded together share a piece: it comes once, at its revision.
     #[tokio::test]
     async fn a_shared_piece_is_downloaded_once() {
-        use crate::testutil::{FakeServer, payload, sha256_hex};
         let body = payload(400_000);
         let part = Part {
             role: PartRole::Decoder,
@@ -898,7 +969,6 @@ mod tests {
     /// A model installed before Djinio knew of pictures learns to look at them.
     #[tokio::test]
     async fn what_a_model_sees_with_comes_next_to_it() {
-        use crate::testutil::{FakeServer, payload, sha256_hex};
         let (weights, eyes) = (payload(90_000), payload(30_000));
         let file = |path: &str, body: &[u8]| RemoteFile {
             path: path.into(),
@@ -936,7 +1006,6 @@ mod tests {
 
     #[tokio::test]
     async fn the_encoder_gets_what_it_looks_at_pictures_with() {
-        use crate::testutil::{FakeServer, payload, sha256_hex};
         fn leak(text: impl Into<String>) -> &'static str {
             Box::leak(text.into().into_boxed_str())
         }

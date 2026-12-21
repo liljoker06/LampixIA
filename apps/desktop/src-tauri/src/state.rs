@@ -9,13 +9,13 @@ use djinio_core::{RuntimeId, Store};
 use djinio_hardware::{Device, Hardware};
 use djinio_hub::{ModelDetail, ModelKind};
 use djinio_inference::Endpoint;
-use djinio_llama::{Builds, Library, LlamaCpp, LlamaServer, Painter, PictureServer, SdCpp};
+use djinio_llama::{Builds, Library, LlamaCpp, LlamaServer, Painter, PictureServer, PinnedEngine};
 use djinio_runtime::Engines;
 use djinio_web::Web;
 use serde::Serialize;
 use tokio::sync::Notify;
 
-use crate::{approvals::Approvals, background::Background, compact::Known, secrets, tasks::Tasks};
+use crate::{approvals::Approvals, background::Background, compact::Known, secrets, tasks::Tasks, voice::Voice};
 
 /// How long a model page or the llama.cpp release list stays cached.
 const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
@@ -103,7 +103,10 @@ pub struct AppState {
     pub engines: Engines,
     pub llama: LlamaCpp,
     /// The engine of the image models.
-    pub sd: SdCpp,
+    pub sd: PinnedEngine,
+    /// The engine that writes down what is dictated.
+    pub whisper: PinnedEngine,
+    pub voice: Voice,
     pub library: Library,
     pub server: tokio::sync::Mutex<Option<Server>>,
     /// What `server` serves, readable without waiting for a model to load.
@@ -134,7 +137,9 @@ impl AppState {
             runs: Mutex::default(),
             engines: Engines::new(http.clone(), data_dir.clone()),
             llama: LlamaCpp::new(http.clone(), &data_dir),
-            sd: SdCpp::new(http.clone(), &data_dir),
+            sd: PinnedEngine::pictures(http.clone(), &data_dir),
+            whisper: PinnedEngine::dictation(http.clone(), &data_dir),
+            voice: Voice::default(),
             library: crate::storage::library(&data_dir),
             http,
             data_dir,

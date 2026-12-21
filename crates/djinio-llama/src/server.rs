@@ -281,6 +281,17 @@ pub(crate) fn spawn(
     env: &[(&'static str, String)],
     log_path: &Path,
 ) -> Result<Engine> {
+    spawn_in(&build.dir, build, args, env, log_path)
+}
+
+/// The same, from the folder `dir`.
+pub(crate) fn spawn_in(
+    dir: &Path,
+    build: &InstalledBuild,
+    args: &[OsString],
+    env: &[(&'static str, String)],
+    log_path: &Path,
+) -> Result<Engine> {
     if let Some(parent) = log_path.parent() {
         std::fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
     }
@@ -291,7 +302,7 @@ pub(crate) fn spawn(
     command
         .args(args)
         .envs(env.iter().map(|(k, v)| (*k, v)))
-        .current_dir(&build.dir)
+        .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(log)
         .stderr(log_err)

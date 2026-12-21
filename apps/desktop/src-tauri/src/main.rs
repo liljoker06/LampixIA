@@ -22,6 +22,7 @@ mod storage;
 mod tasks;
 mod tools;
 mod updates;
+mod voice;
 mod web;
 mod worktrees;
 
@@ -122,6 +123,13 @@ fn main() {
             knowledge::knowledge_update,
             knowledge::knowledge_remove,
             knowledge::knowledge_set_settings,
+            voice::voice_status,
+            voice::voice_set_settings,
+            voice::voice_microphones,
+            voice::voice_setup,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_cancel,
             web::web_settings,
             web::web_set_settings,
             web::web_test_searxng,
@@ -143,8 +151,9 @@ fn main() {
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             djinio_shell::end_all();
-            // The built-in server must not outlive the app.
+            // The built-in servers must not outlive the app.
             let state = app.state::<state::AppState>();
+            state.voice.end();
             drop(state.server.blocking_lock().take());
         }
     });

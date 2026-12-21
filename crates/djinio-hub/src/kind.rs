@@ -13,6 +13,9 @@ pub enum ModelKind {
     Image,
     /// A piece that image models need, nothing to run by itself (see `picture.rs`).
     Part,
+    /// Writes down what is dictated: the Whisper models Djinio offers itself. Never what the
+    /// hub finds, which come in other formats.
+    Voice,
     /// Anything else: video, voice, speech recognition, embeddings…
     Other,
 }

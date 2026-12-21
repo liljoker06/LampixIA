@@ -13,6 +13,7 @@ export type SectionId =
   | "updates"
   | "answers"
   | "commands"
+  | "voice"
   | "storage"
   | "huggingFace"
   | "webSearch"
@@ -89,6 +90,14 @@ export const SECTIONS: readonly Section[] = [
     texts: ["commands.intro", "commands.always", "commands.none"],
     words:
       "command run terminal shell console script permission allow always approve commande lancer exécuter autorisation autoriser toujours approuver comando ejecutar permiso permitir siempre aprobar",
+  },
+  {
+    id: "voice",
+    category: "conversations",
+    title: "voice.title",
+    texts: ["voice.intro", "voice.quality", "voice.language", "voice.languageHint", "voice.microphone", "voice.words", "voice.wordsHint", "voice.privacy"],
+    words:
+      "voice dictation microphone mic whisper speech speak talk transcribe audio sound vocabulary voix dictée dicter micro parole parler transcription son vocabulaire voz dictado dictar micrófono hablar habla transcribir sonido vocabulario",
   },
   {
     id: "storage",
