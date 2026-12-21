@@ -234,19 +234,16 @@ fn choose(releases: &[Release], platform: Platform, hw: &Hardware, variant_id: O
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::testutil::temp_dir;
-
     /// Asset name of `variant` for this machine (Linux spells the CPU build without "cpu").
     // macOS has a single (Metal) build: these scenarios use the CPU and Vulkan builds.
     #[cfg(not(target_os = "macos"))]
     mod releases {
         use std::sync::Mutex;
 
-        use super::*;
+        use super::super::*;
         use crate::{
             installer::{DOWNLOADS, exe_name, tests::zip_bytes},
-            testutil::{FakeServer, machine, sha256_hex},
+            testutil::{FakeServer, machine, sha256_hex, temp_dir},
         };
 
         fn asset_name(tag: &str, variant: &str) -> String {
