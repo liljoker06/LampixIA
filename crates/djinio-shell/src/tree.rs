@@ -1,4 +1,4 @@
-//! A command and every program it starts, ended together.
+//! A command and every program it starts, ended together. Also holds the engines Djinio runs.
 
 use std::io;
 
@@ -87,7 +87,8 @@ mod system {
         HELD.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A process group of its own, that the programs it starts join.
+    /// A process group of its own (start it with `process_group(0)`), that the programs it
+    /// starts join.
     #[derive(Debug)]
     pub struct Tree(Option<libc::pid_t>);
 

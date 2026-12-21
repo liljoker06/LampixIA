@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use base64::{Engine, prelude::BASE64_STANDARD};
+use base64::{Engine as _, prelude::BASE64_STANDARD};
 use djinio_hardware::Device;
 use djinio_hub::Family;
 use djinio_i18n::tr;
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::{
     Error, InstalledBuild, Result, io_err,
     sdcpp::NAME,
-    server::{end, free_port, log_tail, spawn},
+    server::{Engine, free_port, log_tail, spawn},
     writing,
 };
 
@@ -69,7 +69,7 @@ fn arguments(setup: &PictureSetup, backend: &str, port: u16, key_file: &Path) ->
 }
 
 pub struct PictureServer {
-    child: tokio::process::Child,
+    engine: Engine,
     port: u16,
     painter: Painter,
 }
@@ -98,9 +98,9 @@ impl PictureServer {
         std::fs::write(&key_file, &key).map_err(io_err(writing("sd-server.key")))?;
         let (args, env) = arguments(&setup, &build.backend, port, &key_file);
         let started = async {
-            let child = spawn(build, &args, &env, log_path)?;
+            let engine = spawn(build, &args, &env, log_path)?;
             let painter = Painter::new(format!("http://127.0.0.1:{port}"), key, setup.family, log_path)?;
-            let mut server = Self { child, port, painter };
+            let mut server = Self { engine, port, painter };
             server.wait_ready().await?;
             Ok(server)
         }
@@ -113,7 +113,7 @@ impl PictureServer {
         let started = Instant::now();
         loop {
             let log = || log_tail(&self.painter.log_path);
-            if let Ok(Some(status)) = self.child.try_wait() {
+            if let Some(status) = self.engine.ended() {
                 return Err(Error::ServerExited { engine: NAME, status: status.to_string(), log: log() });
             }
             if self.painter.ask("capabilities").await.is_ok() {
@@ -121,7 +121,7 @@ impl PictureServer {
             }
             if started.elapsed() > LOADING {
                 let log = log();
-                let _ = self.child.start_kill();
+                self.engine.kill();
                 return Err(Error::ServerTimeout { engine: NAME, seconds: LOADING.as_secs(), log });
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -138,13 +138,13 @@ impl PictureServer {
     }
 
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.engine.is_alive()
     }
 
     /// The pictures under way end at once, with a word on why.
     pub async fn stop(self) -> Result<()> {
         self.painter.stopped.store(true, Ordering::Relaxed);
-        end(self.child, NAME).await
+        self.engine.end(NAME).await
     }
 }
 

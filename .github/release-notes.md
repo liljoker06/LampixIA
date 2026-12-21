@@ -19,6 +19,8 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 - **Show it a picture.** Paste, drop or choose pictures with your message, and ask about them.
   Many models can read them: new ones come with the file they need for that, and Djinio offers to
   download it for those you already have.
+- **No model left behind (Windows).** If Djinio crashes or is killed, the engine that runs the
+  model now stops with it, and gives the graphics memory back.
 
 Coming from LampixIA (0.1.4 or older)? The app is now called **Djinio**. The update replaces the
 old one and keeps your conversations, models and settings.

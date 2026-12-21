@@ -12,6 +12,7 @@ use std::{
 
 use djinio_hardware::Device;
 use djinio_i18n::tr;
+use djinio_shell::Tree;
 
 use crate::{Error, InstalledBuild, Result, creating, io_err, llamacpp::NAME};
 
@@ -132,8 +133,51 @@ pub(crate) fn launch(opts: &ServerOptions, backend: &str, port: u16, caps: Caps)
     Launch { args, env, gpu_layers, sees: eyes.is_some() }
 }
 
-pub struct LlamaServer {
+/// The process of a server. It ends with the app even when the app crashes or is killed: on
+/// Windows, where the system sees to it.
+pub(crate) struct Engine {
     child: tokio::process::Child,
+    _tree: Option<Tree>,
+}
+
+impl Engine {
+    /// How it ended, if it did.
+    pub fn ended(&mut self) -> Option<std::process::ExitStatus> {
+        self.child.try_wait().ok().flatten()
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Tells it to end, without waiting.
+    pub fn kill(&mut self) {
+        let _ = self.child.start_kill();
+    }
+
+    pub async fn end(mut self, name: &str) -> Result<()> {
+        self.kill();
+        match tokio::time::timeout(Duration::from_secs(10), self.child.wait()).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(e)) => {
+                let context = tr!(
+                    "stopping the {name} server",
+                    "arrêt du serveur {name}",
+                    "al detener el servidor de {name}",
+                );
+                Err(Error::Io { context, source: e })
+            }
+            Err(_) => Err(Error::Invalid(tr!(
+                "the {name} server does not stop",
+                "le serveur {name} ne s'arrête pas",
+                "el servidor de {name} no se detiene",
+            ))),
+        }
+    }
+}
+
+pub struct LlamaServer {
+    engine: Engine,
     port: u16,
     options: ServerOptions,
     gpu_layers: u32,
@@ -156,9 +200,9 @@ impl LlamaServer {
         let port = free_port()?;
         let plan = launch(&options, &build.backend, port, caps);
 
-        let child = spawn(build, &plan.args, &plan.env, log_path)?;
+        let engine = spawn(build, &plan.args, &plan.env, log_path)?;
         let Launch { gpu_layers, sees, .. } = plan;
-        let mut server = LlamaServer { child, port, options, gpu_layers, sees, log_path: log_path.to_owned() };
+        let mut server = LlamaServer { engine, port, options, gpu_layers, sees, log_path: log_path.to_owned() };
         server.wait_ready().await?;
         Ok(server)
     }
@@ -173,7 +217,7 @@ impl LlamaServer {
         let started = Instant::now();
         let mut answered = false;
         loop {
-            if let Ok(Some(status)) = self.child.try_wait() {
+            if let Some(status) = self.engine.ended() {
                 let log = log_tail(&self.log_path);
                 return Err(match unknown_architecture(&log) {
                     Some(name) => Error::UnknownArchitecture(name.to_owned()),
@@ -187,7 +231,7 @@ impl LlamaServer {
             }
             let limit = if answered { LOADING } else { STARTUP };
             if started.elapsed() > limit {
-                let _ = self.child.start_kill();
+                self.engine.kill();
                 return Err(Error::ServerTimeout { engine: NAME, seconds: limit.as_secs(), log: log_tail(&self.log_path) });
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -222,11 +266,11 @@ impl LlamaServer {
     }
 
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        self.engine.is_alive()
     }
 
     pub async fn stop(self) -> Result<()> {
-        end(self.child, NAME).await
+        self.engine.end(NAME).await
     }
 }
 
@@ -236,7 +280,7 @@ pub(crate) fn spawn(
     args: &[OsString],
     env: &[(&'static str, String)],
     log_path: &Path,
-) -> Result<tokio::process::Child> {
+) -> Result<Engine> {
     if let Some(parent) = log_path.parent() {
         std::fs::create_dir_all(parent).map_err(io_err(creating(parent)))?;
     }
@@ -265,28 +309,13 @@ pub(crate) fn spawn(
     }
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
+    #[cfg(unix)]
+    command.process_group(0);
     let exe = build.server.display();
-    command.spawn().map_err(io_err(tr!("starting {exe}", "lancement de {exe}", "al iniciar {exe}")))
-}
-
-pub(crate) async fn end(mut child: tokio::process::Child, engine: &str) -> Result<()> {
-    let _ = child.start_kill();
-    match tokio::time::timeout(Duration::from_secs(10), child.wait()).await {
-        Ok(Ok(_)) => Ok(()),
-        Ok(Err(e)) => {
-            let context = tr!(
-                "stopping the {engine} server",
-                "arrêt du serveur {engine}",
-                "al detener el servidor de {engine}",
-            );
-            Err(Error::Io { context, source: e })
-        }
-        Err(_) => Err(Error::Invalid(tr!(
-            "the {engine} server does not stop",
-            "le serveur {engine} ne s'arrête pas",
-            "el servidor de {engine} no se detiene",
-        ))),
-    }
+    let child = command.spawn().map_err(io_err(tr!("starting {exe}", "lancement de {exe}", "al iniciar {exe}")))?;
+    // Not held, it still works, and ends when the app closes as it should.
+    let _tree = Tree::hold(&child).ok();
+    Ok(Engine { child, _tree })
 }
 
 #[cfg(windows)]

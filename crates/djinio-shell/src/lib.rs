@@ -21,9 +21,8 @@ use tokio::{
 
 pub use output::{Chunk, Output};
 use output::Stream;
-use tree::Tree;
-/// Ends every command still running. To call when the app closes: nothing is dropped then.
-pub use tree::end_all;
+/// `end_all` ends everything still held. To call when the app closes: nothing is dropped then.
+pub use tree::{Tree, end_all};
 
 /// Once the command has ended, how long to keep reading what a program it left behind may
 /// still hold open.

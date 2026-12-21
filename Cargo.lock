@@ -1099,6 +1099,7 @@ dependencies = [
  "djinio-hardware",
  "djinio-hub",
  "djinio-i18n",
+ "djinio-shell",
  "flate2",
  "futures-util",
  "reqwest",
