@@ -19,9 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lampix_core::{Mode, Role, Thread, ThreadStatus, ToolStep};
-use lampix_i18n::{pick, tr};
-use lampix_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, ToolCall};
+use djinio_core::{Mode, Role, Thread, ThreadStatus, ToolStep};
+use djinio_i18n::{pick, tr};
+use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, ToolCall};
 use tauri::{AppHandle, Manager};
 use tokio::sync::Notify;
 
@@ -77,7 +77,7 @@ struct Answer {
     reasoning: String,
     steps: Vec<ToolStep>,
     notice: Option<String>,
-    /// A plan the user can have carried out (see [`lampix_core::Message::plan`]).
+    /// A plan the user can have carried out (see [`djinio_core::Message::plan`]).
     plan: bool,
 }
 
@@ -203,7 +203,7 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
         let used = known().tokens(compact::size(&messages, offered));
         let thinking = run.effort.thinking(window.map(|window| window.saturating_sub(used)));
         let options = ChatOptions { tools: offered, thinking, max_tokens: None };
-        let result = lampix_inference::chat_stream_with(
+        let result = djinio_inference::chat_stream_with(
             &http,
             &run.endpoint,
             &run.model,
@@ -226,7 +226,7 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             Ok(outcome) => outcome,
             // The server refuses tools for this model: answer without them, and remember.
             // Once a tool has run, the model does support them: that error is about something else.
-            Err(lampix_inference::Error::ToolsUnsupported(_)) if !offered.is_empty() && answer.steps.is_empty() => {
+            Err(djinio_inference::Error::ToolsUnsupported(_)) if !offered.is_empty() && answer.steps.is_empty() => {
                 state.forget_tools(&run.endpoint.id, &run.model);
                 specs.clear();
                 if let Some(system) = messages.first_mut().filter(|m| m.role == ChatRole::System) {
@@ -440,7 +440,7 @@ fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed:
         if updated.is_some()
             && let Err(error) = store.save()
         {
-            eprintln!("lampix: state not saved: {error}");
+            eprintln!("djinio: state not saved: {error}");
         }
         updated
     };
@@ -486,7 +486,7 @@ pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
 
 #[cfg(test)]
 mod tests {
-    use lampix_core::{Compaction, Message, ModelRef};
+    use djinio_core::{Compaction, Message, ModelRef};
 
     use super::*;
 

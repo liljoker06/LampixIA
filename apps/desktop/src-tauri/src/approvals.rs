@@ -15,8 +15,8 @@ use std::{
 };
 
 use anyhow::anyhow;
-use lampix_core::Mode;
-use lampix_i18n::pick;
+use djinio_core::Mode;
+use djinio_i18n::pick;
 use serde::Deserialize;
 use tauri::State;
 use tokio::sync::oneshot;

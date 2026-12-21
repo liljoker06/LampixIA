@@ -13,7 +13,7 @@ import { Button, Spinner } from "./controls";
 import { SpaceBar } from "./StorageSettings";
 import { cx } from "./ui";
 
-const PRIVACY_URL = "https://github.com/liljoker06/LampixIA/blob/main/PRIVACY.md";
+const PRIVACY_URL = "https://github.com/liljoker06/djinio/blob/main/PRIVACY.md";
 
 /**
  * The first-launch screen. Until it is answered, nothing reaches the network on its own:

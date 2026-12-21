@@ -3,7 +3,8 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 
 ## New in 0.1.5
 
-- **A new name and a new lamp.** LampixIA becomes **Djinio**, with an opening screen to match.
+- **A new name and a new lamp.** LampixIA becomes **Djinio**, with an opening screen to match. The
+  update replaces the old app and keeps your conversations, models and settings.
 - **It works on your code.** The model reads the project's files and edits them, in four modes:
   Manual (asks before every change), Accept edits, Plan and Auto. `Shift+Tab` switches. A
   thread can have its own git worktree, so your checkout stays as it is.
@@ -22,17 +23,14 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 
 | Your computer | File |
 |---|---|
-| **Windows** 10 or 11 (64-bit) | `LampixIA-windows-x64-setup.exe` |
-| **macOS**, Apple silicon or Intel | `LampixIA-macos-universal.dmg` |
-| **Linux**, any distribution | `LampixIA-linux-x86_64.AppImage` |
-| Linux: Debian, Ubuntu | `LampixIA-linux-amd64.deb` |
-| Linux: Fedora, openSUSE | `LampixIA-linux-x86_64.rpm` |
+| **Windows** 10 or 11 (64-bit) | `Djinio-windows-x64-setup.exe` |
+| **macOS**, Apple silicon or Intel | `Djinio-macos-universal.dmg` |
+| **Linux**, any distribution | `Djinio-linux-x86_64.AppImage` |
+| Linux: Debian, Ubuntu | `Djinio-linux-amd64.deb` |
+| Linux: Fedora, openSUSE | `Djinio-linux-x86_64.rpm` |
 
-`LampixIA-windows-x64.msi` is the same Windows app, for managed installs. You can ignore
-`latest.json` and `LampixIA-macos-universal.app.tar.gz`: the app uses them to update itself.
-
-The app is called **Djinio**; its files, and its entry in your system's list of apps, keep the
-project's first name, LampixIA.
+`Djinio-windows-x64.msi` is the same Windows app, for managed installs. You can ignore
+`latest.json` and `Djinio-macos-universal.app.tar.gz`: the app uses them to update itself.
 
 ## The first launch
 
@@ -43,7 +41,7 @@ opens an app from an unknown publisher:
 - **macOS:** open Djinio once. When macOS refuses, go to **System Settings → Privacy &
   Security** and click **Open Anyway**.
 - **Linux (AppImage):** make the file executable
-  (`chmod +x LampixIA-linux-x86_64.AppImage`), then run it.
+  (`chmod +x Djinio-linux-x86_64.AppImage`), then run it.
 
 Then a screen asks what may go online (update checks, web search) and which drive your
 models go to: nothing connects before you answer. After that, install the built-in
@@ -59,10 +57,10 @@ accepts an update signed with the project's key. You can turn the check off in
 
 ## Privacy and code signing
 
-Djinio has no server of its own and collects nothing: the [privacy policy](https://github.com/liljoker06/LampixIA/blob/main/PRIVACY.md)
-lists every connection it makes. How the installers will be signed: [code signing policy](https://github.com/liljoker06/LampixIA/blob/main/CODE_SIGNING_POLICY.md).
+Djinio has no server of its own and collects nothing: the [privacy policy](https://github.com/liljoker06/djinio/blob/main/PRIVACY.md)
+lists every connection it makes. How the installers will be signed: [code signing policy](https://github.com/liljoker06/djinio/blob/main/CODE_SIGNING_POLICY.md).
 
 ## Check your download
 
 `SHA256SUMS.txt` lists the SHA-256 of every file. For example, on Windows:
-`Get-FileHash LampixIA-windows-x64-setup.exe`; on macOS and Linux: `shasum -a 256 <file>`.
+`Get-FileHash Djinio-windows-x64-setup.exe`; on macOS and Linux: `shasum -a 256 <file>`.

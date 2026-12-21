@@ -1,8 +1,8 @@
 """From endoflife.date's API to the versions contract."""
 
 from conftest import load
-from lampix_mlops.lib.contract import versions_problems
-from lampix_mlops.lib.versions import to_product, to_products, to_release
+from djinio_mlops.lib.contract import versions_problems
+from djinio_mlops.lib.versions import to_product, to_products, to_release
 
 
 def cycle(**fields: object) -> dict:

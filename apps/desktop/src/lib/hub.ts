@@ -8,7 +8,7 @@ import type { CatalogView, Device, HardwareInfo, HubHit, HubModel, SortBy } from
 /** Context sizes offered in the hub and when loading a model, in tokens. */
 export const CONTEXTS = [4096, 8192, 16384, 32768, 131072];
 
-const SETTINGS_KEY = "lampix.hub";
+const SETTINGS_KEY = "djinio.hub";
 const SORTS: SortBy[] = ["trending", "downloads", "recent", "likes"];
 const DEVICES: Device[] = ["auto", "gpu", "cpu"];
 

@@ -11,7 +11,7 @@ files the app reads to stay current without an update:
   license, from [Hugging Face](https://huggingface.co).
 
 Both are published as static JSON on GitHub Pages:
-`https://liljoker06.github.io/LampixIA/data/v1/manifest.json`.
+`https://liljoker06.github.io/djinio/data/v1/manifest.json`.
 Nothing is trained here, and no model weights are downloaded: only the API
 answers and the first 512 KiB of one file per model.
 
@@ -24,7 +24,7 @@ mlops/
   versions.yml            endoflife.date URL, extra aliases, check thresholds
   catalog.yml             the curated models, discovery rules, open licenses
   scripts/lock.py         regenerates requirements.lock from pyproject.toml
-  src/lampix_mlops/
+  src/djinio_mlops/
     definitions.py        the code location: assets, checks, job, schedule
     assets/               versions.py, catalog.py, feed.py
     checks.py             asset checks (all blocking)
@@ -32,7 +32,7 @@ mlops/
     io_manager.py         JSON IO manager (intermediate assets on disk)
     config.py             pydantic models for the two YAML files
     settings.py           paths and environment variables
-    cli.py                python -m lampix_mlops build | verify
+    cli.py                python -m djinio_mlops build | verify
     lib/                  pure functions: GGUF reader, quant naming, variants,
                           licenses, versions, catalog, the contract, index.html
   tests/                  pytest, offline, on recorded answers in fixtures/
@@ -50,8 +50,8 @@ pip install --require-hashes -r requirements.lock
 pip install --no-deps -e .                # the package itself
 pytest                                    # offline, a few seconds
 
-python -m lampix_mlops build              # writes dist/site/, about 30 s
-python -m lampix_mlops verify dist/site   # sizes, hashes and the contract
+python -m djinio_mlops build              # writes dist/site/, about 30 s
+python -m djinio_mlops verify dist/site   # sizes, hashes and the contract
 ```
 
 `build` options: `--out DIR`, `--storage DIR` (intermediate assets and
@@ -60,7 +60,7 @@ the version currently online), `--verbose`. It exits with 1 if an asset fails
 or a check fails at ERROR level.
 
 HTTP answers are cached for 20 hours in `mlops/.cache/http/`, so a second build
-makes no request. `LAMPIX_HTTP_CACHE=off` disables the cache.
+makes no request. `DJINIO_HTTP_CACHE=off` disables the cache.
 
 With the Dagster UI:
 
@@ -73,8 +73,8 @@ Then *Jobs → build_data_feed → Materialize all*. The `daily_data_feed`
 schedule is defined but stopped: in this repository the daily run is the
 GitHub Actions workflow.
 
-Environment variables: `LAMPIX_FEED_OUT`, `LAMPIX_FEED_STORAGE`,
-`LAMPIX_HTTP_CACHE` (a folder, or `off`), `LAMPIX_FEED_BASE_URL`, and
+Environment variables: `DJINIO_FEED_OUT`, `DJINIO_FEED_STORAGE`,
+`DJINIO_HTTP_CACHE` (a folder, or `off`), `DJINIO_FEED_BASE_URL`, and
 `HF_TOKEN` (optional, read at run time only, never written anywhere: without
 it, gated repositories are listed but their GGUF header is not read).
 

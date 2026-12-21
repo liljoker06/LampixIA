@@ -13,9 +13,9 @@ use std::{
 };
 
 use anyhow::anyhow;
-use lampix_core::{Store, ThreadSummary, UNTITLED, Worktree, now_ms};
-use lampix_git::{Diff, GitError, MergeOutcome, Removed, WorktreeStatus};
-use lampix_i18n::{pick, tr};
+use djinio_core::{Store, ThreadSummary, UNTITLED, Worktree, now_ms};
+use djinio_git::{Diff, GitError, MergeOutcome, Removed, WorktreeStatus};
+use djinio_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -119,9 +119,9 @@ pub async fn worktree_create(
     let worktree = blocking(move || {
         let target = free_folder(&folder, &folder_name);
         // A worktree of this thread deleted by hand would keep its place taken.
-        let _ = lampix_git::forget_worktree(&repo, &target);
+        let _ = djinio_git::forget_worktree(&repo, &target);
         let branch = unique_branch(&repo, &wanted)?;
-        let created = lampix_git::add_worktree(&repo, &branch, &target)?;
+        let created = djinio_git::add_worktree(&repo, &branch, &target)?;
         Ok(Worktree {
             path: target,
             branch,
@@ -167,7 +167,7 @@ pub async fn worktree_status(state: State<'_, AppState>, thread_id: String) -> C
     let target = Target::of(&state, &thread_id)?;
     Ok(blocking(move || {
         let wt = &target.worktree;
-        Ok(lampix_git::worktree_status(target.folder()?, &wt.branch, &wt.base_branch, &wt.base_commit)?)
+        Ok(djinio_git::worktree_status(target.folder()?, &wt.branch, &wt.base_branch, &wt.base_commit)?)
     })
     .await?)
 }
@@ -180,7 +180,7 @@ pub async fn worktree_diff(state: State<'_, AppState>, thread_id: String, path: 
     Ok(blocking(move || {
         let wt = &target.worktree;
         let path = path.as_deref();
-        Ok(lampix_git::worktree_diff(target.folder()?, &wt.base_branch, &wt.base_commit, path, DIFF_MAX_BYTES)?)
+        Ok(djinio_git::worktree_diff(target.folder()?, &wt.base_branch, &wt.base_commit, path, DIFF_MAX_BYTES)?)
     })
     .await?)
 }
@@ -191,7 +191,7 @@ pub async fn worktree_commit(state: State<'_, AppState>, thread_id: String, mess
     let _claim = claim(&thread_id)?;
     refuse_while_running(&state, &thread_id)?;
     let target = Target::of(&state, &thread_id)?;
-    Ok(blocking(move || Ok(lampix_git::commit_all(target.folder()?, &message)?)).await?)
+    Ok(blocking(move || Ok(djinio_git::commit_all(target.folder()?, &message)?)).await?)
 }
 
 /// Merges the thread's branch into its base branch, in the user's checkout.
@@ -204,7 +204,7 @@ pub async fn worktree_merge(state: State<'_, AppState>, thread_id: String) -> Cm
         let wt = &target.worktree;
         let message = merge_message(&wt.branch, &wt.base_branch, &target.title);
         let checkout = target.checkout()?;
-        Ok(lampix_git::merge_worktree(&checkout, target.folder()?, &wt.branch, &wt.base_branch, &message)?)
+        Ok(djinio_git::merge_worktree(&checkout, target.folder()?, &wt.branch, &wt.base_branch, &message)?)
     })
     .await?)
 }
@@ -267,7 +267,7 @@ pub async fn remove_with_thread(state: &AppState, thread_id: &str) -> anyhow::Re
         let removal = Removal { delete_branch: merged, discard_uncommitted: true, discard_commits: false };
         if let Err(error) = target.remove(removal)? {
             // Not worth keeping the thread for.
-            eprintln!("lampix: worktree removed with its thread: {error:#}");
+            eprintln!("djinio: worktree removed with its thread: {error:#}");
         }
         Ok(())
     })
@@ -310,8 +310,8 @@ pub fn prune_in_background(vanished: Vec<Vanished>) {
     }
     std::thread::spawn(move || {
         for (repo, folder) in vanished.iter().filter(|(repo, _)| repo.is_dir()) {
-            if let Err(error) = lampix_git::forget_worktree(repo, folder) {
-                eprintln!("lampix: worktree not forgotten in {}: {error}", repo.display());
+            if let Err(error) = djinio_git::forget_worktree(repo, folder) {
+                eprintln!("djinio: worktree not forgotten in {}: {error}", repo.display());
             }
         }
     });
@@ -352,7 +352,7 @@ impl Target {
     /// would then look for a repository in the folders above, and work on that one).
     fn folder(&self) -> anyhow::Result<&Path> {
         let path = &self.worktree.path;
-        if gone(path) || !lampix_git::is_checkout(path) {
+        if gone(path) || !djinio_git::is_checkout(path) {
             let shown = path.display();
             return Err(anyhow!(tr!(
                 "The worktree's folder is gone or incomplete ({shown}): remove the worktree to clean up.",
@@ -368,20 +368,20 @@ impl Target {
     fn checkout(&self) -> anyhow::Result<PathBuf> {
         match &self.project {
             Some(path) if path.is_dir() => Ok(path.clone()),
-            _ => Ok(lampix_git::main_checkout(self.folder()?)?),
+            _ => Ok(djinio_git::main_checkout(self.folder()?)?),
         }
     }
 
     /// The repository to clean, `None` when it cannot be found any more (the project's
     /// folder was moved, renamed or deleted).
     fn repository(&self) -> anyhow::Result<Option<PathBuf>> {
-        Ok(lampix_git::repository_of(&self.worktree.path, self.project.as_deref())?)
+        Ok(djinio_git::repository_of(&self.worktree.path, self.project.as_deref())?)
     }
 
     /// Commits of the thread's branch the base branch does not have.
     fn unmerged(&self, repo: &Path) -> anyhow::Result<u64> {
         let wt = &self.worktree;
-        Ok(lampix_git::unmerged_commits(repo, &wt.branch, &wt.base_branch, &wt.base_commit)?)
+        Ok(djinio_git::unmerged_commits(repo, &wt.branch, &wt.base_branch, &wt.base_commit)?)
     }
 
     /// Removes the worktree, and its branch if asked. An error means nothing was touched;
@@ -396,7 +396,7 @@ impl Target {
         {
             return Err(GitError::BranchNotMerged { branch: wt.branch.clone(), base: wt.base_branch.clone() }.into());
         }
-        let removed = lampix_git::remove_worktree(repo.as_deref(), &wt.path, removal.discard_uncommitted)?;
+        let removed = djinio_git::remove_worktree(repo.as_deref(), &wt.path, removal.discard_uncommitted)?;
 
         // From here on the worktree is gone: a problem must not keep it on the thread.
         if removal.delete_branch {
@@ -404,7 +404,7 @@ impl Target {
             let deleted = match &repo {
                 Some(repo) => {
                     let (base, start) = (&wt.base_branch, &wt.base_commit);
-                    lampix_git::delete_branch(repo, branch, base, start, removal.discard_commits).map_err(Into::into)
+                    djinio_git::delete_branch(repo, branch, base, start, removal.discard_commits).map_err(Into::into)
                 }
                 None => Err(anyhow!(tr!(
                     "The worktree is removed. Its repository is no longer where it was, so the branch {branch} is still in it.",
@@ -557,7 +557,7 @@ fn ascii_of(c: char) -> Option<&'static str> {
 fn unique_branch(repo: &Path, wanted: &str) -> anyhow::Result<String> {
     for n in 1..100 {
         let name = if n == 1 { wanted.to_owned() } else { format!("{wanted}-{n}") };
-        if !lampix_git::branch_exists(repo, &name)? {
+        if !djinio_git::branch_exists(repo, &name)? {
             return Ok(name);
         }
     }
@@ -606,7 +606,7 @@ mod tests {
 
     #[test]
     fn settings_default_to_off_and_round_trip() {
-        let dir = std::env::temp_dir().join(format!("lampix-wt-settings-{}", lampix_core::new_id()));
+        let dir = std::env::temp_dir().join(format!("djinio-wt-settings-{}", djinio_core::new_id()));
         assert_eq!(load_settings(&dir), WorktreeSettings::default());
         assert!(!WorktreeSettings::default().auto);
         fs::create_dir_all(&dir).unwrap();
@@ -647,7 +647,7 @@ mod tests {
 
     /// A throwaway repository on `main`, and a thread's worktree of it.
     fn sandbox(name: &str) -> (PathBuf, Target) {
-        let root = std::env::temp_dir().join(format!("lampix-wt-{name}-{}", lampix_core::new_id()));
+        let root = std::env::temp_dir().join(format!("djinio-wt-{name}-{}", djinio_core::new_id()));
         let repo = root.join("repo");
         fs::create_dir_all(&repo).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
@@ -655,7 +655,7 @@ mod tests {
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-q", "-m", "init"]);
         let path = free_folder(&root.join("worktrees"), "thread");
-        let created = lampix_git::add_worktree(&repo, "djinio/x", &path).unwrap();
+        let created = djinio_git::add_worktree(&repo, "djinio/x", &path).unwrap();
         let worktree = Worktree {
             path,
             branch: "djinio/x".into(),
@@ -714,7 +714,7 @@ mod tests {
         let told = target.remove(Removal { discard_uncommitted: true, ..CAREFUL }).unwrap().unwrap_err();
         assert!(told.to_string().contains("the branch djinio/x is still in it"), "{told}");
         assert!(gone(&folder));
-        assert!(lampix_git::branch_exists(&root.join("renamed"), "djinio/x").unwrap());
+        assert!(djinio_git::branch_exists(&root.join("renamed"), "djinio/x").unwrap());
         // Without the branch, there is nothing to tell. A folder already gone is no obstacle.
         target.remove(Removal { delete_branch: false, ..CAREFUL }).unwrap().unwrap();
         let _ = fs::remove_dir_all(&root);
@@ -736,7 +736,7 @@ mod tests {
 
     #[test]
     fn worktrees_whose_folder_vanished_are_forgotten() {
-        let dir = std::env::temp_dir().join(format!("lampix-wt-vanished-{}", lampix_core::new_id()));
+        let dir = std::env::temp_dir().join(format!("djinio-wt-vanished-{}", djinio_core::new_id()));
         fs::create_dir_all(dir.join("kept")).unwrap();
         let mut store = Store::open(dir.join("state.json")).unwrap();
         let project = store.add_project(dir.clone()).unwrap();

@@ -6,10 +6,10 @@ export const MODES = ["manual", "acceptEdits", "plan", "auto"] as const satisfie
 /** How hard a reasoning model thinks first, from the quickest answer to the longest thought. */
 export const EFFORTS = ["off", "low", "medium", "high"] as const satisfies readonly Effort[];
 
-const MODE_KEY = "lampix.mode";
-const EFFORT_KEY = "lampix.effort";
+const MODE_KEY = "djinio.mode";
+const EFFORT_KEY = "djinio.effort";
 /** Up to 0.1.4, effort was a Think toggle, "on" or "off". */
-const OLD_THINKING_KEY = "lampix.thinking";
+const OLD_THINKING_KEY = "djinio.thinking";
 
 function saved<T extends string>(key: string, choices: readonly T[]): T | undefined {
   try {

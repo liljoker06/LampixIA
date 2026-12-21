@@ -21,8 +21,8 @@ use std::{
 };
 
 use anyhow::{Context, anyhow, bail};
-use lampix_core::new_id;
-use lampix_i18n::{pick, tr};
+use djinio_core::new_id;
+use djinio_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder, Url,
@@ -388,7 +388,7 @@ fn write_new(path: &Path, data: &str) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use lampix_i18n::{Lang, with_lang};
+    use djinio_i18n::{Lang, with_lang};
 
     use super::*;
 
@@ -534,7 +534,7 @@ mod tests {
     }
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lampix-artifacts-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("djinio-artifacts-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

@@ -210,7 +210,7 @@ export function ProgressBar({ progress }: { progress: Progress | null }) {
   if (!progress || total === null || total <= 0) {
     return (
       <div className="relative h-1 overflow-hidden rounded-full bg-line">
-        <div className="absolute inset-y-0 w-1/3 animate-[lampix-slide_1.2s_ease-in-out_infinite] rounded-full bg-accent/70" />
+        <div className="absolute inset-y-0 w-1/3 animate-[djinio-slide_1.2s_ease-in-out_infinite] rounded-full bg-accent/70" />
       </div>
     );
   }

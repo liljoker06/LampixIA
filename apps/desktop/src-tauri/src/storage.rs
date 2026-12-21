@@ -8,9 +8,9 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use lampix_hardware::DiskSpace;
-use lampix_i18n::{pick, tr};
-use lampix_llama::{Library, RESERVE, same_path};
+use djinio_hardware::DiskSpace;
+use djinio_i18n::{pick, tr};
+use djinio_llama::{Library, RESERVE, same_path};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -27,8 +27,8 @@ const MOVE_SUBJECT: &str = "storage:models";
 /// that already holds other files. Not `Djinio\models`: that is
 /// where people clone the project's own repository.
 const SUGGESTED_FOLDER: &str = "Djinio-models";
-/// The subjects of the downloads into the library: `model:lampix:{repo}:{quant}`.
-const DOWNLOAD_PREFIX: &str = "model:lampix:";
+/// The subjects of the downloads into the library: `model:djinio:{repo}:{quant}`.
+const DOWNLOAD_PREFIX: &str = "model:djinio:";
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +82,7 @@ pub struct Drive {
 #[serde(rename_all = "camelCase")]
 pub struct Unfinished {
     #[serde(flatten)]
-    entry: lampix_llama::Unfinished,
+    entry: djinio_llama::Unfinished,
     /// Being downloaded now: it can't be deleted.
     downloading: bool,
 }
@@ -165,9 +165,9 @@ pub async fn storage_info(state: State<'_, AppState>) -> CmdResult<Storage> {
             .into_iter()
             .map(|entry| Unfinished { downloading: downloading.contains(&entry.id), entry })
             .collect();
-        let drive = lampix_hardware::disk_space(&models_dir);
-        let default_mount = lampix_hardware::disk_space(&default).map(|d| d.mount);
-        let drives = lampix_hardware::disks()
+        let drive = djinio_hardware::disk_space(&models_dir);
+        let default_mount = djinio_hardware::disk_space(&default).map(|d| d.mount);
+        let drives = djinio_hardware::disks()
             .into_iter()
             .map(|space| {
                 let suggested = if default_mount.as_ref() == Some(&space.mount) {
@@ -223,7 +223,7 @@ pub fn storage_move(app: AppHandle, state: State<'_, AppState>, to: PathBuf) -> 
         unload(&state).await;
         // Saved as soon as the models are there, before any old copy is deleted.
         let moved = |folder: &Path| {
-            save(&data_dir, folder).map_err(|error| lampix_llama::Error::Invalid(format!("{error:#}")))
+            save(&data_dir, folder).map_err(|error| djinio_llama::Error::Invalid(format!("{error:#}")))
         };
         library.relocate(&to, &moved, &*progress, &cancel).await?;
         Ok(())
@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn a_folder_with_other_files_gets_one_for_the_models() {
-        let data = std::env::temp_dir().join(format!("lampix-destination-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("djinio-destination-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let default = Library::default_root(&data);
         let library = Library::new(&data);
@@ -292,7 +292,7 @@ mod tests {
 
     #[test]
     fn the_default_folder_is_not_written_down() {
-        let data = std::env::temp_dir().join(format!("lampix-storage-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("djinio-storage-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         assert_eq!(library(&data).root(), Library::default_root(&data));
         let elsewhere = data.join("D").join("models");

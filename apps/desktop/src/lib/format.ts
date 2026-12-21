@@ -38,7 +38,7 @@ export function duration(ms: number): string {
   return `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`;
 }
 
-/** The date as the model receives it (see `lampix-core/src/context.rs`). */
+/** The date as the model receives it (see `djinio-core/src/context.rs`). */
 export function longDate(ms: number): string {
   return new Date(ms).toLocaleString(i18n().locale, {
     weekday: "long",

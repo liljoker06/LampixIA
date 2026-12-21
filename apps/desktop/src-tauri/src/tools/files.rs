@@ -19,9 +19,9 @@ use std::{
 
 use globset::{GlobBuilder, GlobMatcher};
 use ignore::WalkBuilder;
-use lampix_core::{FileFacts, ToolStep};
-use lampix_i18n::tr;
-use lampix_inference::{ToolCall, ToolSpec};
+use djinio_core::{FileFacts, ToolStep};
+use djinio_i18n::tr;
+use djinio_inference::{ToolCall, ToolSpec};
 use regex::RegexBuilder;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -1156,7 +1156,7 @@ fn apply_now(change: &Change) -> Result<String, String> {
 fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let dir = path.parent().ok_or_else(|| io::Error::other("no folder"))?;
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let temp = dir.join(format!(".{name}.{}.lampix-tmp", lampix_core::new_id()));
+    let temp = dir.join(format!(".{name}.{}.djinio-tmp", djinio_core::new_id()));
     let result = (|| {
         let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp)?;
         file.write_all(bytes)?;
@@ -1370,7 +1370,7 @@ mod tests {
 
     impl TempDir {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!("lampix-files-{}", lampix_core::new_id()));
+            let dir = std::env::temp_dir().join(format!("djinio-files-{}", djinio_core::new_id()));
             fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }

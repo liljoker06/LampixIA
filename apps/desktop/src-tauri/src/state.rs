@@ -5,13 +5,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-use lampix_core::Store;
-use lampix_hardware::{Device, Hardware};
-use lampix_hub::ModelDetail;
-use lampix_inference::Endpoint;
-use lampix_llama::{Builds, LlamaCpp, LlamaServer, Library};
-use lampix_runtime::Engines;
-use lampix_web::Web;
+use djinio_core::Store;
+use djinio_hardware::{Device, Hardware};
+use djinio_hub::ModelDetail;
+use djinio_inference::Endpoint;
+use djinio_llama::{Builds, LlamaCpp, LlamaServer, Library};
+use djinio_runtime::Engines;
+use djinio_web::Web;
 use serde::Serialize;
 use tokio::sync::Notify;
 
@@ -96,7 +96,7 @@ impl AppState {
             web: Web::new(concat!(
                 "Djinio/",
                 env!("CARGO_PKG_VERSION"),
-                " (+https://github.com/liljoker06/LampixIA)"
+                " (+https://github.com/liljoker06/djinio)"
             ))?,
             no_tools: Mutex::default(),
             contexts: Mutex::default(),
@@ -160,11 +160,11 @@ impl AppState {
                 token
             }
             Ok(Err(error)) => {
-                eprintln!("lampix: keychain unavailable: {error}");
+                eprintln!("djinio: keychain unavailable: {error}");
                 None
             }
             Err(error) => {
-                eprintln!("lampix: keychain read failed: {error}");
+                eprintln!("djinio: keychain read failed: {error}");
                 None
             }
         }
@@ -193,7 +193,7 @@ impl AppState {
             return Ok(detail.clone());
         }
         let token = self.hf_token().await;
-        let detail = lampix_hub::model_detail(&self.http, repo, token.as_deref()).await?;
+        let detail = djinio_hub::model_detail(&self.http, repo, token.as_deref()).await?;
         let mut details = lock(&self.details);
         details.retain(|_, (at, _)| at.elapsed() < CACHE_TTL);
         details.insert(repo.to_owned(), (Instant::now(), detail.clone()));

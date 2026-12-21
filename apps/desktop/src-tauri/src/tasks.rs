@@ -1,5 +1,5 @@
 //! Long operations (installs, uninstalls, downloads) run in the background as
-//! tasks. The UI follows them through `lampix:task` events and can cancel them.
+//! tasks. The UI follows them through `djinio:task` events and can cancel them.
 
 use std::{
     cmp::Reverse,
@@ -10,12 +10,12 @@ use std::{
 };
 
 use anyhow::{anyhow, bail};
-use lampix_core::{Cancel, Progress, new_id, now_ms};
-use lampix_i18n::{pick, tr};
+use djinio_core::{Cancel, Progress, new_id, now_ms};
+use djinio_i18n::{pick, tr};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-pub const TASK_EVENT: &str = "lampix:task";
+pub const TASK_EVENT: &str = "djinio:task";
 
 /// Byte counters are sent at most this often; a new step message is sent at once.
 const THROTTLE: Duration = Duration::from_millis(200);
@@ -56,7 +56,7 @@ pub struct Task {
     pub error: Option<String>,
     pub started_at: u64,
     pub finished_at: Option<u64>,
-    /// What the task works on ("runtime:ollama", "model:lampix:repo:quant"):
+    /// What the task works on ("runtime:ollama", "model:djinio:repo:quant"):
     /// two running tasks never share one.
     pub subject: String,
 }
@@ -209,6 +209,6 @@ fn prune(map: &mut HashMap<String, Entry>) {
 
 fn emit(app: &AppHandle, task: &Task) {
     if let Err(error) = app.emit(TASK_EVENT, task) {
-        eprintln!("lampix: task event not delivered: {error}");
+        eprintln!("djinio: task event not delivered: {error}");
     }
 }

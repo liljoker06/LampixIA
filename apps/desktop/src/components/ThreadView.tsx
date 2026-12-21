@@ -136,7 +136,7 @@ function GetStarted() {
   const setView = useApp((s) => s.setView);
   const llama = useEngines((s) => s.runtimes.find((r) => r.id === "llama-cpp"));
   // Select the list itself: a `?? []` fallback here would be a new array on every call.
-  const library = useEngines((s) => s.local?.lampix);
+  const library = useEngines((s) => s.local?.djinio);
   const task = useEngines((s) =>
     s.tasks.find((t) => t.subject === "runtime:llama-cpp" && t.state === "running"),
   );

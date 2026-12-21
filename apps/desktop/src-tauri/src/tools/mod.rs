@@ -21,11 +21,11 @@ pub mod web;
 
 use std::path::PathBuf;
 
-use lampix_core::{StepStatus, ToolStep};
-use lampix_i18n::tr;
-use lampix_inference::{ToolCall, ToolSpec};
-use lampix_knowledge::Knowledge;
-use lampix_web::{SearchSource, Web};
+use djinio_core::{StepStatus, ToolStep};
+use djinio_i18n::tr;
+use djinio_inference::{ToolCall, ToolSpec};
+use djinio_knowledge::Knowledge;
+use djinio_web::{SearchSource, Web};
 use serde::de::DeserializeOwned;
 
 /// The tool sets offered in one answer.
@@ -257,7 +257,7 @@ mod tests {
     #[test]
     fn calls_to_tools_that_are_off_are_refused() {
         let client = Web::new("Djinio-tests").unwrap();
-        let knowledge = Knowledge::open(std::env::temp_dir().join("lampix-tools-no-knowledge"), "Djinio-tests").unwrap();
+        let knowledge = Knowledge::open(std::env::temp_dir().join("djinio-tools-no-knowledge"), "Djinio-tests").unwrap();
         let toolbox = Toolbox {
             sets: Toolsets::default(),
             web: &client,
@@ -300,10 +300,10 @@ mod tests {
             task::{Context, Poll, Waker},
         };
 
-        let dir = std::env::temp_dir().join(format!("lampix-tools-{}", lampix_core::new_id()));
+        let dir = std::env::temp_dir().join(format!("djinio-tools-{}", djinio_core::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         let client = Web::new("Djinio-tests").unwrap();
-        let knowledge = Knowledge::open(std::env::temp_dir().join("lampix-tools-no-knowledge"), "Djinio-tests").unwrap();
+        let knowledge = Knowledge::open(std::env::temp_dir().join("djinio-tools-no-knowledge"), "Djinio-tests").unwrap();
         let toolbox = Toolbox {
             sets: Toolsets { files: true, ..Toolsets::default() },
             web: &client,
@@ -327,11 +327,11 @@ mod tests {
     fn changes_wait_for_the_user_then_are_made_or_not() {
         use tauri::async_runtime::block_on;
 
-        let dir = std::env::temp_dir().join(format!("lampix-tools-{}", lampix_core::new_id()));
+        let dir = std::env::temp_dir().join(format!("djinio-tools-{}", djinio_core::new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "one\n").unwrap();
         let client = Web::new("Djinio-tests").unwrap();
-        let knowledge = Knowledge::open(std::env::temp_dir().join("lampix-tools-no-knowledge"), "Djinio-tests").unwrap();
+        let knowledge = Knowledge::open(std::env::temp_dir().join("djinio-tools-no-knowledge"), "Djinio-tests").unwrap();
         let toolbox = |files| Toolbox {
             sets: Toolsets { files, ..Toolsets::default() },
             web: &client,

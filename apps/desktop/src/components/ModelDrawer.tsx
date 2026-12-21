@@ -109,16 +109,16 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
   const tasks = useEngines((s) => s.tasks);
   const installModel = useEngines((s) => s.installModel);
   const setView = useApp((s) => s.setView);
-  const [target, setTarget] = useState<Target>("lampix");
+  const [target, setTarget] = useState<Target>("djinio");
 
   const ollamaReason = ollamaUnavailable(t, runtimes, local);
   const llama = runtimes.find((r) => r.id === "llama-cpp");
   const installed = {
-    lampix: installedQuants(model, "lampix", local),
+    djinio: installedQuants(model, "djinio", local),
     ollama: installedQuants(model, "ollama", local),
   };
   const recommended = recommendedIndex(variants, model.fits);
-  const effectiveTarget: Target = target === "ollama" && ollamaReason ? "lampix" : target;
+  const effectiveTarget: Target = target === "ollama" && ollamaReason ? "djinio" : target;
 
   return (
     <div className="space-y-5 p-4">
@@ -163,7 +163,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
               value={effectiveTarget}
               onChange={setTarget}
               options={[
-                { value: "lampix", label: t("model.targetLampix"), title: t("model.targetLampixHint") },
+                { value: "djinio", label: t("model.targetDjinio"), title: t("model.targetDjinioHint") },
                 {
                   value: "ollama",
                   label: "Ollama",
@@ -175,7 +175,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
           </div>
         </div>
 
-        {effectiveTarget === "lampix" && llama && !llama.installed && (
+        {effectiveTarget === "djinio" && llama && !llama.installed && (
           <Notice tone="info" className="mt-2">
             <Slotted
               text={t("model.llamaMissing")}
@@ -214,11 +214,11 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
                 fit={model.fits[i] ?? null}
                 recommended={i === recommended}
                 target={effectiveTarget}
-                installedLampix={installed.lampix.has(variant.quant.toLowerCase())}
+                installedDjinio={installed.djinio.has(variant.quant.toLowerCase())}
                 installedOllama={installed.ollama.has(variant.quant.toLowerCase())}
                 gated={summary.gated}
                 running={
-                  runningFor(tasks, modelSubject(summary.id, variant.quant, "lampix")) ??
+                  runningFor(tasks, modelSubject(summary.id, variant.quant, "djinio")) ??
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "ollama"))
                 }
                 onInstall={() => void installModel(summary.id, variant.quant, effectiveTarget)}
@@ -238,7 +238,7 @@ function VariantRow({
   fit,
   recommended,
   target,
-  installedLampix,
+  installedDjinio,
   installedOllama,
   gated,
   running,
@@ -249,7 +249,7 @@ function VariantRow({
   fit: Fit | null;
   recommended: boolean;
   target: Target;
-  installedLampix: boolean;
+  installedDjinio: boolean;
   installedOllama: boolean;
   gated: boolean;
   running: ReturnType<typeof runningFor>;
@@ -257,7 +257,7 @@ function VariantRow({
 }) {
   const tr = useT();
   const { t, tn } = tr;
-  const installedHere = target === "lampix" ? installedLampix : installedOllama;
+  const installedHere = target === "djinio" ? installedDjinio : installedOllama;
   const parts = variant.files.length;
 
   return (
@@ -269,7 +269,7 @@ function VariantRow({
           </span>
           {recommended && <Pill className="border-accent/40 text-accent">{t("model.recommended")}</Pill>}
           {parts > 1 && <span className="text-[10.5px] text-faint">{tn("model.parts", parts)}</span>}
-          {installedLampix && <InstalledMark label="Djinio" />}
+          {installedDjinio && <InstalledMark label="Djinio" />}
           {installedOllama && <InstalledMark label="Ollama" />}
         </div>
         <span className="text-right text-[12px] text-muted">{bytes(variant.size)}</span>
@@ -366,7 +366,7 @@ function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
       {target === "ollama" && (
         <p className="mt-2 text-amber-100/70">
           <Slotted
-            text={t("model.gatedOllama", { target: t("model.targetLampix") })}
+            text={t("model.gatedOllama", { target: t("model.targetDjinio") })}
             slots={{
               key: <code className="font-mono text-[11px]">~/.ollama/id_ed25519.pub</code>,
               link: link("huggingface.co/settings/keys", "https://huggingface.co/settings/keys"),
@@ -487,8 +487,8 @@ function ollamaUnavailable(t: Translator["t"], runtimes: RuntimeStatus[], local:
  *  than the one sent with the detail (it follows deletions), so it wins once loaded. */
 function installedQuants(model: HubModel, target: Target, local: LocalModels | null): Set<string> {
   const repo = model.detail.summary.id.toLowerCase();
-  if (local && target === "lampix") {
-    return new Set(local.lampix.filter((m) => m.repo.toLowerCase() === repo).map((m) => m.quant.toLowerCase()));
+  if (local && target === "djinio") {
+    return new Set(local.djinio.filter((m) => m.repo.toLowerCase() === repo).map((m) => m.quant.toLowerCase()));
   }
   if (local && target === "ollama" && local.ollamaReachable) {
     const prefix = ollamaName(model.detail.summary.id, "").toLowerCase();

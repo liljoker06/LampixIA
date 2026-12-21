@@ -1,6 +1,6 @@
 //! What the project's pipeline publishes every day on GitHub Pages: the software
 //! versions table the `software_versions` tool reads, and the curated model catalog
-//! the hub shows first (see the `lampix-knowledge` crate).
+//! the hub shows first (see the `djinio-knowledge` crate).
 //!
 //! The versions table is downloaded only once the user asks for it (Settings).
 //! Then the manifest is checked shortly after startup and every 12 hours, and a newer
@@ -19,18 +19,18 @@ use std::{
 };
 
 use anyhow::Context;
-use lampix_core::{Cancel, now_ms};
-use lampix_i18n::tr;
-use lampix_knowledge::{Catalog, Installed, Knowledge, SourceInfo};
+use djinio_core::{Cancel, now_ms};
+use djinio_i18n::tr;
+use djinio_knowledge::{Catalog, Installed, Knowledge, SourceInfo};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use url::Url;
 
 use crate::{error::CmdResult, state::AppState, tasks::TaskKind};
 
-pub const KNOWLEDGE_EVENT: &str = "lampix:knowledge";
+pub const KNOWLEDGE_EVENT: &str = "djinio:knowledge";
 /// The server sees who is asking: the app, honestly named.
-const USER_AGENT: &str = concat!("Djinio/", env!("CARGO_PKG_VERSION"), " (+https://github.com/liljoker06/LampixIA)");
+const USER_AGENT: &str = concat!("Djinio/", env!("CARGO_PKG_VERSION"), " (+https://github.com/liljoker06/djinio)");
 /// Task subject of a download of the versions table.
 const SUBJECT: &str = "knowledge";
 
@@ -91,7 +91,7 @@ fn save(data_dir: &Path, settings: &KnowledgeSettings) -> anyhow::Result<()> {
 }
 
 fn base(settings: &KnowledgeSettings) -> anyhow::Result<Url> {
-    Ok(lampix_knowledge::base_url(settings.base_url.as_deref())?)
+    Ok(djinio_knowledge::base_url(settings.base_url.as_deref())?)
 }
 
 /// The data and what the last checks found. Managed by Tauri next to `AppState`.
@@ -213,7 +213,7 @@ enum KnowledgeEvent {
 
 fn emit(app: &AppHandle, event: KnowledgeEvent) {
     if let Err(error) = app.emit(KNOWLEDGE_EVENT, event) {
-        eprintln!("lampix: knowledge event not delivered: {error}");
+        eprintln!("djinio: knowledge event not delivered: {error}");
     }
 }
 
@@ -305,7 +305,7 @@ pub fn knowledge_remove(
     knowledge: State<'_, KnowledgeState>,
 ) -> CmdResult<()> {
     if state.tasks.is_running(SUBJECT) {
-        return Err(anyhow::Error::from(lampix_knowledge::Error::Busy).into());
+        return Err(anyhow::Error::from(djinio_knowledge::Error::Busy).into());
     }
     knowledge.data.remove()?;
     emit(&app, KnowledgeEvent::Status);
@@ -358,9 +358,9 @@ async fn auto_update(app: &AppHandle) {
     }
     let result = async { anyhow::Ok(knowledge.data.update(&base(&settings)?, &|_| {}, &Cancel::default()).await?) }.await;
     match &result {
-        Ok(Some(installed)) => eprintln!("lampix: software versions updated to {}", installed.version),
+        Ok(Some(installed)) => eprintln!("djinio: software versions updated to {}", installed.version),
         Ok(None) => {}
-        Err(error) => eprintln!("lampix: software versions not updated: {error:#}"),
+        Err(error) => eprintln!("djinio: software versions not updated: {error:#}"),
     }
     knowledge.checked(result.map(drop).map_err(|error| error.to_string()));
     emit(app, KnowledgeEvent::Status);
@@ -390,7 +390,7 @@ pub async fn catalog(app: &AppHandle) -> Option<Arc<Catalog>> {
                     Some(catalog)
                 }
                 Err(error) => {
-                    eprintln!("lampix: model catalog not refreshed: {error}");
+                    eprintln!("djinio: model catalog not refreshed: {error}");
                     app.state::<KnowledgeState>().checks().catalog_failed(Instant::now());
                     None
                 }
@@ -409,7 +409,7 @@ mod tests {
 
     #[test]
     fn settings_default_to_on_and_keep_the_mirror() {
-        let dir = std::env::temp_dir().join(format!("lampix-knowledge-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("djinio-knowledge-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(load(&dir), KnowledgeSettings::default());
         assert!(load(&dir).auto_update && load(&dir).enabled);

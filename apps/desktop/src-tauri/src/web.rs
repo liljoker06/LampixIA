@@ -7,8 +7,8 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use lampix_i18n::tr;
-use lampix_web::SearchSource;
+use djinio_i18n::tr;
+use djinio_web::SearchSource;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use url::Url;
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn defaults_to_the_built_in_engine() {
-        let dir = std::env::temp_dir().join(format!("lampix-web-settings-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("djinio-web-settings-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert_eq!(load(&dir), WebSettings::default());
         assert!(matches!(WebSettings::default().search_source(), SearchSource::BuiltIn));

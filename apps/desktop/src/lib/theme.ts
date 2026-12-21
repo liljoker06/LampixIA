@@ -9,7 +9,7 @@ export type Theme = (typeof THEMES)[number];
 const LIGHT: readonly Theme[] = ["day", "desert"];
 
 /** Also read by public/theme.js, before the app loads. */
-const STORAGE_KEY = "lampix.theme";
+const STORAGE_KEY = "djinio.theme";
 const DEFAULT: Theme = "night";
 
 function saved(): Theme {

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** The Files toggle of the message box, kept between sessions ("on" or "off"). */
-const STORAGE_KEY = "lampix.files";
+const STORAGE_KEY = "djinio.files";
 
 function savedEnabled(): boolean {
   try {

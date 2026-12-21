@@ -3,8 +3,8 @@
 import pytest
 from pydantic import ValidationError
 
-from lampix_mlops.config import CatalogConfig, VersionsConfig, load_catalog_config, load_versions_config
-from lampix_mlops.settings import MLOPS_DIR
+from djinio_mlops.config import CatalogConfig, VersionsConfig, load_catalog_config, load_versions_config
+from djinio_mlops.settings import MLOPS_DIR
 
 
 def test_the_published_lists_are_valid() -> None:

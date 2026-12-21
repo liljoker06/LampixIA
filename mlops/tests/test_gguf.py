@@ -1,9 +1,9 @@
-"""GGUF headers: the cases of crates/lampix-hub/src/gguf.rs, then real recorded headers."""
+"""GGUF headers: the cases of crates/djinio-hub/src/gguf.rs, then real recorded headers."""
 
 import pytest
 
 from conftest import FIXTURES
-from lampix_mlops.lib.gguf import META_KEYS, GgufError, GgufWriter, parse_metadata
+from djinio_mlops.lib.gguf import META_KEYS, GgufError, GgufWriter, parse_metadata
 
 
 def llama_like() -> bytes:

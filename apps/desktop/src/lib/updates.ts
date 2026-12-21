@@ -16,7 +16,7 @@ const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const TICK_MS = 10 * 60 * 1000;
 
 /** Release page of a version, for "What's new". */
-export const releaseUrl = (version: string) => `https://github.com/liljoker06/LampixIA/releases/tag/v${version}`;
+export const releaseUrl = (version: string) => `https://github.com/liljoker06/djinio/releases/tag/v${version}`;
 
 /** Outcome of the last check, shown in Settings. */
 export type CheckResult = "upToDate" | "available" | "error";

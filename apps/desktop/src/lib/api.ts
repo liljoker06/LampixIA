@@ -171,13 +171,13 @@ export const api = {
 };
 
 export const onThreadEvent = (handler: (event: ThreadEvent) => void) =>
-  listen<ThreadEvent>("lampix:thread", (event) => handler(event.payload));
+  listen<ThreadEvent>("djinio:thread", (event) => handler(event.payload));
 
 export const onTaskEvent = (handler: (task: Task) => void) =>
-  listen<Task>("lampix:task", (event) => handler(event.payload));
+  listen<Task>("djinio:task", (event) => handler(event.payload));
 
 export const onUpdateEvent = (handler: (event: UpdateEvent) => void) =>
-  listen<UpdateEvent>("lampix:update", (event) => handler(event.payload));
+  listen<UpdateEvent>("djinio:update", (event) => handler(event.payload));
 
 export const onKnowledgeEvent = (handler: (event: KnowledgeEvent) => void) =>
-  listen<KnowledgeEvent>("lampix:knowledge", (event) => handler(event.payload));
+  listen<KnowledgeEvent>("djinio:knowledge", (event) => handler(event.payload));

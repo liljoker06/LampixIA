@@ -5,7 +5,7 @@ import { errorText } from "./format";
 import type { WebSettings } from "./types";
 
 /** The 🌐 toggle of the message box, kept between sessions ("on" or "off"). */
-const STORAGE_KEY = "lampix.web";
+const STORAGE_KEY = "djinio.web";
 
 function savedEnabled(): boolean {
   try {

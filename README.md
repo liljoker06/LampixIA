@@ -12,12 +12,12 @@ Created by <a href="https://github.com/liljoker06">liljoker06</a>.</sub>
 An open-source desktop workspace to find, run and talk to open-weight models,
 built in Rust with Tauri.
 
-[![CI](https://github.com/liljoker06/LampixIA/actions/workflows/ci.yml/badge.svg)](https://github.com/liljoker06/LampixIA/actions/workflows/ci.yml)
+[![CI](https://github.com/liljoker06/djinio/actions/workflows/ci.yml/badge.svg)](https://github.com/liljoker06/djinio/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
 ![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri)
-[![Latest release](https://img.shields.io/github/v/release/liljoker06/LampixIA?label=download)](https://github.com/liljoker06/LampixIA/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/liljoker06/djinio?label=download)](https://github.com/liljoker06/djinio/releases/latest)
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/liljoker)
 
 English · Français · Español
@@ -44,16 +44,14 @@ Click the file for your system: it downloads the latest version.
 
 | Your computer | File |
 |---|---|
-| **Windows** 10 or 11 (64-bit) | [LampixIA-windows-x64-setup.exe](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-windows-x64-setup.exe) |
-| **macOS**, Apple silicon or Intel | [LampixIA-macos-universal.dmg](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-macos-universal.dmg) |
-| **Linux**, any distribution | [LampixIA-linux-x86_64.AppImage](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-x86_64.AppImage) |
-| Linux: Debian, Ubuntu | [LampixIA-linux-amd64.deb](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-amd64.deb) |
-| Linux: Fedora, openSUSE | [LampixIA-linux-x86_64.rpm](https://github.com/liljoker06/LampixIA/releases/latest/download/LampixIA-linux-x86_64.rpm) |
+| **Windows** 10 or 11 (64-bit) | [Djinio-windows-x64-setup.exe](https://github.com/liljoker06/djinio/releases/latest/download/Djinio-windows-x64-setup.exe) |
+| **macOS**, Apple silicon or Intel | [Djinio-macos-universal.dmg](https://github.com/liljoker06/djinio/releases/latest/download/Djinio-macos-universal.dmg) |
+| **Linux**, any distribution | [Djinio-linux-x86_64.AppImage](https://github.com/liljoker06/djinio/releases/latest/download/Djinio-linux-x86_64.AppImage) |
+| Linux: Debian, Ubuntu | [Djinio-linux-amd64.deb](https://github.com/liljoker06/djinio/releases/latest/download/Djinio-linux-amd64.deb) |
+| Linux: Fedora, openSUSE | [Djinio-linux-x86_64.rpm](https://github.com/liljoker06/djinio/releases/latest/download/Djinio-linux-x86_64.rpm) |
 
-The [latest release](https://github.com/liljoker06/LampixIA/releases/latest) also has the
+The [latest release](https://github.com/liljoker06/djinio/releases/latest) also has the
 Windows `.msi` (the same app, for managed installs), the notes and `SHA256SUMS.txt`.
-The app is called **Djinio**; its files, and its entry in your system's list of apps, keep
-the project's first name, LampixIA.
 
 The installers are not code-signed yet (Windows signing is planned: see the
 [code signing policy](CODE_SIGNING_POLICY.md)), so your system warns you the first time:
@@ -61,7 +59,7 @@ The installers are not code-signed yet (Windows signing is planned: see the
 - **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
 - **macOS:** open Djinio once, then go to **System Settings → Privacy & Security** and
   click **Open Anyway**.
-- **Linux (AppImage):** `chmod +x LampixIA-linux-x86_64.AppImage`, then run it.
+- **Linux (AppImage):** `chmod +x Djinio-linux-x86_64.AppImage`, then run it.
 
 On the first launch, a screen asks what may go online and which drive your models go to.
 Then install the built-in llama.cpp from **Runtimes** (one click), pick a model in
@@ -250,15 +248,15 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 Freshness works in three layers:
 
 1. **The context of the moment**, done. The date, time, UTC offset, OS and project go
-   into every request. See [`crates/lampix-core/src/context.rs`](crates/lampix-core/src/context.rs).
+   into every request. See [`crates/djinio-core/src/context.rs`](crates/djinio-core/src/context.rs).
 2. **Live web search**, done. The model gets `web_search` and `fetch_url` tools through
    tool calling, and cites its sources. Searches use a built-in metasearch engine or your
-   own SearXNG. See [`crates/lampix-web`](crates/lampix-web).
+   own SearXNG. See [`crates/djinio-web`](crates/djinio-web).
 3. **A table of software versions**, for models to check offline: the latest version,
    release dates and end of support of about 500 products (languages, frameworks,
    databases, systems…), from [endoflife.date](https://endoflife.date). Download it in
    **Settings → Software versions**; the model looks versions up on your machine. See
-   [`crates/lampix-knowledge`](crates/lampix-knowledge).
+   [`crates/djinio-knowledge`](crates/djinio-knowledge).
 
 A [Dagster](https://dagster.io) pipeline in [`mlops/`](mlops) rebuilds that table every day,
 along with the **recommended models** of the hub (licenses, quantizations, sizes, hardware
@@ -300,8 +298,8 @@ That is all: the app can download llama.cpp and a model by itself, and it picks 
 existing Ollama or LM Studio.
 
 ```sh
-git clone https://github.com/liljoker06/LampixIA.git
-cd LampixIA/apps/desktop
+git clone https://github.com/liljoker06/djinio.git
+cd Djinio/apps/desktop
 npm install
 npm run tauri dev
 ```
@@ -335,7 +333,7 @@ is a secret of the `release` environment, which only `v*` tags can use.
 ### Where your data lives
 
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
-`%APPDATA%\io.github.lampixia\state.json`. Runtimes sit next to it in `runtimes/`, and
+`%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
 
 ## Architecture
@@ -343,13 +341,13 @@ so do the models, in `models/`, unless you chose another drive in **Settings →
 ```mermaid
 flowchart LR
   UI["React UI<br/>(apps/desktop/src)"] <-->|Tauri commands and events| App["Rust backend<br/>(src-tauri)"]
-  App --> Core["lampix-core<br/>threads, store, context"]
-  App --> Hub["lampix-hub<br/>search, GGUF, fit"]
-  App --> Llama["lampix-llama<br/>built-in llama.cpp"]
-  App --> Runtime["lampix-runtime<br/>Ollama, LM Studio, vLLM"]
-  App --> Inference["lampix-inference<br/>OpenAI-compatible client"]
-  App --> WebCrate["lampix-web<br/>search, page reading"]
-  App --> Knowledge["lampix-knowledge<br/>software versions, catalog"]
+  App --> Core["djinio-core<br/>threads, store, context"]
+  App --> Hub["djinio-hub<br/>search, GGUF, fit"]
+  App --> Llama["djinio-llama<br/>built-in llama.cpp"]
+  App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
+  App --> Inference["djinio-inference<br/>OpenAI-compatible client"]
+  App --> WebCrate["djinio-web<br/>search, page reading"]
+  App --> Knowledge["djinio-knowledge<br/>software versions, catalog"]
   Hub --> HF[("Hugging Face")]
   Inference --> Servers[("Local model servers")]
   WebCrate --> Engines[("Search engines, web pages")]
@@ -360,16 +358,16 @@ flowchart LR
 | Path | Role |
 |---|---|
 | `apps/desktop/` | Tauri v2 app: React and TypeScript UI, Rust backend in `src-tauri/` |
-| `crates/lampix-core/` | Projects, threads, messages, persistence, the prompt context |
-| `crates/lampix-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
-| `crates/lampix-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
-| `crates/lampix-git/` | Repository state and worktrees, through the git CLI |
-| `crates/lampix-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
-| `crates/lampix-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
-| `crates/lampix-llama/` | Built-in llama.cpp: builds, local model library, server |
-| `crates/lampix-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
-| `crates/lampix-knowledge/` | Software versions and recommended models: download, checks, look-ups |
-| `crates/lampix-i18n/` | The language of the backend's messages |
+| `crates/djinio-core/` | Projects, threads, messages, persistence, the prompt context |
+| `crates/djinio-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
+| `crates/djinio-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
+| `crates/djinio-git/` | Repository state and worktrees, through the git CLI |
+| `crates/djinio-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
+| `crates/djinio-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |
+| `crates/djinio-llama/` | Built-in llama.cpp: builds, local model library, server |
+| `crates/djinio-runtime/` | External runtimes: Ollama, LM Studio, vLLM |
+| `crates/djinio-knowledge/` | Software versions and recommended models: download, checks, look-ups |
+| `crates/djinio-i18n/` | The language of the backend's messages |
 | `mlops/` | Python and Dagster pipeline: builds and checks the software versions and the catalog |
 
 ## Contributing

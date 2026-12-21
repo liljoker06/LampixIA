@@ -980,6 +980,166 @@ dependencies = [
 ]
 
 [[package]]
+name = "djinio-core"
+version = "0.1.5"
+dependencies = [
+ "chrono",
+ "djinio-i18n",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "djinio-desktop"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "djinio-core",
+ "djinio-git",
+ "djinio-hardware",
+ "djinio-hub",
+ "djinio-i18n",
+ "djinio-inference",
+ "djinio-knowledge",
+ "djinio-llama",
+ "djinio-runtime",
+ "djinio-web",
+ "globset",
+ "ignore",
+ "keyring",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "similar",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-updater",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "djinio-git"
+version = "0.1.5"
+dependencies = [
+ "djinio-i18n",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "djinio-hardware"
+version = "0.1.5"
+dependencies = [
+ "serde",
+ "sysinfo",
+ "windows 0.101.0",
+]
+
+[[package]]
+name = "djinio-hub"
+version = "0.1.5"
+dependencies = [
+ "djinio-hardware",
+ "djinio-i18n",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "djinio-i18n"
+version = "0.1.5"
+
+[[package]]
+name = "djinio-inference"
+version = "0.1.5"
+dependencies = [
+ "djinio-i18n",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "djinio-knowledge"
+version = "0.1.5"
+dependencies = [
+ "chrono",
+ "djinio-core",
+ "djinio-hub",
+ "djinio-i18n",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "djinio-llama"
+version = "0.1.5"
+dependencies = [
+ "djinio-core",
+ "djinio-hardware",
+ "djinio-hub",
+ "djinio-i18n",
+ "flate2",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tar",
+ "thiserror 2.0.21",
+ "tokio",
+ "zip 9.7.3",
+]
+
+[[package]]
+name = "djinio-runtime"
+version = "0.1.5"
+dependencies = [
+ "djinio-core",
+ "djinio-i18n",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "djinio-web"
+version = "0.1.5"
+dependencies = [
+ "djinio-i18n",
+ "encoding_rs",
+ "futures-util",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "dlopen2"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2245,166 +2405,6 @@ dependencies = [
  "windows-sys 0.60.2",
  "zbus 4.4.0",
  "zeroize",
-]
-
-[[package]]
-name = "lampix-core"
-version = "0.1.5"
-dependencies = [
- "chrono",
- "lampix-i18n",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "uuid",
-]
-
-[[package]]
-name = "lampix-desktop"
-version = "0.1.5"
-dependencies = [
- "anyhow",
- "globset",
- "ignore",
- "keyring",
- "lampix-core",
- "lampix-git",
- "lampix-hardware",
- "lampix-hub",
- "lampix-i18n",
- "lampix-inference",
- "lampix-knowledge",
- "lampix-llama",
- "lampix-runtime",
- "lampix-web",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "similar",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-updater",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "lampix-git"
-version = "0.1.5"
-dependencies = [
- "lampix-i18n",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "lampix-hardware"
-version = "0.1.5"
-dependencies = [
- "serde",
- "sysinfo",
- "windows 0.101.0",
-]
-
-[[package]]
-name = "lampix-hub"
-version = "0.1.5"
-dependencies = [
- "lampix-hardware",
- "lampix-i18n",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "lampix-i18n"
-version = "0.1.5"
-
-[[package]]
-name = "lampix-inference"
-version = "0.1.5"
-dependencies = [
- "futures-util",
- "lampix-i18n",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "lampix-knowledge"
-version = "0.1.5"
-dependencies = [
- "chrono",
- "lampix-core",
- "lampix-hub",
- "lampix-i18n",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "thiserror 2.0.21",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "lampix-llama"
-version = "0.1.5"
-dependencies = [
- "flate2",
- "futures-util",
- "lampix-core",
- "lampix-hardware",
- "lampix-hub",
- "lampix-i18n",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tar",
- "thiserror 2.0.21",
- "tokio",
- "zip 9.7.3",
-]
-
-[[package]]
-name = "lampix-runtime"
-version = "0.1.5"
-dependencies = [
- "futures-util",
- "lampix-core",
- "lampix-i18n",
- "reqwest",
- "serde",
- "serde_json",
- "sysinfo",
- "thiserror 2.0.21",
- "tokio",
-]
-
-[[package]]
-name = "lampix-web"
-version = "0.1.5"
-dependencies = [
- "encoding_rs",
- "futures-util",
- "lampix-i18n",
- "reqwest",
- "scraper",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
- "url",
 ]
 
 [[package]]

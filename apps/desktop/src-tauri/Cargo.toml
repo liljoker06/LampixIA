@@ -1,5 +1,5 @@
 [package]
-name = "lampix-desktop"
+name = "djinio-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,16 +11,16 @@ anyhow = "1.0.105"
 globset = "0.4.22"
 ignore = "0.4.35"
 keyring = { version = "3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
-lampix-core = { version = "0.1.0", path = "../../../crates/lampix-core" }
-lampix-git = { version = "0.1.0", path = "../../../crates/lampix-git" }
-lampix-hardware = { version = "0.1.0", path = "../../../crates/lampix-hardware" }
-lampix-i18n = { version = "0.1.0", path = "../../../crates/lampix-i18n" }
-lampix-hub = { version = "0.1.0", path = "../../../crates/lampix-hub" }
-lampix-inference = { version = "0.1.0", path = "../../../crates/lampix-inference" }
-lampix-knowledge = { version = "0.1.0", path = "../../../crates/lampix-knowledge" }
-lampix-llama = { version = "0.1.0", path = "../../../crates/lampix-llama" }
-lampix-runtime = { version = "0.1.0", path = "../../../crates/lampix-runtime" }
-lampix-web = { version = "0.1.0", path = "../../../crates/lampix-web" }
+djinio-core = { version = "0.1.0", path = "../../../crates/djinio-core" }
+djinio-git = { version = "0.1.0", path = "../../../crates/djinio-git" }
+djinio-hardware = { version = "0.1.0", path = "../../../crates/djinio-hardware" }
+djinio-i18n = { version = "0.1.0", path = "../../../crates/djinio-i18n" }
+djinio-hub = { version = "0.1.0", path = "../../../crates/djinio-hub" }
+djinio-inference = { version = "0.1.0", path = "../../../crates/djinio-inference" }
+djinio-knowledge = { version = "0.1.0", path = "../../../crates/djinio-knowledge" }
+djinio-llama = { version = "0.1.0", path = "../../../crates/djinio-llama" }
+djinio-runtime = { version = "0.1.0", path = "../../../crates/djinio-runtime" }
+djinio-web = { version = "0.1.0", path = "../../../crates/djinio-web" }
 regex = "1.13.2"
 reqwest = { version = "0.13.5", features = ["json"] }
 serde = { version = "1.0.230", features = ["derive"] }

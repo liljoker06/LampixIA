@@ -1,8 +1,8 @@
 //! What the user chose in the message box for the next answer: the tools, the mode (what the
 //! model may do to the project's files, see [`Mode`]) and how hard it thinks first.
 
-use lampix_core::Mode;
-use lampix_inference::{Effort as Level, Thinking};
+use djinio_core::Mode;
+use djinio_inference::{Effort as Level, Thinking};
 use serde::Deserialize;
 
 /// What the user turned on for a message.

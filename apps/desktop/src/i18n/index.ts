@@ -17,7 +17,7 @@ export const LANGS: readonly { code: Lang; name: string }[] = [
 ];
 
 const LOCALES: Record<Lang, string> = { en: "en-US", fr: "fr-FR", es: "es-ES" };
-const STORAGE_KEY = "lampix.lang";
+const STORAGE_KEY = "djinio.lang";
 
 type Catalog = typeof catalog;
 type Namespace = keyof Catalog & string;

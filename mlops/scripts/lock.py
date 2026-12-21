@@ -27,7 +27,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[1]
-USER_AGENT = "Djinio-mlops (+https://github.com/liljoker06/LampixIA)"
+USER_AGENT = "Djinio-mlops (+https://github.com/liljoker06/djinio)"
 PYTHON = {"python_version": "3.12", "python_full_version": "3.12.10", "implementation_name": "cpython"}
 PLATFORMS = {
     "linux": {"sys_platform": "linux", "platform_system": "Linux", "os_name": "posix", "platform_machine": "x86_64"},

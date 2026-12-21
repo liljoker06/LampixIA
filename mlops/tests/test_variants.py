@@ -1,6 +1,6 @@
-"""Grouping GGUF files into variants: the cases of crates/lampix-hub/src/detail.rs."""
+"""Grouping GGUF files into variants: the cases of crates/djinio-hub/src/detail.rs."""
 
-from lampix_mlops.lib.variants import group_variants, is_drafter_meta
+from djinio_mlops.lib.variants import group_variants, is_drafter_meta
 
 
 def sibling(path: str, size: int) -> dict:

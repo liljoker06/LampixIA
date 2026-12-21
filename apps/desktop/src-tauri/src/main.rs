@@ -9,6 +9,7 @@ mod error;
 mod events;
 mod knowledge;
 mod language;
+mod legacy;
 mod models;
 mod modes;
 mod runner;
@@ -21,7 +22,7 @@ mod updates;
 mod web;
 mod worktrees;
 
-use lampix_core::Store;
+use djinio_core::Store;
 use tauri::{Manager, RunEvent};
 
 fn main() {
@@ -40,7 +41,7 @@ fn main() {
             store.recover_interrupted()?;
             // Worktree folders deleted while the app was closed: forgotten, not fatal.
             let pruned = worktrees::forget_vanished(&mut store).unwrap_or_else(|error| {
-                eprintln!("lampix: vanished worktrees not cleared: {error:#}");
+                eprintln!("djinio: vanished worktrees not cleared: {error:#}");
                 Vec::new()
             });
             worktrees::prune_in_background(pruned);
@@ -120,6 +121,8 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Djinio failed to start");
 
+    // Before the window and the setup above, which both start with `run`.
+    legacy::take_over(&app);
     app.run(|app, event| {
         if let RunEvent::Exit = event {
             // The built-in llama.cpp server must not outlive the app.

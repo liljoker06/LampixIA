@@ -38,7 +38,7 @@ export function InstalledModels() {
     void useStorage.getState().load();
   }, []);
 
-  const empty = local && !unplugged && local.lampix.length === 0 && local.ollama.length === 0;
+  const empty = local && !unplugged && local.djinio.length === 0 && local.ollama.length === 0;
 
   // The backend writes its errors in the language of the moment: ask again in the new one.
   const lang = useI18n((s) => s.lang);
@@ -90,10 +90,10 @@ export function InstalledModels() {
         </div>
       )}
 
-      {local && local.lampix.length > 0 && (
+      {local && local.djinio.length > 0 && (
         <Group title={t("local.library")} hint={t("local.libraryHint")}>
-          {local.lampix.map((model) => (
-            <LampixModelRow key={model.id} model={model} now={now} />
+          {local.djinio.map((model) => (
+            <DjinioModelRow key={model.id} model={model} now={now} />
           ))}
         </Group>
       )}
@@ -113,7 +113,7 @@ export function InstalledModels() {
 function LoadedServer({ server }: { server: ServerInfo }) {
   const { t, tn } = useT();
   const unload = useEngines((s) => s.unload);
-  const model = useEngines((s) => s.local?.lampix.find((m) => m.id === server.modelId));
+  const model = useEngines((s) => s.local?.djinio.find((m) => m.id === server.modelId));
   const [busy, setBusy] = useState(false);
 
   return (
@@ -152,7 +152,7 @@ function LoadedServer({ server }: { server: ServerInfo }) {
   );
 }
 
-function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
+function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
   const { t } = useT();
   const server = useEngines((s) => s.server);
   const loadingId = useEngines((s) => s.loading);
@@ -181,7 +181,7 @@ function LampixModelRow({ model, now }: { model: LocalModel; now: number }) {
       okLabel: t("common.delete"),
       cancelLabel: t("common.cancel"),
     });
-    if (yes) await deleteModel("lampix", model.id);
+    if (yes) await deleteModel("djinio", model.id);
   }
 
   return (

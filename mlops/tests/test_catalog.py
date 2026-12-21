@@ -1,10 +1,10 @@
 """Catalog entries from Hugging Face answers: summary, capabilities, license, discovery."""
 
 from conftest import FIXTURES, load
-from lampix_mlops.config import load_catalog_config
-from lampix_mlops.lib import catalog as cat
-from lampix_mlops.lib.licenses import license_info
-from lampix_mlops.lib.variants import group_variants
+from djinio_mlops.config import load_catalog_config
+from djinio_mlops.lib import catalog as cat
+from djinio_mlops.lib.licenses import license_info
+from djinio_mlops.lib.variants import group_variants
 
 CONFIG = load_catalog_config(FIXTURES / "catalog.yml")
 

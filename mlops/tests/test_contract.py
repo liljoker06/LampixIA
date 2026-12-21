@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from lampix_mlops.lib.contract import catalog_problems, manifest_problems, sha256_file, versions_problems
+from djinio_mlops.lib.contract import catalog_problems, manifest_problems, sha256_file, versions_problems
 
 
 def release(**fields: object) -> dict:

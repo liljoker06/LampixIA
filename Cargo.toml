@@ -7,7 +7,7 @@ version = "0.1.5"
 edition = "2024"
 # let-chains (`if let … && let …`) need 1.88.
 rust-version = "1.88"
-repository = "https://github.com/liljoker06/LampixIA"
+repository = "https://github.com/liljoker06/djinio"
 license = "GPL-3.0-or-later"
 
 # Dependencies (tauri, reqwest…) are optimized even in dev builds, so the app stays responsive.

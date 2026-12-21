@@ -7,7 +7,7 @@
 
 ## What will be signed
 
-- **Windows installers** (`LampixIA-windows-x64-setup.exe` and `LampixIA-windows-x64.msi`),
+- **Windows installers** (`Djinio-windows-x64-setup.exe` and `Djinio-windows-x64.msi`),
   with an Authenticode certificate issued to SignPath Foundation.
 - They are built from the tagged source of this repository by the GitHub Actions workflow
   [`release.yml`](.github/workflows/release.yml), on GitHub-hosted runners. SignPath checks

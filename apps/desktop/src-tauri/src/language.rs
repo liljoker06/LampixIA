@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use lampix_i18n::Lang;
+use djinio_i18n::Lang;
 use tauri::State;
 
 use crate::state::AppState;
@@ -20,7 +20,7 @@ fn file(data_dir: &Path) -> PathBuf {
 /// Applies the language saved by the last `set_language`, if any.
 pub fn restore(data_dir: &Path) {
     if let Some(lang) = fs::read_to_string(file(data_dir)).ok().and_then(|code| Lang::from_code(&code)) {
-        lampix_i18n::set_lang(lang);
+        djinio_i18n::set_lang(lang);
     }
 }
 
@@ -32,12 +32,12 @@ pub fn set_language(state: State<'_, AppState>, lang: String) {
     // On the very first launch the data folder may not exist yet.
     let saved = fs::create_dir_all(&state.data_dir).and_then(|()| fs::write(file(&state.data_dir), lang.code()));
     if let Err(error) = saved {
-        eprintln!("lampix: could not save the language: {error}");
+        eprintln!("djinio: could not save the language: {error}");
     }
-    if lang == lampix_i18n::lang() {
+    if lang == djinio_i18n::lang() {
         return;
     }
-    lampix_i18n::set_lang(lang);
+    djinio_i18n::set_lang(lang);
     // Cached llama.cpp builds and model details carry texts written in the previous language.
     state.forget_builds();
     state.forget_details();
@@ -49,13 +49,13 @@ mod tests {
 
     #[test]
     fn unreadable_or_missing_file_keeps_the_default() {
-        let dir = std::env::temp_dir().join(format!("lampix-language-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("djinio-language-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         // Nothing saved yet: nothing happens.
         restore(&dir);
         fs::write(file(&dir), "klingon").unwrap();
         restore(&dir);
-        assert_eq!(lampix_i18n::lang(), Lang::En);
+        assert_eq!(djinio_i18n::lang(), Lang::En);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

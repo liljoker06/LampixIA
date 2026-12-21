@@ -5,9 +5,11 @@
 //! call them from a blocking thread.
 
 use keyring::Entry;
-use lampix_i18n::tr;
+use djinio_i18n::tr;
 
-const SERVICE: &str = "io.github.lampixia";
+const SERVICE: &str = "com.djinio.desktop";
+/// The app's name up to version 0.1.4 (see `legacy.rs`).
+const OLD_SERVICE: &str = "io.github.lampixia";
 const HUGGING_FACE: &str = "huggingface";
 
 fn entry() -> keyring::Result<Entry> {
@@ -18,9 +20,23 @@ fn entry() -> keyring::Result<Entry> {
 pub fn hf_token() -> keyring::Result<Option<String>> {
     match entry()?.get_password() {
         Ok(token) => Ok(Some(token)),
-        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(keyring::Error::NoEntry) => Ok(take_over()),
         Err(error) => Err(error),
     }
+}
+
+/// The token saved under the old name, from now on under the new one. A development build
+/// leaves the installed app's token alone.
+fn take_over() -> Option<String> {
+    if cfg!(debug_assertions) {
+        return None;
+    }
+    let old = Entry::new(OLD_SERVICE, HUGGING_FACE).ok()?;
+    let token = old.get_password().ok()?;
+    if set_hf_token(&token).is_ok() {
+        let _ = old.delete_credential();
+    }
+    Some(token)
 }
 
 pub fn set_hf_token(token: &str) -> keyring::Result<()> {

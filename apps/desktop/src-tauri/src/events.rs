@@ -1,8 +1,8 @@
-use lampix_core::{Compaction, Message, ThreadSummary, ToolStep};
+use djinio_core::{Compaction, Message, ThreadSummary, ToolStep};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 
-pub const THREAD_EVENT: &str = "lampix:thread";
+pub const THREAD_EVENT: &str = "djinio:thread";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -29,6 +29,6 @@ pub enum ThreadEvent {
 
 pub fn emit(app: &AppHandle, event: ThreadEvent) {
     if let Err(error) = app.emit(THREAD_EVENT, event) {
-        eprintln!("lampix: event not delivered: {error}");
+        eprintln!("djinio: event not delivered: {error}");
     }
 }

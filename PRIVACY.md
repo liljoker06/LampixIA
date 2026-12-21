@@ -33,7 +33,7 @@ cannot make the app reach your other devices.
 ## What stays on your computer
 
 - The app's state (projects, threads, settings) is one JSON file in the app data folder
-  (on Windows, `%APPDATA%\io.github.lampixia`). Runtimes sit next to it, and so do the
+  (on Windows, `%APPDATA%\com.djinio.desktop`). Runtimes sit next to it, and so do the
   models unless you chose another folder or drive for them (**Settings → Storage**).
 - Your Hugging Face token, if you set one, is kept in your system's keychain (Windows
   Credential Manager, macOS Keychain, Secret Service on Linux).
@@ -43,5 +43,5 @@ cannot make the app reach your other devices.
 
 ## Changes
 
-This policy lives in the [repository](https://github.com/liljoker06/LampixIA/blob/main/PRIVACY.md);
+This policy lives in the [repository](https://github.com/liljoker06/djinio/blob/main/PRIVACY.md);
 its history shows every change.

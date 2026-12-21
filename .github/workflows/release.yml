@@ -84,7 +84,7 @@ jobs:
             args: --target universal-apple-darwin --bundles app,dmg
             files: |
               target/universal-apple-darwin/release/bundle/dmg/*.dmg
-              target/universal-apple-darwin/release/bundle/macos/LampixIA.app.tar.gz
+              target/universal-apple-darwin/release/bundle/macos/Djinio.app.tar.gz
           - name: linux
             # The oldest supported Ubuntu: the AppImage then runs on more distributions.
             os: ubuntu-22.04
@@ -133,7 +133,7 @@ jobs:
       - name: Updater archive (macOS)
         if: runner.os == 'macOS'
         working-directory: target/universal-apple-darwin/release/bundle/macos
-        run: COPYFILE_DISABLE=1 tar -czf LampixIA.app.tar.gz LampixIA.app
+        run: COPYFILE_DISABLE=1 tar -czf Djinio.app.tar.gz Djinio.app
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -149,8 +149,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p to-sign
-          cp target/release/bundle/nsis/*-setup.exe to-sign/LampixIA-windows-x64-setup.exe
-          cp target/release/bundle/msi/*.msi to-sign/LampixIA-windows-x64.msi
+          cp target/release/bundle/nsis/*-setup.exe to-sign/Djinio-windows-x64-setup.exe
+          cp target/release/bundle/msi/*.msi to-sign/Djinio-windows-x64.msi
 
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -240,13 +240,13 @@ jobs:
           # releases/latest/download/<name> and the links never change.
           for f in *; do
             case "$f" in
-              *-setup.exe) to=LampixIA-windows-x64-setup.exe ;;
-              *.msi) to=LampixIA-windows-x64.msi ;;
-              *.dmg) to=LampixIA-macos-universal.dmg ;;
-              *.app.tar.gz) to=LampixIA-macos-universal.app.tar.gz ;;
-              *.AppImage) to=LampixIA-linux-x86_64.AppImage ;;
-              *.deb) to=LampixIA-linux-amd64.deb ;;
-              *.rpm) to=LampixIA-linux-x86_64.rpm ;;
+              *-setup.exe) to=Djinio-windows-x64-setup.exe ;;
+              *.msi) to=Djinio-windows-x64.msi ;;
+              *.dmg) to=Djinio-macos-universal.dmg ;;
+              *.app.tar.gz) to=Djinio-macos-universal.app.tar.gz ;;
+              *.AppImage) to=Djinio-linux-x86_64.AppImage ;;
+              *.deb) to=Djinio-linux-amd64.deb ;;
+              *.rpm) to=Djinio-linux-x86_64.rpm ;;
               *) echo "unexpected file: $f" >&2; exit 1 ;;
             esac
             mv -- "$f" "$to"
@@ -267,7 +267,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends osslsigncode
-          for f in LampixIA-windows-x64-setup.exe LampixIA-windows-x64.msi; do
+          for f in Djinio-windows-x64-setup.exe Djinio-windows-x64.msi; do
             signed=$(find signed -type f -name "$f" | head -n1)
             [ -n "$signed" ] || { echo "::error::$f missing from the signed files"; exit 1; }
             osslsigncode verify -in "$signed" | tee verify.txt
@@ -295,9 +295,9 @@ jobs:
         run: |
           [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] \
             || { echo "::error::The release environment has no TAURI_SIGNING_PRIVATE_KEY secret"; exit 1; }
-          for f in LampixIA-windows-x64-setup.exe LampixIA-windows-x64.msi \
-                   LampixIA-macos-universal.app.tar.gz LampixIA-linux-x86_64.AppImage \
-                   LampixIA-linux-amd64.deb LampixIA-linux-x86_64.rpm; do
+          for f in Djinio-windows-x64-setup.exe Djinio-windows-x64.msi \
+                   Djinio-macos-universal.app.tar.gz Djinio-linux-x86_64.AppImage \
+                   Djinio-linux-amd64.deb Djinio-linux-x86_64.rpm; do
             npx tauri signer sign --app-version "${TAG#v}" "$GITHUB_WORKSPACE/dist/$f" > /dev/null
           done
 
@@ -313,12 +313,12 @@ jobs:
           jq -n \
             --arg version "${TAG#v}" \
             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --argjson nsis "$(entry LampixIA-windows-x64-setup.exe)" \
-            --argjson msi "$(entry LampixIA-windows-x64.msi)" \
-            --argjson app "$(entry LampixIA-macos-universal.app.tar.gz)" \
-            --argjson appimage "$(entry LampixIA-linux-x86_64.AppImage)" \
-            --argjson deb "$(entry LampixIA-linux-amd64.deb)" \
-            --argjson rpm "$(entry LampixIA-linux-x86_64.rpm)" \
+            --argjson nsis "$(entry Djinio-windows-x64-setup.exe)" \
+            --argjson msi "$(entry Djinio-windows-x64.msi)" \
+            --argjson app "$(entry Djinio-macos-universal.app.tar.gz)" \
+            --argjson appimage "$(entry Djinio-linux-x86_64.AppImage)" \
+            --argjson deb "$(entry Djinio-linux-amd64.deb)" \
+            --argjson rpm "$(entry Djinio-linux-x86_64.rpm)" \
             '{version: $version, pub_date: $date, platforms: {
                 "windows-x86_64": $nsis, "windows-x86_64-nsis": $nsis, "windows-x86_64-msi": $msi,
                 "darwin-aarch64": $app, "darwin-x86_64": $app,

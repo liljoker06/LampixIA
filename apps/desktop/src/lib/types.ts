@@ -142,7 +142,7 @@ export type SortBy = "trending" | "downloads" | "recent" | "likes";
 export type Verdict = "gpu" | "hybrid" | "cpu" | "noGpu" | "tooBig";
 export type RuntimeId = "llama-cpp" | "ollama" | "lm-studio" | "vllm";
 /** Where a downloaded model goes: Djinio's own library or Ollama. */
-export type Target = "lampix" | "ollama";
+export type Target = "djinio" | "ollama";
 
 export interface Gpu {
   name: string;
@@ -250,7 +250,7 @@ export interface HubModel {
   /** Same order as `detail.variants`. */
   fits: Fit[];
   /** Quants of this repository already installed, per target. */
-  installed: { lampix: string[]; ollama: string[] };
+  installed: { djinio: string[]; ollama: string[] };
   /** What the curated catalog says of it, when it is listed there (its details then come from it). */
   catalog?: CatalogInfo | null;
 }
@@ -312,7 +312,7 @@ export interface OllamaModel {
 }
 
 export interface LocalModels {
-  lampix: LocalModel[];
+  djinio: LocalModel[];
   ollama: OllamaModel[];
   ollamaReachable: boolean;
 }
@@ -460,7 +460,7 @@ export type ArtifactKind = "html" | "svg";
 /** "Save to project": an existing file is only replaced once the user agrees. */
 export type ArtifactSaveResult = { status: "saved"; path: string } | { status: "exists" };
 
-// ── A git worktree per thread (src-tauri/src/worktrees.rs, crates/lampix-git) ──
+// ── A git worktree per thread (src-tauri/src/worktrees.rs, crates/djinio-git) ──
 
 /** A checkout of its own for a thread, on a branch of its own, in Djinio's data folder. */
 export interface Worktree {

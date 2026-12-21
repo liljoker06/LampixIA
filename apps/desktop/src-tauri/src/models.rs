@@ -4,17 +4,17 @@
 use std::{fmt, time::Duration};
 
 use anyhow::{Context, anyhow, bail};
-use lampix_core::{RuntimeId, RuntimeStatus};
-use lampix_hardware::{Device, Gpu, Hardware};
-use lampix_hub::{
+use djinio_core::{RuntimeId, RuntimeStatus};
+use djinio_hardware::{Device, Gpu, Hardware};
+use djinio_hub::{
     Fit, FitInput, ModelDetail, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
     estimated_q4_size,
 };
-use lampix_i18n::{pick, tr};
-use lampix_inference::{Endpoint, RuntimeKind};
-use lampix_knowledge::{Capabilities, CatalogLicense, CatalogModel};
-use lampix_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
-use lampix_runtime::ollama::{self, OllamaModel};
+use djinio_i18n::{pick, tr};
+use djinio_inference::{Endpoint, RuntimeKind};
+use djinio_knowledge::{Capabilities, CatalogLicense, CatalogModel};
+use djinio_llama::{Builds, LocalModel, LlamaServer, ServerOptions};
+use djinio_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, State};
 
@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// Id of the built-in server in the model picker.
-pub const LAMPIX_ENDPOINT: &str = "lampix";
+pub const DJINIO_ENDPOINT: &str = "djinio";
 
 const SEARCH_LIMIT: u32 = 40;
 
@@ -76,7 +76,7 @@ pub async fn hub_search(
     let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT };
     let token = state.hf_token().await;
     let (models, hardware) =
-        tokio::join!(lampix_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
+        tokio::join!(djinio_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
     let (models, hardware) = (models?, hardware?);
     Ok(models
         .into_iter()
@@ -127,7 +127,7 @@ impl CatalogInfo {
 #[derive(Serialize)]
 pub struct Installed {
     /// Quants of this repo in Djinio's library.
-    lampix: Vec<String>,
+    djinio: Vec<String>,
     /// Quants of this repo pulled into Ollama.
     ollama: Vec<String>,
 }
@@ -166,7 +166,7 @@ pub async fn hub_model(
         })
         .collect();
 
-    let lampix = state
+    let djinio = state
         .library
         .list()?
         .into_iter()
@@ -183,7 +183,7 @@ pub async fn hub_model(
         .collect();
 
     let catalog = listed.as_ref().map(CatalogInfo::of);
-    Ok(HubModel { detail, fits, installed: Installed { lampix, ollama }, catalog })
+    Ok(HubModel { detail, fits, installed: Installed { djinio, ollama }, catalog })
 }
 
 /// One model of the curated catalog, as its card shows it.
@@ -258,7 +258,7 @@ fn catalog_detail(entry: &CatalogModel) -> ModelDetail {
 /// The variant to show on a card, chosen as the model page does: the largest that fits
 /// on the GPU (Q8 at most), else a usual 4-bit one that runs, else the smallest that
 /// runs. When none runs, the smallest, so the card says it is too big.
-fn recommended_variant(variants: &[lampix_hub::Variant], fits: &[Fit]) -> Option<usize> {
+fn recommended_variant(variants: &[djinio_hub::Variant], fits: &[Fit]) -> Option<usize> {
     const PREFERRED: [&str; 4] = ["q4_k_m", "q4_k_s", "iq4_xs", "q4_0"];
     let indexed: Vec<usize> = (0..variants.len().min(fits.len())).collect();
     let smallest = |pool: &[usize]| pool.iter().copied().min_by_key(|&i| variants[i].size);
@@ -438,14 +438,14 @@ pub async fn runtime_stop(state: State<'_, AppState>, id: RuntimeId) -> CmdResul
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Target {
-    Lampix,
+    Djinio,
     Ollama,
 }
 
 impl fmt::Display for Target {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Target::Lampix => "lampix",
+            Target::Djinio => "djinio",
             Target::Ollama => "ollama",
         })
     }
@@ -462,7 +462,7 @@ pub async fn model_install(
     let subject = format!("model:{target}:{repo_id}:{quant}");
     let http = state.http.clone();
     let task = match target {
-        Target::Lampix => {
+        Target::Djinio => {
             let detail = state.model_detail(&repo_id).await?;
             let variant = detail
                 .variants
@@ -516,27 +516,27 @@ pub async fn model_install(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalModels {
-    lampix: Vec<LocalModel>,
+    djinio: Vec<LocalModel>,
     ollama: Vec<OllamaModel>,
     ollama_reachable: bool,
 }
 
 #[tauri::command]
 pub async fn local_models(state: State<'_, AppState>) -> CmdResult<LocalModels> {
-    let lampix = state.library.list()?;
+    let djinio = state.library.list()?;
     let (ollama, ollama_reachable) = match ollama_models(&state).await {
         Some(models) => (models, true),
         None => (Vec::new(), false),
     };
-    Ok(LocalModels { lampix, ollama, ollama_reachable })
+    Ok(LocalModels { djinio, ollama, ollama_reachable })
 }
 
 #[tauri::command]
 pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String) -> CmdResult<()> {
     match target {
-        Target::Lampix => {
+        Target::Djinio => {
             storage::refuse_while_moving(&state)?;
-            if state.tasks.list().iter().any(|t| t.subject.starts_with("model:lampix:") && is_running(t)) {
+            if state.tasks.list().iter().any(|t| t.subject.starts_with("model:djinio:") && is_running(t)) {
                 return Err(anyhow!(pick(
                     "Wait for the current downloads to finish before deleting a model.",
                     "Attendez la fin des téléchargements en cours avant de supprimer un modèle.",
@@ -604,7 +604,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     if let Some(old) = server.take() {
         *state.loaded() = None;
         if let Err(error) = old.stop().await {
-            eprintln!("lampix: llama-server did not stop cleanly: {error:#}");
+            eprintln!("djinio: llama-server did not stop cleanly: {error:#}");
         }
         // Let the driver release the memory before measuring it again.
         tokio::time::sleep(Duration::from_millis(400)).await;
@@ -674,7 +674,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
         gpu_layers: all_layers.map_or(started.gpu_layers(), |n| started.gpu_layers().min(n)),
         port: started.port(),
     };
-    let endpoint = Endpoint::new(LAMPIX_ENDPOINT, RuntimeKind::LlamaCpp, "Djinio (llama.cpp)", started.base_url());
+    let endpoint = Endpoint::new(DJINIO_ENDPOINT, RuntimeKind::LlamaCpp, "Djinio (llama.cpp)", started.base_url());
     *state.loaded() = Some((info.clone(), endpoint));
     *server = Some(started);
     Ok(info)
@@ -694,12 +694,12 @@ pub async fn unload(state: &AppState) {
     if let Some(running) = server.take()
         && let Err(error) = running.stop().await
     {
-        eprintln!("lampix: llama-server did not stop cleanly: {error:#}");
+        eprintln!("djinio: llama-server did not stop cleanly: {error:#}");
     }
 }
 
 /// The built-in endpoint, when a model is loaded.
-pub fn lampix_endpoint(state: &AppState) -> Option<Endpoint> {
+pub fn djinio_endpoint(state: &AppState) -> Option<Endpoint> {
     state.loaded().as_ref().map(|(_, endpoint)| endpoint.clone())
 }
 
@@ -735,9 +735,9 @@ pub async fn hf_token_status(state: State<'_, AppState>) -> CmdResult<HfTokenSta
         return Ok(HfTokenStatus { set: true, user: known_user, error: None });
     }
     // Offline is not an error: the token stays set, the name comes later.
-    let (user, error) = match lampix_hub::whoami(&state.http, &token).await {
+    let (user, error) = match djinio_hub::whoami(&state.http, &token).await {
         Ok(user) => (Some(user.name), None),
-        Err(error @ lampix_hub::Error::InvalidToken) => (None, Some(error.to_string())),
+        Err(error @ djinio_hub::Error::InvalidToken) => (None, Some(error.to_string())),
         Err(_) => (None, None),
     };
     state.hf().user.clone_from(&user);
@@ -751,7 +751,7 @@ pub async fn hf_token_set(state: State<'_, AppState>, token: String) -> CmdResul
         return Err(anyhow!(pick("The token is empty.", "Le jeton est vide.", "El token está vacío.")).into());
     }
     // Checked before it is stored: a typo never ends up in the keychain.
-    let user = lampix_hub::whoami(&state.http, &token).await?;
+    let user = djinio_hub::whoami(&state.http, &token).await?;
     let stored = token.clone();
     tauri::async_runtime::spawn_blocking(move || secrets::set_hf_token(&stored))
         .await?
@@ -859,7 +859,7 @@ fn gib(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lampix_i18n::{Lang, with_lang};
+    use djinio_i18n::{Lang, with_lang};
 
     use super::*;
 
@@ -880,7 +880,7 @@ mod tests {
 
     #[test]
     fn cards_show_the_variant_the_model_page_recommends() {
-        use lampix_hub::{RemoteFile, Variant};
+        use djinio_hub::{RemoteFile, Variant};
         let variant = |quant: &str, size: u64| Variant {
             quant: quant.into(),
             files: vec![RemoteFile { path: format!("m-{quant}.gguf"), size, sha256: None }],

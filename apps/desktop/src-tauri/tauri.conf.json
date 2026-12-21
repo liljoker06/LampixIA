@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LampixIA",
+  "productName": "Djinio",
   "version": "0.1.5",
-  "identifier": "io.github.lampixia",
+  "identifier": "com.djinio.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -32,9 +32,30 @@
     "license": "GPL-3.0-or-later",
     "licenseFile": "../../../LICENSE",
     "category": "DeveloperTool",
+    "publisher": "liljoker06",
+    "homepage": "https://github.com/liljoker06/djinio",
     "shortDescription": "Run open-weight AI models on your own computer",
     "macOS": {
       "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "18077de4-19bf-5fbf-a445-196ae4190825"
+      }
+    },
+    "linux": {
+      "deb": {
+        "provides": ["lampix-ia"],
+        "conflicts": ["lampix-ia"],
+        "replaces": ["lampix-ia"]
+      },
+      "rpm": {
+        "provides": ["lampix-ia"],
+        "obsoletes": ["lampix-ia"]
+      }
     },
     "icon": [
       "icons/32x32.png",
@@ -48,7 +69,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBNzU0ODA0QURGQzZGNzAKUldSd2IveXRCRWgxR2xTYVB2bSs2aVVWWGQ2am1XaHF4UWIyQkRrbWkzZGdXN0orYTh1ZmwxN0EK",
       "endpoints": [
-        "https://github.com/liljoker06/LampixIA/releases/latest/download/latest.json"
+        "https://github.com/liljoker06/djinio/releases/latest/download/latest.json"
       ],
       "requireSignedVersion": true,
       "windows": {

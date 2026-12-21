@@ -9,9 +9,9 @@
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use lampix_core::{Compaction, Message, Mode, ModelRef, Role, StepStatus, Thread, ThreadStatus, new_id, now_ms};
-use lampix_i18n::{pick, tr};
-use lampix_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, Thinking, ToolSpec, Usage};
+use djinio_core::{Compaction, Message, Mode, ModelRef, Role, StepStatus, Thread, ThreadStatus, new_id, now_ms};
+use djinio_i18n::{pick, tr};
+use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, Thinking, ToolSpec, Usage};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Notify;
@@ -91,11 +91,11 @@ fn summary_tokens(window: u32) -> u32 {
 /// it again with another size). `needed`: the tokens of the request about to be sent; when
 /// it may not fit, Ollama is made to load the model first, since it only tells then.
 pub async fn window(state: &AppState, endpoint: &Endpoint, model: &str, needed: u32) -> Option<u32> {
-    let ask = || lampix_inference::context_window(&state.http, endpoint, model);
+    let ask = || djinio_inference::context_window(&state.http, endpoint, model);
     let known = state.known_context(&endpoint.id, model).window;
     let mut window = ask().await;
     if window.is_none() && known.is_none() && needed > limit(SMALL_WINDOW) {
-        lampix_inference::preload(&state.http, endpoint, model).await;
+        djinio_inference::preload(&state.http, endpoint, model).await;
         window = ask().await;
     }
     let window = window.or(known).or_else(|| state.context_of(&endpoint.id));
@@ -250,7 +250,7 @@ async fn summarize(job: &Job<'_>, conversation: &str) -> Result<String, String> 
         let messages = [ChatMessage::system(WRITER), ChatMessage::user(prompt(summary.as_deref(), part, job.focus, words))];
         let options = ChatOptions { thinking: Thinking::Off, max_tokens: Some(max_tokens), ..ChatOptions::default() };
         let mut text = String::new();
-        lampix_inference::chat_stream_with(job.http, job.endpoint, job.model, &messages, &options, |event| {
+        djinio_inference::chat_stream_with(job.http, job.endpoint, job.model, &messages, &options, |event| {
             if let ChatEvent::Content(piece) = event {
                 text.push_str(&piece);
             }
@@ -488,8 +488,8 @@ pub async fn context_usage(
 
 #[cfg(test)]
 mod tests {
-    use lampix_core::ToolStep;
-    use lampix_inference::ToolCall;
+    use djinio_core::ToolStep;
+    use djinio_inference::ToolCall;
     use serde_json::json;
 
     use super::*;

@@ -18,14 +18,14 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use lampix_i18n::tr;
+use djinio_i18n::tr;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{error::CmdResult, models, state::AppState, storage};
 
-pub const UPDATE_EVENT: &str = "lampix:update";
+pub const UPDATE_EVENT: &str = "djinio:update";
 
 /// How often the download progress is reported.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
@@ -190,7 +190,7 @@ async fn install(app: &AppHandle, state: &AppState, update: Update) -> CmdResult
 
 fn emit(app: &AppHandle, event: UpdateEvent) {
     if let Err(error) = app.emit(UPDATE_EVENT, event) {
-        eprintln!("lampix: update event not delivered: {error}");
+        eprintln!("djinio: update event not delivered: {error}");
     }
 }
 
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn checks_are_on_unless_turned_off() {
-        let dir = std::env::temp_dir().join(format!("lampix-updates-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("djinio-updates-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let _ = fs::remove_file(file(&dir));
         assert!(auto_check(&dir), "no file: on by default");

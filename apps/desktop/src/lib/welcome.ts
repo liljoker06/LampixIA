@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /** Set once the first-launch choices are made ("done"). */
-const STORAGE_KEY = "lampix.welcome";
+const STORAGE_KEY = "djinio.welcome";
 
 function saved(): boolean {
   try {

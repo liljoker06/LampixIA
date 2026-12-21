@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { ContextUsage } from "./types";
 
 /** "Compact automatically", kept between sessions ("on" or "off"). */
-const STORAGE_KEY = "lampix.autoCompact";
+const STORAGE_KEY = "djinio.autoCompact";
 
 function savedAuto(): boolean {
   try {

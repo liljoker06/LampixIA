@@ -272,7 +272,7 @@ function RunsSection({ thread }: { thread: Thread }) {
   );
 }
 
-/** What the model is told about "now" (see lampix-core/src/context.rs). */
+/** What the model is told about "now" (see djinio-core/src/context.rs). */
 function ContextSection() {
   const now = useNow(30_000);
   const { t } = useT();

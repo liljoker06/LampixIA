@@ -1,5 +1,5 @@
 # Builds Djinio's data feed every day and publishes it on GitHub Pages:
-#   https://liljoker06.github.io/LampixIA/data/v1/manifest.json
+#   https://liljoker06.github.io/djinio/data/v1/manifest.json
 # The Dagster pipelines live in mlops/ (see mlops/README.md): software versions from
 # endoflife.date and the curated model catalog from Hugging Face.
 #
@@ -35,7 +35,7 @@ jobs:
     name: Build and check the feed
     # The schedule runs as the last person who edited it (the owner); by hand, only
     # the owner may start it.
-    if: ${{ github.repository == 'liljoker06/LampixIA' && (github.event_name == 'schedule' || github.actor == github.repository_owner) }}
+    if: ${{ github.repository == 'liljoker06/djinio' && (github.event_name == 'schedule' || github.actor == github.repository_owner) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -63,16 +63,16 @@ jobs:
         working-directory: mlops
         env:
           PYTHONPATH: src
-          LAMPIX_HTTP_CACHE: "off"
-          LAMPIX_FEED_STORAGE: ${{ runner.temp }}/storage
-        run: python -m lampix_mlops build --out "$RUNNER_TEMP/site"
+          DJINIO_HTTP_CACHE: "off"
+          DJINIO_FEED_STORAGE: ${{ runner.temp }}/storage
+        run: python -m djinio_mlops build --out "$RUNNER_TEMP/site"
 
       # An independent pass over the exact files that will be uploaded.
       - name: Verify the site against the data contract
         working-directory: mlops
         env:
           PYTHONPATH: src
-        run: python -m lampix_mlops verify "$RUNNER_TEMP/site"
+        run: python -m djinio_mlops verify "$RUNNER_TEMP/site"
 
       - name: Build report
         if: always()

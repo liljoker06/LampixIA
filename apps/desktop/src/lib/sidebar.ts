@@ -3,7 +3,7 @@ import { useApp } from "./store";
 import type { ThreadSummary } from "./types";
 
 /** Whether the sidebar shows, kept between sessions ("on" or "off"). */
-const STORAGE_KEY = "lampix.sidebar";
+const STORAGE_KEY = "djinio.sidebar";
 
 /** Days without activity after which a thread is settled. */
 export const SETTLED_DAYS = 3;

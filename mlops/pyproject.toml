@@ -1,5 +1,5 @@
 [project]
-name = "lampix-mlops"
+name = "djinio-mlops"
 version = "0.1.0"
 description = "Dagster pipelines that build Djinio's data feed: software versions and a curated model catalog."
 readme = "README.md"
@@ -20,7 +20,7 @@ test = ["pytest==9.2.0"]
 ui = ["dagster-webserver==1.13.35"]
 
 [project.scripts]
-lampix-mlops = "lampix_mlops.cli:main"
+djinio-mlops = "djinio_mlops.cli:main"
 
 [build-system]
 requires = ["setuptools==84.2.1"]
@@ -31,8 +31,8 @@ where = ["src"]
 
 # `dagster dev` (run from mlops/) loads this module.
 [tool.dagster]
-module_name = "lampix_mlops.definitions"
-code_location_name = "lampix_mlops"
+module_name = "djinio_mlops.definitions"
+code_location_name = "djinio_mlops"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

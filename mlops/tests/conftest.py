@@ -9,10 +9,10 @@ from urllib.parse import unquote, urlsplit
 import pytest
 import requests
 
-from lampix_mlops.resources import HttpClient, HttpResponse
+from djinio_mlops.resources import HttpClient, HttpResponse
 
 FIXTURES = Path(__file__).parent / "fixtures"
-SITE = "https://liljoker06.github.io/LampixIA/"
+SITE = "https://liljoker06.github.io/djinio/"
 
 
 @pytest.fixture(autouse=True)

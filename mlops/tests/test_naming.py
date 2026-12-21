@@ -1,6 +1,6 @@
-"""The same cases as crates/lampix-hub/src/naming.rs: the catalog must label like the app."""
+"""The same cases as crates/djinio-hub/src/naming.rs: the catalog must label like the app."""
 
-from lampix_mlops.lib.naming import family_from_name, params_from_name, quant_label, split_part, strip_split_suffix
+from djinio_mlops.lib.naming import family_from_name, params_from_name, quant_label, split_part, strip_split_suffix
 
 
 def test_reads_quant_labels() -> None:

@@ -646,7 +646,7 @@ export function BranchBadge({ branch, className }: { branch: string; className?:
       )}
     >
       <GitBranch size={10} className="shrink-0 text-accent/80" />
-      <span className="truncate">{branch.replace(/^lampix\//, "")}</span>
+      <span className="truncate">{branch.replace(/^djinio\//, "")}</span>
     </span>
   );
 }

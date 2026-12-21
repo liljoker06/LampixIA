@@ -1,0 +1,18 @@
+[package]
+name = "djinio-hub"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+djinio-i18n = { version = "0.1.0", path = "../djinio-i18n" }
+djinio-hardware = { version = "0.1.0", path = "../djinio-hardware" }
+reqwest = { version = "0.13.5", features = ["json", "query"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }

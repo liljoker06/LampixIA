@@ -5,9 +5,9 @@
 
 use std::fmt::Write as _;
 
-use lampix_core::{Source, ToolStep, local_now};
-use lampix_inference::{ToolCall, ToolSpec};
-use lampix_knowledge::{Cycle, ProductVersions, Status};
+use djinio_core::{Source, ToolStep, local_now};
+use djinio_inference::{ToolCall, ToolSpec};
+use djinio_knowledge::{Cycle, ProductVersions, Status};
 use serde::Deserialize;
 
 use super::{Toolbox, invalid_arguments, parse};
@@ -75,7 +75,7 @@ pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) ->
     Ok(format_versions(&versions, &table, toolbox.page_chars))
 }
 
-fn unknown(product: &str, close: &[lampix_knowledge::ProductRef]) -> String {
+fn unknown(product: &str, close: &[djinio_knowledge::ProductRef]) -> String {
     let mut text = format!("\"{product}\" is not in the software versions table.");
     if close.is_empty() {
         text.push_str(" No product has a close name: say you couldn't check it here.");
@@ -157,7 +157,7 @@ fn status(status: Status, is_eol: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lampix_knowledge::NaiveDate;
+    use djinio_knowledge::NaiveDate;
 
     use super::*;
 
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn unknown_products_come_with_close_names() {
-        let close = [lampix_knowledge::ProductRef { id: "python".into(), name: "Python".into() }];
+        let close = [djinio_knowledge::ProductRef { id: "python".into(), name: "Python".into() }];
         let text = unknown("pyton", &close);
         assert!(text.contains("\"pyton\" is not in the software versions table."), "{text}");
         assert!(text.contains("Close names: Python (\"python\")."), "{text}");

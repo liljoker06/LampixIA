@@ -693,7 +693,7 @@ function OnOff({ label, hint, on, set }: { label: string; hint: string; on: bool
 
 const AUTHOR = "liljoker06";
 const AUTHOR_URL = `https://github.com/${AUTHOR}`;
-const REPO_URL = `${AUTHOR_URL}/LampixIA`;
+const REPO_URL = `${AUTHOR_URL}/djinio`;
 const LINKS: { label: Key; url: string }[] = [
   { label: "settings.privacyPolicy", url: `${REPO_URL}/blob/main/PRIVACY.md` },
   { label: "settings.sourceCode", url: REPO_URL },

@@ -7,10 +7,10 @@ import pytest
 from dagster import AssetCheckSeverity, DagsterInstance
 
 from conftest import FIXTURES, ReplayHttp
-from lampix_mlops.assets.feed import next_version
-from lampix_mlops.cli import main
-from lampix_mlops.definitions import build_definitions
-from lampix_mlops.settings import Settings
+from djinio_mlops.assets.feed import next_version
+from djinio_mlops.cli import main
+from djinio_mlops.definitions import build_definitions
+from djinio_mlops.settings import Settings
 
 NOW = "2026-12-21T03:41:12Z"
 
@@ -131,7 +131,7 @@ def test_versions_count_builds_of_the_day(published: str | None, expected: str) 
 def test_the_code_location_loads() -> None:
     from dagster import Definitions
 
-    from lampix_mlops.definitions import defs
+    from djinio_mlops.definitions import defs
 
     Definitions.validate_loadable(defs)
     assert defs.resolve_job_def("build_data_feed")

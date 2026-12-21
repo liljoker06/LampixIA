@@ -3,9 +3,9 @@
 
 use std::fmt::Write as _;
 
-use lampix_core::{Source, ToolStep};
-use lampix_inference::{ToolCall, ToolSpec};
-use lampix_web::{FetchOptions, SearchOptions};
+use djinio_core::{Source, ToolStep};
+use djinio_inference::{ToolCall, ToolSpec};
+use djinio_web::{FetchOptions, SearchOptions};
 use serde::Deserialize;
 
 use super::{Toolbox, invalid_arguments, parse};
@@ -88,7 +88,7 @@ async fn search(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> 
     }
     let options = SearchOptions {
         max_results: MAX_RESULTS,
-        language: Some(lampix_i18n::lang().code().to_owned()),
+        language: Some(djinio_i18n::lang().code().to_owned()),
         source: toolbox.source.clone(),
     };
     let found = toolbox.web.search(query, &options).await.map_err(|error| error.to_string())?;
@@ -115,7 +115,7 @@ async fn fetch(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> R
     Ok(format_page(&page))
 }
 
-fn format_results(query: &str, results: &[lampix_web::SearchResult]) -> String {
+fn format_results(query: &str, results: &[djinio_web::SearchResult]) -> String {
     if results.is_empty() {
         return format!("No results for \"{query}\". Try other words.");
     }
@@ -129,7 +129,7 @@ fn format_results(query: &str, results: &[lampix_web::SearchResult]) -> String {
     text
 }
 
-fn format_page(page: &lampix_web::Page) -> String {
+fn format_page(page: &djinio_web::Page) -> String {
     let mut text = String::new();
     if let Some(title) = &page.title {
         let _ = writeln!(text, "Title: {title}");
@@ -155,7 +155,7 @@ mod tests {
 
     #[test]
     fn results_are_numbered_for_the_model() {
-        let results = vec![lampix_web::SearchResult {
+        let results = vec![djinio_web::SearchResult {
             title: "Rust 1.92".into(),
             url: "https://blog.rust-lang.org/".into(),
             snippet: "Released today.".into(),

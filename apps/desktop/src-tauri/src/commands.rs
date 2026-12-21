@@ -7,13 +7,13 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use lampix_core::{
+use djinio_core::{
     Message, Mode, ModelRef, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
     system_prompt,
 };
-use lampix_git::RepoInfo;
-use lampix_i18n::{pick, tr};
-use lampix_inference::{Endpoint, EndpointStatus};
+use djinio_git::RepoInfo;
+use djinio_i18n::{pick, tr};
+use djinio_inference::{Endpoint, EndpointStatus};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Notify;
@@ -92,8 +92,8 @@ pub async fn delete_thread(
 #[tauri::command]
 pub async fn discover_models(state: State<'_, AppState>) -> CmdResult<Vec<EndpointStatus>> {
     let mut endpoints = known_endpoints();
-    endpoints.extend(models::lampix_endpoint(&state));
-    Ok(lampix_inference::discover(&state.http, &endpoints).await)
+    endpoints.extend(models::djinio_endpoint(&state));
+    Ok(djinio_inference::discover(&state.http, &endpoints).await)
 }
 
 #[derive(Serialize)]
@@ -162,7 +162,7 @@ pub fn setup(
 }
 
 /// Adds the user's message and starts the answer in the background; the text
-/// then arrives through `lampix:thread` events. Not on the main thread: it looks at
+/// then arrives through `djinio:thread` events. Not on the main thread: it looks at
 /// the project's folder, which can be on a slow or unplugged drive.
 #[tauri::command(async)]
 #[allow(clippy::too_many_arguments)] // a Tauri command takes its arguments one by one
@@ -247,7 +247,7 @@ fn files_root(state: &AppState, thread_id: &str) -> anyhow::Result<Option<PathBu
         let store = state.store();
         let thread = store.thread(thread_id)?;
         // A thread with its own worktree works there, never in the user's checkout.
-        thread.worktree.as_ref().map(lampix_core::Worktree::project_dir).or_else(|| {
+        thread.worktree.as_ref().map(djinio_core::Worktree::project_dir).or_else(|| {
             thread.project_id.as_deref().and_then(|id| store.project(id)).map(|project| project.path.clone())
         })
     };
@@ -266,7 +266,7 @@ pub fn stop_thread(state: State<'_, AppState>, thread_id: String) {
 #[tauri::command]
 pub async fn repo_info(state: State<'_, AppState>, project_id: String) -> CmdResult<RepoInfo> {
     let path = project_path(&state, &project_id)?;
-    Ok(tauri::async_runtime::spawn_blocking(move || lampix_git::repo_info(&path)).await??)
+    Ok(tauri::async_runtime::spawn_blocking(move || djinio_git::repo_info(&path)).await??)
 }
 
 #[tauri::command]
@@ -305,8 +305,8 @@ fn project_path(state: &AppState, project_id: &str) -> anyhow::Result<PathBuf> {
 }
 
 pub fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
-    if id == models::LAMPIX_ENDPOINT {
-        return models::lampix_endpoint(state).ok_or_else(|| {
+    if id == models::DJINIO_ENDPOINT {
+        return models::djinio_endpoint(state).ok_or_else(|| {
             anyhow!(pick(
                 "No model is loaded in the built-in runtime: load one from the Runtimes page.",
                 "Aucun modèle n'est chargé dans le moteur intégré : chargez-en un depuis la page Moteurs.",
@@ -324,9 +324,9 @@ pub fn find_endpoint(state: &AppState, id: &str) -> anyhow::Result<Endpoint> {
 
 /// The usual local servers, Ollama where `OLLAMA_HOST` says it is.
 fn known_endpoints() -> Vec<Endpoint> {
-    let mut endpoints = lampix_inference::default_endpoints();
+    let mut endpoints = djinio_inference::default_endpoints();
     if let Some(ollama) = endpoints.iter_mut().find(|e| e.id == "ollama") {
-        ollama.base_url = format!("{}/v1", lampix_runtime::ollama::default_url().trim_end_matches('/'));
+        ollama.base_url = format!("{}/v1", djinio_runtime::ollama::default_url().trim_end_matches('/'));
     }
     endpoints
 }

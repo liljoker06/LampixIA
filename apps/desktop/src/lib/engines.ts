@@ -292,7 +292,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
       useApp.getState().notify(error);
     }
     await get().refreshLocal();
-    if (target === "lampix" && get().server?.modelId === id) void get().refreshServer();
+    if (target === "djinio" && get().server?.modelId === id) void get().refreshServer();
     if (target === "ollama") void useApp.getState().discover();
   },
 
