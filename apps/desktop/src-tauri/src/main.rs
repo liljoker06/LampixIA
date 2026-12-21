@@ -1,6 +1,7 @@
 // No console window behind the app in release builds on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod approvals;
 mod artifacts;
 mod commands;
@@ -58,6 +59,7 @@ fn main() {
             storage::storage_delete_unfinished,
             commands::add_project,
             commands::remove_project,
+            commands::forget_command,
             commands::create_thread,
             commands::get_thread,
             commands::delete_thread,

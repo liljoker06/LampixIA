@@ -11,7 +11,7 @@ use std::{
 use djinio_i18n::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::{AllowedCommand, Message, ModelRef, Project, Thread, ThreadStatus, now_ms};
+use crate::{AllowedCommand, Message, ModelRef, Project, Thread, ThreadParent, ThreadStatus, now_ms};
 
 /// What a lookup in the store did not find.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,11 +192,43 @@ impl Store {
         Ok(thread)
     }
 
+    /// Adds the thread of a sub-agent, in its parent's project, named after its title or its
+    /// task. Not saved yet: they come several at a time.
+    pub fn create_sub_agent(
+        &mut self,
+        parent: ThreadParent,
+        model: Option<ModelRef>,
+        title: Option<&str>,
+        task: &str,
+    ) -> Result<Thread> {
+        let mut thread = Thread::new(self.thread(&parent.thread_id)?.project_id.clone(), model);
+        thread.parent = Some(parent);
+        match title {
+            Some(title) => title.clone_into(&mut thread.title),
+            None => thread.title_from(task),
+        }
+        self.data.threads.push(thread.clone());
+        Ok(thread)
+    }
+
     pub fn thread(&self, id: &str) -> Result<&Thread> {
         self.data.threads.iter().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
     /// Changes stay in memory until the next `save`.
+    /// The thread a sub-agent works for, whatever its depth; itself for the others.
+    pub fn root(&self, id: &str) -> Result<&Thread> {
+        let mut thread = self.thread(id)?;
+        // At most one step per thread: a damaged file must not turn it into a loop.
+        for _ in 0..self.data.threads.len() {
+            let Some(parent) = thread.parent.as_ref().and_then(|parent| self.thread(&parent.thread_id).ok()) else {
+                break;
+            };
+            thread = parent;
+        }
+        Ok(thread)
+    }
+
     pub fn thread_mut(&mut self, id: &str) -> Result<&mut Thread> {
         self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
@@ -315,19 +347,19 @@ mod tests {
     fn sub_agents_go_with_their_thread() {
         let dir = TempDir::new();
         let mut store = Store::open(dir.0.join("state.json")).unwrap();
-        let mut thread = |parent: Option<&str>| {
-            let id = store.create_thread(None, None).unwrap().id;
-            store.thread_mut(&id).unwrap().parent = parent.map(|parent| crate::ThreadParent {
-                thread_id: parent.into(),
-                message_id: "m".into(),
-                step_id: "s".into(),
-            });
-            id
+        let kept = store.create_thread(None, None).unwrap().id;
+        let parent = store.create_thread(None, None).unwrap().id;
+        let mut sub_agent = |parent: &str, title| {
+            let link = ThreadParent { thread_id: parent.into(), message_id: "m".into(), step_id: "s".into() };
+            store.create_sub_agent(link, Some(model()), title, "Read the code\nand report").unwrap()
         };
-        let (kept, parent) = (thread(None), thread(None));
-        let child = thread(Some(&parent));
-        let grandchild = thread(Some(&child));
+        let child = sub_agent(&parent, Some("Reader"));
+        let grandchild = sub_agent(&child.id, None);
+        assert_eq!((child.title.as_str(), grandchild.title.as_str()), ("Reader", "Read the code"));
+        let (child, grandchild) = (child.id, grandchild.id);
         assert_eq!(store.family(&parent), [parent.clone(), child.clone(), grandchild.clone()]);
+        assert_eq!(store.root(&grandchild).unwrap().id, parent);
+        assert_eq!(store.root(&kept).unwrap().id, kept);
         store.delete_thread(&parent).unwrap();
         let left: Vec<_> = store.data().threads.iter().map(|t| t.id.clone()).collect();
         assert_eq!(left, [kept]);

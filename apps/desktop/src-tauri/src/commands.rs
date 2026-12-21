@@ -4,11 +4,12 @@ use std::{
     path::{Path, PathBuf},
     process::Command,
     sync::Arc,
+    time::Duration,
 };
 
 use anyhow::{Context, anyhow};
 use djinio_core::{
-    Message, Mode, ModelRef, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
+    AllowedCommand, Message, Mode, ModelRef, Project, PromptContext, Thread, ThreadStatus, ThreadSummary, local_now,
     system_prompt,
 };
 use djinio_git::RepoInfo;
@@ -16,9 +17,10 @@ use djinio_i18n::{pick, tr};
 use djinio_inference::{Endpoint, EndpointStatus};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 use crate::{
+    agents::Report,
     error::CmdResult,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
@@ -57,6 +59,12 @@ pub fn remove_project(state: State<'_, AppState>, project_id: String) -> CmdResu
     Ok(state.store().remove_project(&project_id)?)
 }
 
+/// A command the user had allowed in a project asks again from now on.
+#[tauri::command]
+pub fn forget_command(state: State<'_, AppState>, project_id: String, command: AllowedCommand) -> CmdResult<()> {
+    Ok(state.store().forget_command(&project_id, &command)?)
+}
+
 #[tauri::command]
 pub fn create_thread(
     state: State<'_, AppState>,
@@ -79,11 +87,19 @@ pub async fn delete_thread(
     thread_id: String,
     remove_worktree: Option<bool>,
 ) -> CmdResult<()> {
-    let cancel = state.runs().remove(&thread_id);
-    if let Some(cancel) = cancel {
-        cancel.notify_one();
-    }
+    // Its sub-agents go with it.
+    let family = state.store().family(&thread_id);
+    let stopped = {
+        let mut runs = state.runs();
+        let stopped: Vec<_> = family.iter().filter_map(|id| runs.remove(id)).collect();
+        stopped.iter().for_each(|cancel| cancel.notify_one());
+        !stopped.is_empty()
+    };
     if remove_worktree.unwrap_or(false) {
+        if stopped {
+            // A command that was running there must let go of the folder.
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
         worktrees::remove_with_thread(&state, &thread_id).await?;
     }
     Ok(state.store().delete_thread(&thread_id)?)
@@ -126,35 +142,44 @@ pub fn setup(
     asked: Asked,
 ) -> anyhow::Result<Setup> {
     let files_root = files_root(state, thread_id)?;
+    let (project, worktree, sub_agent) = {
+        let store = state.store();
+        let thread = store.thread(thread_id)?;
+        let project = thread.project_id.as_deref().and_then(|id| store.project(id)).cloned();
+        // A sub-agent works where the thread it works for does.
+        (project, store.root(thread_id)?.worktree.clone(), thread.parent.is_some())
+    };
     // The date of the software versions table, offered whenever it is installed and allowed.
     let versions = app.state::<KnowledgeState>().for_models(&state.data_dir);
+    let files = asked.files && files_root.is_some();
     let wanted = Toolsets {
         web: asked.web,
-        files: asked.files && files_root.is_some(),
+        files,
         read_only: asked.mode == Mode::Plan,
+        commands: files && asked.mode != Mode::Plan,
+        // Without any tool, a sub-agent could do nothing more than the model itself.
+        agents: asked.agents && !sub_agent && (asked.web || files),
         versions: versions.is_some(),
     };
     let tools = if state.can_use_tools(&endpoint.id, model) { wanted } else { Toolsets::default() };
 
-    let (project, worktree) = {
-        let store = state.store();
-        let thread = store.thread(thread_id)?;
-        (thread.project_id.as_deref().and_then(|id| store.project(id)).cloned(), thread.worktree.clone())
-    };
-    let context = |web, files, versions| PromptContext {
+    let context = |tools: Toolsets| PromptContext {
         now: local_now(),
         os: std::env::consts::OS,
         project: project.as_ref(),
-        web,
-        files,
+        web: tools.web,
+        files: tools.files,
         mode: asked.mode,
+        commands: tools.commands.then(djinio_shell::shell),
+        agents: tools.agents,
+        sub_agent,
         worktree: worktree.as_ref(),
-        versions,
+        versions: versions.as_deref().filter(|_| tools.versions),
     };
     Ok(Setup {
         tools,
-        system: system_prompt(&context(tools.web, tools.files, versions.as_deref().filter(|_| tools.versions))),
-        offline_system: system_prompt(&context(false, false, None)),
+        system: system_prompt(&context(tools)),
+        offline_system: system_prompt(&context(Toolsets::default())),
         files_root: files_root.filter(|_| tools.files),
         // The versions table isn't asked for: without tools, the model just doesn't get it.
         refused: wanted.chosen() && !tools.chosen(),
@@ -176,7 +201,9 @@ pub fn send_message(
     web: Option<bool>,
     // The same for the project's files (the Files toggle).
     files: Option<bool>,
-    // What the model may do to them, and when it asks first (without it: always).
+    // The same for the sub-agents.
+    agents: Option<bool>,
+    // What the model may do to the files, and when it asks first (without it: always).
     mode: Option<Mode>,
     // How hard a reasoning model thinks first (without it: it answers straight away).
     effort: Option<Effort>,
@@ -187,16 +214,65 @@ pub fn send_message(
     if content.is_empty() {
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
+    refuse_sub_agent(&state, &thread_id)?;
+    let asked = Asked {
+        web: web.unwrap_or(false),
+        files: files.unwrap_or(false),
+        agents: agents.unwrap_or(false),
+        mode: mode.unwrap_or_default(),
+    };
+    let launched = launch(
+        &app,
+        Launch {
+            thread_id,
+            content,
+            model,
+            asked,
+            effort: effort.unwrap_or_default(),
+            auto_compact: auto_compact.unwrap_or(true),
+            report: None,
+        },
+    )?;
+    Ok(launched)
+}
+
+/// The user talks to the thread a sub-agent works for, not to the sub-agent: its report has
+/// gone, and nobody would read another one.
+pub fn refuse_sub_agent(state: &AppState, thread_id: &str) -> anyhow::Result<()> {
+    if state.store().thread(thread_id)?.parent.is_some() {
+        return Err(anyhow!(pick(
+            "This is a sub-agent's conversation: go on in the thread it works for.",
+            "C'est la conversation d'un sous-agent : continuez dans le fil pour lequel il travaille.",
+            "Esta es la conversación de un subagente: continúa en el hilo para el que trabaja.",
+        )));
+    }
+    Ok(())
+}
+
+/// A message to send in a thread, the user's or the task of a sub-agent.
+pub struct Launch {
+    pub thread_id: String,
+    pub content: String,
+    pub model: ModelRef,
+    pub asked: Asked,
+    pub effort: Effort,
+    pub auto_compact: bool,
+    /// Who waits for the end of a sub-agent.
+    pub report: Option<oneshot::Sender<Report>>,
+}
+
+/// Adds the message to its thread and starts the answer in the background.
+pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
+    let state = app.state::<AppState>();
+    let Launch { thread_id, content, model, asked, effort, auto_compact, report } = launch;
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
     // Until the answer is registered as running, no worktree action may start in this thread.
     let _claim = worktrees::claim_for_answer(&thread_id)?;
-    let mode = mode.unwrap_or_default();
-    let asked = Asked { web: web.unwrap_or(false), files: files.unwrap_or(false), mode };
-    let setup = setup(&app, &state, &thread_id, &endpoint, &model.model, asked)?;
+    let setup = setup(app, &state, &thread_id, &endpoint, &model.model, asked)?;
 
     let mut runs = state.runs();
     if runs.contains_key(&thread_id) {
-        return Err(anyhow!(runner::already_running()).into());
+        return Err(anyhow!(runner::already_running()));
     }
 
     let (user_message, assistant_message, summary, history) = {
@@ -232,12 +308,13 @@ pub fn send_message(
         tools: setup.tools,
         offline_system: setup.offline_system,
         files_root: setup.files_root,
-        mode,
-        effort: effort.unwrap_or_default(),
-        auto_compact: auto_compact.unwrap_or(true),
+        mode: asked.mode,
+        effort,
+        auto_compact,
+        report,
     };
     runner::spawn(app.clone(), run, cancel, setup.refused.then(runner::no_tools_notice));
-    events::emit(&app, ThreadEvent::Updated { thread: summary.clone() });
+    events::emit(app, ThreadEvent::Updated { thread: summary.clone() });
     Ok(SendResult { user_message, assistant_message, thread: summary })
 }
 
@@ -245,8 +322,9 @@ pub fn send_message(
 fn files_root(state: &AppState, thread_id: &str) -> anyhow::Result<Option<PathBuf>> {
     let path = {
         let store = state.store();
-        let thread = store.thread(thread_id)?;
-        // A thread with its own worktree works there, never in the user's checkout.
+        let thread = store.root(thread_id)?;
+        // A thread with its own worktree works there, never in the user's checkout; and so do
+        // the sub-agents of that thread.
         thread.worktree.as_ref().map(djinio_core::Worktree::project_dir).or_else(|| {
             thread.project_id.as_deref().and_then(|id| store.project(id)).map(|project| project.path.clone())
         })

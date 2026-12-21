@@ -1,11 +1,13 @@
-//! The user's say on the changes the model proposes (`edit_file`, `write_file`).
+//! The user's say on the changes the model proposes (`edit_file`, `write_file`) and on the
+//! commands it wants to run (`run_command`).
 //!
-//! An answer that proposes a change waits for the decision inside its own run, which
+//! An answer that proposes one waits for the decision inside its own run, which
 //! Stop already ends: stopping drops the wait, and with it its place in [`Approvals`].
 //! Nothing else waits meanwhile: other threads go on answering.
 //!
 //! Which changes wait depends on the mode the user chose: all of them, none, or only the
-//! risky ones (see [`Consent`]).
+//! risky ones (see [`Consent`]). Commands wait in every mode, but for those the user allowed
+//! in the project.
 
 use std::{
     collections::HashMap,
@@ -23,7 +25,7 @@ use tokio::sync::oneshot;
 
 use crate::{error::CmdResult, state::AppState};
 
-/// What the user decided about a change.
+/// What the user decided about a change or a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Decision {
@@ -31,6 +33,8 @@ pub enum Decision {
     Reject,
     /// This change, and every later one in the same answer without asking.
     AcceptAll,
+    /// This command, and the same one in this project from now on.
+    Always,
 }
 
 impl Decision {
@@ -42,7 +46,7 @@ impl Decision {
 /// A thread id and a step id.
 type Key = (String, String);
 
-/// The changes waiting for the user, by thread and step.
+/// The changes and commands waiting for the user, by thread and step.
 #[derive(Default)]
 pub struct Approvals {
     waiting: Mutex<HashMap<Key, oneshot::Sender<Decision>>>,
@@ -59,7 +63,7 @@ impl Approvals {
     }
 
     /// Passes the user's decision on; `false` when nothing waits for it any more (the
-    /// answer was stopped, or the change already decided).
+    /// answer was stopped, or the step already decided).
     pub fn decide(&self, thread_id: &str, step_id: &str, decision: Decision) -> bool {
         let sender = self.lock().remove(&(thread_id.to_owned(), step_id.to_owned()));
         sender.is_some_and(|sender| sender.send(decision).is_ok())
@@ -98,7 +102,7 @@ impl Drop for Waiting<'_> {
     }
 }
 
-/// The user's decisions on the changes of one answer.
+/// The user's decisions on the changes and commands of one answer.
 pub struct Consent<'a> {
     approvals: &'a Approvals,
     thread_id: &'a str,
@@ -129,18 +133,29 @@ impl<'a> Consent<'a> {
         if !self.asks(risky) {
             return Decision::Accept;
         }
-        // Waiting before showing: a quick click can't arrive before anyone listens.
-        let waiting = self.approvals.wait(self.thread_id, step_id);
-        show();
-        let decision = waiting.await;
+        let decision = self.ask(step_id, show).await;
         if decision == Decision::AcceptAll {
             self.accept_all = true;
         }
         decision
     }
+
+    /// The user's decision on a command, whatever the mode: a yes to changes is not a yes to
+    /// commands, which can do anything.
+    pub async fn decide_command(&self, step_id: &str, show: impl FnOnce()) -> Decision {
+        self.ask(step_id, show).await
+    }
+
+    async fn ask(&self, step_id: &str, show: impl FnOnce()) -> Decision {
+        // Waiting before showing: a quick click can't arrive before anyone listens.
+        let waiting = self.approvals.wait(self.thread_id, step_id);
+        show();
+        waiting.await
+    }
 }
 
-/// The user's decision on a change the model proposed (`accept`, `reject` or `acceptAll`).
+/// The user's decision on a change (`accept`, `reject` or `acceptAll`) or on a command
+/// (`accept`, `reject` or `always`).
 #[tauri::command]
 pub fn tool_decide(
     state: State<'_, AppState>,
@@ -152,9 +167,9 @@ pub fn tool_decide(
         return Ok(());
     }
     Err(anyhow!(pick(
-        "This change no longer waits for a decision: the answer has ended.",
-        "Cette modification n'attend plus de décision : la réponse est terminée.",
-        "Este cambio ya no espera una decisión: la respuesta ha terminado.",
+        "This no longer waits for a decision: the answer has ended.",
+        "Cette demande n'attend plus de décision : la réponse est terminée.",
+        "Esta petición ya no espera una decisión: la respuesta ha terminado.",
     ))
     .into())
 }
@@ -238,6 +253,21 @@ mod tests {
     }
 
     #[test]
+    fn commands_wait_whatever_the_mode_and_the_changes_accepted() {
+        let approvals = Approvals::default();
+        for mode in [Mode::Manual, Mode::AcceptEdits, Mode::Auto] {
+            let mut consent = Consent::new(&approvals, "thread", mode);
+            consent.accept_all = true;
+            let shown = Cell::new(false);
+            let mut waiting = pin!(consent.decide_command("step", || shown.set(true)));
+            assert!(poll_once(waiting.as_mut()).is_pending() && shown.get(), "{mode:?}");
+            assert!(approvals.decide("thread", "step", Decision::Always));
+            assert_eq!(poll_once(waiting.as_mut()), Poll::Ready(Decision::Always));
+        }
+        assert!(Decision::Always.accepts());
+    }
+
+    #[test]
     fn stopping_while_waiting_ends_the_wait_and_forgets_it() {
         let approvals = Approvals::default();
         let cancel = Notify::new();
@@ -273,6 +303,7 @@ mod tests {
         assert_eq!(parse(r#""accept""#), Decision::Accept);
         assert_eq!(parse(r#""reject""#), Decision::Reject);
         assert_eq!(parse(r#""acceptAll""#), Decision::AcceptAll);
+        assert_eq!(parse(r#""always""#), Decision::Always);
         assert!(serde_json::from_str::<Decision>(r#""maybe""#).is_err());
     }
 }

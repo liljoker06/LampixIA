@@ -1,5 +1,5 @@
 //! The tools the model can call while it answers, grouped in sets the user turns
-//! on for each message (the web, for now).
+//! on for each message (the web, the project's files, sub-agents).
 //!
 //! Each set lives in its own module, which offers:
 //! - `specs()`: its tools, as the model sees them;
@@ -13,8 +13,12 @@
 //!
 //! Calls that change the project (`edit_file`, `write_file`) don't go through `run`:
 //! [`propose`] checks them and makes their diff, the runner waits for the user, then
-//! [`conclude`] makes the change, or not.
+//! [`conclude`] makes the change, or not. Commands go the same way: [`propose_command`],
+//! then [`run_command`] or [`refuse_command`]. Sub-agents are threads of their own: the app
+//! runs them (see `agents.rs` at the root of the app).
 
+pub mod agents;
+pub mod command;
 pub mod files;
 pub mod versions;
 pub mod web;
@@ -38,6 +42,10 @@ pub struct Toolsets {
     pub files: bool,
     /// Plan mode: the files can be read, not changed.
     pub read_only: bool,
+    /// `run_command`, in the same folder: with the files, except in Plan mode.
+    pub commands: bool,
+    /// `run_agents`.
+    pub agents: bool,
     /// `software_versions`, offline: on whenever the table is installed and allowed in Settings.
     pub versions: bool,
 }
@@ -45,7 +53,7 @@ pub struct Toolsets {
 impl Toolsets {
     /// Whether the user turned on a set for this message (the versions table needs no toggle).
     pub fn chosen(self) -> bool {
-        self.web || self.files
+        self.web || self.files || self.agents
     }
 
     /// The tools offered to the model.
@@ -57,8 +65,14 @@ impl Toolsets {
         if self.files {
             specs.extend(files::specs().into_iter().filter(|spec| !(self.read_only && files::is_change(&spec.name))));
         }
+        if self.commands {
+            specs.extend(command::specs());
+        }
         if self.versions {
             specs.extend(versions::specs());
+        }
+        if self.agents {
+            specs.extend(agents::specs());
         }
         specs
     }
@@ -86,6 +100,8 @@ pub fn start(call: &ToolCall) -> ToolStep {
         files::input(call)
     } else if versions::handles(&call.name) {
         versions::input(call)
+    } else if command::handles(&call.name) {
+        command::input(call)
     } else {
         None
     };
@@ -107,7 +123,7 @@ pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) ->
         files::run(toolbox, call, step).await
     } else if sets.versions && versions::handles(&call.name) {
         versions::run(toolbox, call, step).await
-    } else if sets.files && sets.read_only && files::is_change(&call.name) {
+    } else if sets.files && sets.read_only && (files::is_change(&call.name) || command::handles(&call.name)) {
         Err(plan_only())
     } else {
         Err(unknown_tool(&call.name))
@@ -166,8 +182,53 @@ pub async fn conclude(change: files::Change, accepted: bool, step: &mut ToolStep
     }
 }
 
+/// Whether the call runs a command: it goes through [`propose_command`].
+pub fn runs_command(sets: Toolsets, call: &ToolCall) -> bool {
+    sets.commands && command::handles(&call.name)
+}
+
+/// Checks a command and completes its step, which then waits for the user. When it can't
+/// run, the step fails and the error is the text for the model.
+pub async fn propose_command(
+    toolbox: &Toolbox<'_>,
+    call: &ToolCall,
+    step: &mut ToolStep,
+) -> Result<command::Ready, String> {
+    if !runs_command(toolbox.sets, call) {
+        return Err(failed(step, unknown_tool(&call.name)));
+    }
+    match command::prepare(toolbox, call, step).await {
+        Ok(ready) => {
+            step.status = StepStatus::Waiting;
+            Ok(ready)
+        }
+        Err(error) => Err(failed(step, error)),
+    }
+}
+
+/// Runs a command the user accepted, and returns the text for the model. `show` gets the
+/// step as the output comes. Whatever its exit code, a command that ran is a step done.
+pub async fn run_command(ready: &command::Ready, step: &mut ToolStep, show: impl FnMut(&ToolStep)) -> String {
+    step.status = StepStatus::Running;
+    match command::run(ready, step, show).await {
+        Ok(text) => {
+            step.status = StepStatus::Done;
+            text
+        }
+        Err(error) => failed(step, error),
+    }
+}
+
+/// The user said no to a command: the text for the model.
+pub fn refuse_command(step: &mut ToolStep) -> String {
+    step.status = StepStatus::Rejected;
+    "The user rejected this command: it did not run. Don't run it another way; ask them what they want instead if \
+     it isn't clear."
+        .into()
+}
+
 /// Marks the step failed; the model reads the error too.
-fn failed(step: &mut ToolStep, error: String) -> String {
+pub(crate) fn failed(step: &mut ToolStep, error: String) -> String {
     step.status = StepStatus::Failed;
     let text = format!("Error: {error}");
     step.error = Some(error);

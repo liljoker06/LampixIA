@@ -159,7 +159,10 @@ fn transcript(messages: &[Message]) -> String {
             Role::Assistant => "### Assistant\n",
         });
         for step in &message.steps {
+            let code = step.command.as_ref().and_then(|run| run.exit_code);
             let outcome = match step.status {
+                StepStatus::Done if step.command.as_ref().is_some_and(|run| run.timed_out) => "stopped, it took too long",
+                StepStatus::Done if code.is_some_and(|code| code != 0) => "it reported a problem",
                 StepStatus::Done => "done",
                 StepStatus::Failed => "failed",
                 StepStatus::Rejected => "rejected by the user",
@@ -382,6 +385,7 @@ pub async fn compact_thread(
     model: ModelRef,
     focus: Option<String>,
 ) -> CmdResult<()> {
+    commands::refuse_sub_agent(&state, &thread_id)?;
     let endpoint = commands::find_endpoint(&state, &model.endpoint_id)?;
     let cancel = Arc::new(Notify::new());
     {
@@ -462,6 +466,7 @@ pub struct ContextUsage {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // a Tauri command takes its arguments one by one
 pub async fn context_usage(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -469,12 +474,13 @@ pub async fn context_usage(
     model: ModelRef,
     web: bool,
     files: bool,
+    agents: bool,
     mode: Mode,
 ) -> CmdResult<ContextUsage> {
     let endpoint = commands::find_endpoint(&state, &model.endpoint_id)?;
     let window = window(&state, &endpoint, &model.model, 0).await;
     let known = state.known_context(&endpoint.id, &model.model);
-    let setup = commands::setup(&app, &state, &thread_id, &endpoint, &model.model, Asked { web, files, mode })?;
+    let setup = commands::setup(&app, &state, &thread_id, &endpoint, &model.model, Asked { web, files, agents, mode })?;
     let store = state.store();
     let thread = store.thread(&thread_id)?;
     let request = runner::chat_history(setup.system, thread);
@@ -488,7 +494,7 @@ pub async fn context_usage(
 
 #[cfg(test)]
 mod tests {
-    use djinio_core::ToolStep;
+    use djinio_core::{CommandRun, ToolStep};
     use djinio_inference::ToolCall;
     use serde_json::json;
 
@@ -587,12 +593,17 @@ mod tests {
         edited.steps = vec![
             step("edit_file", "src/a.rs", StepStatus::Done),
             step("write_file", "b.rs", StepStatus::Rejected),
+            ToolStep {
+                command: Some(CommandRun { exit_code: Some(1), ..CommandRun::default() }),
+                ..step("run_command", "npm test", StepStatus::Done)
+            },
         ];
         let text = transcript(&[Message::user("Rename it"), answer(" "), edited]);
         assert_eq!(
             text,
             "### User\nRename it\n\n### Assistant\n[used edit_file on src/a.rs: done]\n\
-             [used write_file on b.rs: rejected by the user]\nRenamed.\n\n"
+             [used write_file on b.rs: rejected by the user]\n\
+             [used run_command on npm test: it reported a problem]\nRenamed.\n\n"
         );
     }
 

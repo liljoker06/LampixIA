@@ -7,7 +7,10 @@
 //!
 //! Unless the mode the user chose lets it through, a change to the project's files waits
 //! for them: the step shows the diff, and the answer goes on once they accept or reject it
-//! (see `approvals.rs`).
+//! (see `approvals.rs`). Commands always wait, but for those the user allowed in the project.
+//!
+//! An answer may start sub-agents: other threads, run by this same module, whose reports it
+//! waits for (see `agents.rs`).
 //!
 //! A conversation that fills the model's context is compacted first, and the oldest
 //! results of the tools give way when they fill it during the answer (see `compact.rs`).
@@ -19,14 +22,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use djinio_core::{Mode, Role, Thread, ThreadStatus, ToolStep};
+use djinio_core::{Mode, Role, StepStatus, Thread, ThreadStatus, ToolStep};
 use djinio_i18n::{pick, tr};
 use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, ToolCall};
 use tauri::{AppHandle, Manager};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 
 use crate::{
-    approvals::Consent,
+    agents::{self, Report},
+    approvals::{Consent, Decision},
     compact,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
@@ -42,7 +46,12 @@ const FLUSH_EVERY: Duration = Duration::from_millis(50);
 /// models sometimes loop: after this, they get no tools and are told to answer.
 /// Working on files takes many more calls than looking something up.
 fn max_rounds(tools: Toolsets) -> usize {
-    if tools.files { 24 } else { 8 }
+    match tools {
+        // Running the tests, fixing, running them again.
+        Toolsets { commands: true, .. } => 40,
+        Toolsets { files: true, .. } => 24,
+        _ => 8,
+    }
 }
 
 /// Sent (not shown) when the tools are taken away: without it, some models keep
@@ -68,12 +77,16 @@ pub struct Run {
     pub effort: Effort,
     /// Whether to compact the conversation when it fills the context.
     pub auto_compact: bool,
+    /// Who waits for the end of this answer, when it is a sub-agent's.
+    pub report: Option<oneshot::Sender<Report>>,
 }
 
 /// The answer as it is built.
 #[derive(Default)]
 struct Answer {
     content: String,
+    /// Where the text of the last round starts in `content`.
+    last: usize,
     reasoning: String,
     steps: Vec<ToolStep>,
     notice: Option<String>,
@@ -145,7 +158,7 @@ pub fn spawn(app: AppHandle, run: Run, cancel: Arc<Notify>, notice: Option<Strin
             }
         };
 
-        finish(&app, &run, answer, outcome, started.elapsed());
+        finish(&app, run, answer, outcome, started.elapsed());
     });
 }
 
@@ -200,6 +213,7 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             messages.push(ChatMessage::user(ANSWER_NOW));
         }
         let before = answer.content.len();
+        answer.last = before;
         let used = known().tokens(compact::size(&messages, offered));
         let thinking = run.effort.thinking(window.map(|window| window.saturating_sub(used)));
         let options = ChatOptions { tools: offered, thinking, max_tokens: None };
@@ -289,6 +303,11 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
                     }
                     Err(error) => error,
                 }
+            } else if tools::runs_command(run.tools, call) {
+                run_command(app, run, &toolbox, &consent, call, answer, &mut step).await
+            } else if tools::agents::handles(run.tools, call) {
+                let show = |step: &ToolStep| show_step(app, run, answer, step);
+                agents::run(app, run, call, &mut step, window, toolbox.page_chars, show).await
             } else {
                 tools::run(&toolbox, call, &mut step).await
             };
@@ -308,6 +327,50 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
         }
         round += 1;
     }
+}
+
+/// Runs a command once the user accepts it, or at once when they allowed it in this project.
+async fn run_command(
+    app: &AppHandle,
+    run: &Run,
+    toolbox: &Toolbox<'_>,
+    consent: &Consent<'_>,
+    call: &ToolCall,
+    answer: &mut Answer,
+    step: &mut ToolStep,
+) -> String {
+    let ready = match tools::propose_command(toolbox, call, step).await {
+        Ok(ready) => ready,
+        Err(error) => return error,
+    };
+    let state = app.state::<AppState>();
+    let project = state.store().thread(&run.thread_id).ok().and_then(|thread| thread.project_id.clone());
+    let project = project.filter(|_| ready.danger.is_none());
+    let allowed = project
+        .as_deref()
+        .and_then(|id| state.store().project(id).map(|project| project.allowed_commands.contains(&ready.allowed)))
+        .unwrap_or(false);
+    if let Some(command) = &mut step.command {
+        command.allowed = allowed;
+    }
+    if !allowed {
+        let decision = consent.decide_command(&step.id, || show_change(app, run, answer, step)).await;
+        if !decision.accepts() {
+            return tools::refuse_command(step);
+        }
+        if decision == Decision::Always
+            && let Some(project) = project
+        {
+            let saved = state.store().allow_command(&project, ready.allowed.clone());
+            if let Err(error) = saved {
+                eprintln!("djinio: allowed command not saved: {error}");
+            }
+        }
+    }
+    // The thread no longer waits for the user.
+    step.status = StepStatus::Running;
+    show_change(app, run, answer, step);
+    tools::run_command(&ready, step, |step| show_step(app, run, answer, step)).await
 }
 
 /// Compacts the thread before its answer: the history to send instead, or `None` when
@@ -389,13 +452,18 @@ fn progress(app: &AppHandle, run: &Run, answer: &Answer) {
     );
 }
 
-/// Puts a change in front of the user: its step waits, with the diff, and the thread list
-/// shows that the thread needs them.
-fn show_change(app: &AppHandle, run: &Run, answer: &mut Answer, step: &ToolStep) {
+/// Shows the last step as it stands.
+fn show_step(app: &AppHandle, run: &Run, answer: &mut Answer, step: &ToolStep) {
     if let Some(last) = answer.steps.last_mut() {
         last.clone_from(step);
     }
     progress(app, run, answer);
+}
+
+/// Puts a change or a command in front of the user: its step waits, and the thread list
+/// shows that the thread needs them (or no longer does, once they decided).
+fn show_change(app: &AppHandle, run: &Run, answer: &mut Answer, step: &ToolStep) {
+    show_step(app, run, answer, step);
     send_summary(app, run);
 }
 
@@ -411,8 +479,24 @@ fn send_summary(app: &AppHandle, run: &Run) {
     }
 }
 
-fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed: Duration) {
+fn finish(app: &AppHandle, run: Run, answer: Answer, outcome: Outcome, elapsed: Duration) {
     let state = app.state::<AppState>();
+    let report = Report {
+        status: match outcome {
+            Outcome::Done => ThreadStatus::Done,
+            Outcome::Stopped => ThreadStatus::Stopped,
+            Outcome::Failed(_) => ThreadStatus::Error,
+        },
+        // Its last words; all of them when it was cut before writing any.
+        text: match answer.content.get(answer.last..).map(str::trim) {
+            Some(last) if !last.is_empty() => last.to_owned(),
+            _ => answer.content.trim().to_owned(),
+        },
+        error: match &outcome {
+            Outcome::Failed(error) => Some(error.clone()),
+            _ => None,
+        },
+    };
     let updated = {
         let mut store = state.store();
         let updated = store.thread_mut(&run.thread_id).ok().map(|thread| {
@@ -451,6 +535,10 @@ fn finish(app: &AppHandle, run: &Run, answer: Answer, outcome: Outcome, elapsed:
             events::emit(app, ThreadEvent::MessageDone { thread_id: run.thread_id.clone(), message });
         }
         events::emit(app, ThreadEvent::Updated { thread: summary });
+    }
+    if let Some(waiting) = run.report {
+        // Nobody waits any more when the answer that started this sub-agent was stopped.
+        let _ = waiting.send(report);
     }
 }
 

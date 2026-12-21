@@ -1005,6 +1005,7 @@ dependencies = [
  "djinio-knowledge",
  "djinio-llama",
  "djinio-runtime",
+ "djinio-shell",
  "djinio-web",
  "globset",
  "ignore",

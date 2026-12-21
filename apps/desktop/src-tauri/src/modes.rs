@@ -10,6 +10,7 @@ use serde::Deserialize;
 pub struct Asked {
     pub web: bool,
     pub files: bool,
+    pub agents: bool,
     pub mode: Mode,
 }
 

@@ -85,6 +85,7 @@ pub async fn worktree_create(
     name_hint: Option<String>,
 ) -> CmdResult<ThreadSummary> {
     let _claim = claim(&thread_id)?;
+    commands::refuse_sub_agent(&state, &thread_id)?;
     refuse_while_running(&state, &thread_id)?;
     let (project_id, repo, title) = {
         let store = state.store();

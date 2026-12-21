@@ -374,6 +374,35 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + 
 
 // --- Paths ---------------------------------------------------------------------------
 
+/// The folder a command runs in: where it is, and its path from the project's root (empty:
+/// the root itself).
+pub async fn folder(toolbox: &Toolbox<'_>, input: &str) -> Result<(PathBuf, String), String> {
+    let dir = toolbox.files_root.clone().ok_or_else(no_project)?;
+    let input = input.to_owned();
+    blocking(move || {
+        let folder = Root::open(&dir)?.resolve(&input, Access::Folder)?;
+        if !folder.exists {
+            return Err(not_found(&folder.shown));
+        }
+        if !folder.full.is_dir() {
+            return Err(not_a_folder(&folder.shown));
+        }
+        let full = simplified(&folder.full);
+        // The Windows shell can't work in a network folder: it would run in C:\Windows instead.
+        if cfg!(windows) && full.to_string_lossy().starts_with(r"\\") {
+            return Err(network_folder());
+        }
+        Ok((full, folder.real))
+    })
+    .await
+}
+
+/// Whether a word of a command names a file that may hold keys, passwords or tokens.
+pub fn names_a_secret(path: &str) -> bool {
+    let names: Vec<String> = path.split(['/', '\\']).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+    is_secret(&names)
+}
+
 /// The project folder, as the tools see it.
 struct Root {
     /// Canonical (links resolved; `\\?\…` on Windows), so that prefixes compare reliably.
@@ -1182,6 +1211,14 @@ fn no_project() -> String {
         "This thread's project folder can't be found.",
         "Le dossier du projet de ce fil est introuvable.",
         "No se encuentra la carpeta del proyecto de este hilo.",
+    )
+}
+
+fn network_folder() -> String {
+    tr!(
+        "Commands can't run in a network folder on Windows.",
+        "Sous Windows, les commandes ne peuvent pas s'exécuter dans un dossier réseau.",
+        "En Windows, los comandos no se pueden ejecutar en una carpeta de red.",
     )
 }
 
