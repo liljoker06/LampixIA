@@ -4,7 +4,7 @@ use std::io;
 
 use tokio::process::Child;
 
-pub use system::Tree;
+pub use system::{Tree, end_all};
 
 #[cfg(windows)]
 mod system {
@@ -64,6 +64,9 @@ mod system {
         pub fn end(self) {}
     }
 
+    /// Nothing to do: the system closes the jobs when the app goes, however it goes.
+    pub fn end_all() {}
+
     impl Drop for Tree {
         fn drop(&mut self) {
             // SAFETY: the handle is ours and closed once.
@@ -74,14 +77,25 @@ mod system {
 
 #[cfg(unix)]
 mod system {
+    use std::sync::{Mutex, MutexGuard};
+
     use super::{Child, io};
+
+    /// The groups still held, for [`end_all`].
+    static HELD: Mutex<Vec<libc::pid_t>> = Mutex::new(Vec::new());
+
+    fn held() -> MutexGuard<'static, Vec<libc::pid_t>> {
+        HELD.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     /// A process group of its own, that the programs it starts join.
     pub struct Tree(Option<libc::pid_t>);
 
     impl Tree {
         pub fn hold(child: &Child) -> io::Result<Self> {
-            Ok(Self(child.id().and_then(|id| id.try_into().ok())))
+            let group = child.id().and_then(|id| id.try_into().ok());
+            held().extend(group);
+            Ok(Self(group))
         }
 
         pub fn end(self) {}
@@ -90,9 +104,21 @@ mod system {
     impl Drop for Tree {
         fn drop(&mut self) {
             if let Some(group) = self.0 {
-                // SAFETY: only sends a signal, to the group the command was started in.
-                unsafe { libc::killpg(group, libc::SIGKILL) };
+                let mut held = held();
+                held.retain(|other| *other != group);
+                kill(group);
             }
         }
+    }
+
+    pub fn end_all() {
+        for group in held().drain(..) {
+            kill(group);
+        }
+    }
+
+    fn kill(group: libc::pid_t) {
+        // SAFETY: only sends a signal, to a group a command of ours was started in.
+        unsafe { libc::killpg(group, libc::SIGKILL) };
     }
 }

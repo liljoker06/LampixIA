@@ -127,6 +127,7 @@ fn main() {
     legacy::take_over(&app);
     app.run(|app, event| {
         if let RunEvent::Exit = event {
+            djinio_shell::end_all();
             // The built-in llama.cpp server must not outlive the app.
             let state = app.state::<state::AppState>();
             drop(state.server.blocking_lock().take());
