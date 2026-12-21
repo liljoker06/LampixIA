@@ -5,7 +5,8 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 
 - **Make pictures on your computer.** The hub has an **Images** tab: pick a model (Qwen Image,
   Z-Image, FLUX.2 klein, FLUX.3 Image klein, Krea 2), describe what you want, choose the shape
-  and how many, and watch it take shape. Djinio downloads everything the model needs.
+  and how many, and watch it take shape. Djinio downloads everything the model needs. On a Mac,
+  this takes Apple silicon.
 - **The hub only lists models Djinio can run.** Video, voice and search models no longer show up
   among those that write, and a model that can't run says why in plain words.
 
