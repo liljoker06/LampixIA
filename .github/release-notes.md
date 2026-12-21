@@ -16,6 +16,9 @@ and keeps them aware of today's date. Free and open source (GPL-3.0).
 - **Servers and long commands go on in the background.** The model starts your dev server, uses
   it and keeps working. When a long build ends, it hears of it and continues by itself. The
   right panel shows what is running, its address and its output, with a button to stop it.
+- **Show it a picture.** Paste, drop or choose pictures with your message, and ask about them.
+  Many models can read them: new ones come with the file they need for that, and Djinio offers to
+  download it for those you already have.
 
 Coming from LampixIA (0.1.4 or older)? The app is now called **Djinio**. The update replaces the
 old one and keeps your conversations, models and settings.

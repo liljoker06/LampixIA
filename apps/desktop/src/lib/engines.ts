@@ -75,7 +75,7 @@ interface EnginesState {
   start(id: RuntimeId): Promise<void>;
   stop(id: RuntimeId): Promise<void>;
   installModel(repoId: string, quant: string, target: Target): Promise<void>;
-  /** Downloads what an installed image model lacks to run. */
+  /** Downloads what an installed model lacks: an image model to run, the others to read pictures. */
   completeModel(model: LocalModel): Promise<void>;
   deleteModel(target: Target, id: string): Promise<void>;
   load(modelId: string, device: Device, context: number): Promise<void>;
@@ -126,6 +126,7 @@ function finished(task: Task) {
     void engines.refreshLocal();
   } else if (task.kind === "model-install") {
     void engines.refreshLocal();
+    void engines.refreshServer(); // loaded again with what it reads pictures with
     void app.discover(); // a model pulled into Ollama shows up in the picker
     // The first image model brings its engine along.
     if (engines.runtimes.some((r) => r.id === IMAGE_ENGINE && !r.installed)) {

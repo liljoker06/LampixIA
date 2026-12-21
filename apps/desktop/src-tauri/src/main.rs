@@ -33,6 +33,8 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // A file dropped on the window must never open in place of the app.
+        .plugin(tauri::plugin::Builder::<_, ()>::new("stay").on_navigation(|_, url| url.scheme() != "file").build())
         .manage(updates::Updates::default())
         // Apps written by a model run from their own scheme, isolated (see artifacts.rs).
         .manage(artifacts::Artifacts::default())
@@ -94,6 +96,7 @@ fn main() {
             models::runtime_stop,
             models::model_install,
             models::model_complete,
+            models::model_sight,
             models::local_models,
             models::model_delete,
             models::server_status,

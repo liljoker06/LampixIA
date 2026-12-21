@@ -1,13 +1,26 @@
-import { ArrowUp, CornerLeftUp, FolderClosed, FolderOpen, Globe, GlobeOff, LoaderCircle, Network, Square } from "lucide-react";
+import {
+  ArrowUp,
+  CornerLeftUp,
+  FolderClosed,
+  FolderOpen,
+  Globe,
+  GlobeOff,
+  ImagePlus,
+  LoaderCircle,
+  Network,
+  Square,
+} from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { compactCommand } from "../lib/compact";
+import { asSent, useDraft } from "../lib/draft";
 import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
 import { needingUser, parentOf } from "../lib/lineage";
 import { makesPictures } from "../lib/picture";
 import { nextMode, threadTitle, useApp } from "../lib/store";
 import { useWeb } from "../lib/web";
+import { AttachButton, DraftPictures, SightNote, blocksPictures, usePictureDrop, useSight } from "./Attach";
 import { ContextGauge } from "./Compaction";
 import { Button } from "./controls";
 import { ModelPicker } from "./ModelPicker";
@@ -30,7 +43,10 @@ export function Composer() {
   const send = useApp((s) => s.send);
   const stop = useApp((s) => s.stop);
   const compact = useApp((s) => s.compact);
-  const [text, setText] = useState("");
+  const text = useDraft((s) => s.text);
+  const setText = useDraft((s) => s.setText);
+  const pictures = useDraft((s) => s.pictures);
+  const reading = useDraft((s) => s.reading > 0);
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const { t } = useT();
@@ -39,7 +55,12 @@ export function Composer() {
   const isSubAgent = parentId !== undefined;
   // An image model reads one description: no files, no web, no mode, and no context to fill.
   const draws = makesPictures(model);
-  const canSend = !!text.trim() && !!model && !running && !sending;
+  const command = compactCommand(text);
+  const sight = useSight(pictures.length > 0 && !draws);
+  const blocked = pictures.length > 0 && (draws || blocksPictures(sight));
+  const something = !!text.trim() || pictures.length > 0;
+  const canSend = something && !!model && !running && !sending && (!!command || (!reading && !blocked));
+  const dropping = usePictureDrop(!isSubAgent);
 
   // Grow with the text, up to a limit (measured again when the box comes back after a sub-agent).
   useLayoutEffect(() => {
@@ -51,22 +72,22 @@ export function Composer() {
 
   useEffect(() => input.current?.focus(), [selectedId]);
 
-  const drafting = !!text.trim() && !isSubAgent;
+  const drafting = something && !isSubAgent;
   useEffect(() => useApp.setState({ drafting }), [drafting]);
 
   async function submit() {
     if (!canSend) return;
-    const content = text;
-    setText("");
-    const command = compactCommand(content);
     if (command) {
+      setText("");
       void compact(command.focus); // the bar above the box shows it, with Stop
       return;
     }
+    const { put } = useDraft.getState();
+    put("", []);
     setSending(true);
-    const sent = await send(content);
+    const sent = await send(text, asSent(pictures));
     setSending(false);
-    if (!sent) setText(content);
+    if (!sent) put(text, pictures);
   }
 
   // The text being written is kept: it is still there back in the user's own threads.
@@ -85,12 +106,32 @@ export function Composer() {
     <div className="shrink-0 px-6 pb-5">
       <div className="mx-auto max-w-3xl">
         {running && <RunningBar onStop={() => void stop()} />}
-        <div className="@container rounded-2xl border border-line bg-panel px-4 pt-3 pb-2.5 shadow-xl shadow-shade focus-within:border-line-strong">
+        <div
+          className={cx(
+            "@container relative rounded-2xl border bg-panel px-4 pt-3 pb-2.5 shadow-xl shadow-shade",
+            dropping ? "border-accent" : "border-line focus-within:border-line-strong",
+          )}
+        >
+          {dropping && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-panel/95 text-[13px] text-accent">
+              <ImagePlus size={16} />
+              {t("attach.drop")}
+            </div>
+          )}
+          <DraftPictures />
+          {pictures.length > 0 && <SightNote sight={sight} draws={draws} />}
           <textarea
             ref={input}
             rows={1}
             value={text}
             onChange={(e) => setText(e.target.value)}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files];
+              // Text copied from an office app comes with a picture of itself.
+              if (files.length === 0 || e.clipboardData.types.includes("text/plain")) return;
+              e.preventDefault();
+              void useDraft.getState().join(files);
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -105,6 +146,11 @@ export function Composer() {
           />
           {/* When the panels leave little room, the hint goes first, then the labels, then the model's name. */}
           <div className="relative mt-2 flex items-center gap-2">
+            {!draws && (
+              <span className="-ml-1.5 shrink-0">
+                <AttachButton />
+              </span>
+            )}
             <span className="hidden min-w-0 flex-1 truncate text-[11px] text-faint @2xl:block">
               {text.startsWith("/") && !draws ? t("compact.slashHint") : t("chat.keyHint")}
             </span>

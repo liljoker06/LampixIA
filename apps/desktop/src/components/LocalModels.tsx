@@ -1,5 +1,5 @@
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Boxes, Download, Image, Play, Power, Trash2, Unplug } from "lucide-react";
+import { Boxes, Download, Eye, Image, Play, Power, Trash2, Unplug } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Translator, backendLanguage, useI18n, useT } from "../i18n";
 import { modelSubject, runningFor, useEngines } from "../lib/engines";
@@ -148,6 +148,7 @@ function LoadedServer({ server }: { server: ServerInfo }) {
               : [
                   t("local.context", { size: contextLabel(server.context) }),
                   server.gpuLayers > 0 ? tn("local.gpuLayers", server.gpuLayers) : `${percent(1)} CPU`,
+                  ...(server.sees ? [t("local.readsPictures")] : []),
                 ]),
             // A string: a port is not a quantity to format.
             t("local.port", { port: String(server.port) }),
@@ -170,7 +171,7 @@ function LoadedServer({ server }: { server: ServerInfo }) {
 
 /** Asks, then deletes a model or a piece from the library; the image models left without it are named. */
 async function removeFromLibrary(t: Translator["t"], model: LocalModel) {
-  const facts = { name: `${shortRepo(model.repo)} ${model.quant}`, size: bytes(model.size) };
+  const facts = { name: `${shortRepo(model.repo)} ${model.quant}`, size: bytes(sizeOnDisk(model)) };
   const yes = await ask(
     model.usedBy.length > 0
       ? t("local.confirmDeleteUsed", { ...facts, names: model.usedBy.join(", ") })
@@ -235,11 +236,16 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
                 <Image size={11} /> {t("local.pictures")}
               </Pill>
             )}
+            {model.projector && (
+              <Pill title={t("attach.seesHint")}>
+                <Eye size={11} /> {t("attach.sees")}
+              </Pill>
+            )}
             {loaded && <Pill className="border-emerald-500/30 text-emerald-300">{t("local.loaded")}</Pill>}
           </div>
           <div className="mt-0.5 truncate text-[11px] text-faint">
             {[
-              bytes(model.size),
+              bytes(sizeOnDisk(model)),
               model.params !== null ? t("local.params", { params: params(model.params) }) : null,
               maxContext !== null ? t("local.maxContext", { size: contextLabel(maxContext) }) : null,
               t("local.installedAgo", { ago: since(model.installedAt, now) }),
@@ -407,6 +413,9 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
     </div>
   );
 }
+
+/** With the file it reads pictures with. */
+const sizeOnDisk = (model: LocalModel) => model.size + (model.projector?.size ?? 0);
 
 /** "unsloth/Qwen3-8B-GGUF" → "Qwen3-8B-GGUF". */
 const shortRepo = (repo: string) => repo.split("/").pop() ?? repo;

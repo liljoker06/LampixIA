@@ -53,6 +53,7 @@ async fn run(build: &InstalledBuild, model: &LocalModel, device: Device, log: &P
         device,
         gpu_layers: None,
         threads: None,
+        eyes: None,
     };
     let started = Instant::now();
     let server = LlamaServer::start(build, options, log).await.unwrap();

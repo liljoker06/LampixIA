@@ -137,6 +137,7 @@ async fn run_all(app: &AppHandle, parent: &Run, agents: &[AgentRef], tasks: Vec<
             let launch = Launch {
                 thread_id: agent.thread_id.clone(),
                 content: task.task,
+                attachments: Vec::new(),
                 model: model(parent),
                 asked: Asked { web: parent.tools.web, files: parent.tools.files, agents: false, mode },
                 effort: parent.effort,

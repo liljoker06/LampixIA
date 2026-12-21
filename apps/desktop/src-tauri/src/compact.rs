@@ -6,7 +6,7 @@
 //! the context button or `/compact`. The last exchange stays word for word: that is what
 //! the next message is usually about.
 
-use std::sync::Arc;
+use std::{ops::Add, sync::Arc};
 
 use anyhow::anyhow;
 use djinio_core::{Compaction, Message, Mode, ModelRef, Role, StepStatus, Thread, ThreadStatus, new_id, now_ms};
@@ -21,7 +21,7 @@ use crate::{
     error::CmdResult,
     events::{self, ThreadEvent},
     modes::Asked,
-    runner,
+    models, pictures, runner,
     state::AppState,
 };
 
@@ -43,9 +43,32 @@ pub struct Known {
     bytes_per_token: Option<f32>,
 }
 
+/// How much some text takes, with the pictures that go with it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Size {
+    bytes: usize,
+    /// Tokens of the pictures: they have nothing to do with the bytes of their files.
+    pictures: u32,
+}
+
+impl From<usize> for Size {
+    fn from(bytes: usize) -> Self {
+        Self { bytes, pictures: 0 }
+    }
+}
+
+impl Add for Size {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self { bytes: self.bytes + other.bytes, pictures: self.pictures + other.pictures }
+    }
+}
+
 impl Known {
-    pub fn tokens(self, bytes: usize) -> u32 {
-        (bytes as f32 / self.bytes_per_token.unwrap_or(BYTES_PER_TOKEN)).ceil() as u32
+    pub fn tokens(self, size: impl Into<Size>) -> u32 {
+        let Size { bytes, pictures } = size.into();
+        (bytes as f32 / self.bytes_per_token.unwrap_or(BYTES_PER_TOKEN)).ceil() as u32 + pictures
     }
 
     fn bytes(self, tokens: u32) -> usize {
@@ -53,9 +76,11 @@ impl Known {
     }
 
     /// Learns how this model cuts text into tokens, from what the server counted for a
-    /// request of `bytes`. Counts that make no sense are left out: some servers leave the
+    /// request of this size. Counts that make no sense are left out: some servers leave the
     /// cached part out, and Ollama only counts what it kept of a request that is too long.
-    pub fn learn(&mut self, bytes: usize, usage: Usage) {
+    /// So are those with pictures, whose weight is a guess.
+    pub fn learn(&mut self, size: impl Into<Size>, usage: Usage) {
+        let Size { bytes, pictures: 0 } = size.into() else { return };
         let counted = usage.prompt_tokens;
         let ratio = bytes as f32 / counted.max(1) as f32;
         let cut = self.window.is_some_and(|window| counted >= window / 10 * 9);
@@ -65,16 +90,23 @@ impl Known {
     }
 }
 
-/// The size of a request, in bytes: what the messages say, and the tools offered.
-pub fn size(messages: &[ChatMessage], tools: &[ToolSpec]) -> usize {
-    let messages: usize = messages
+/// The size of a request: what the messages say and show, and the tools offered.
+pub fn size(messages: &[ChatMessage], tools: &[ToolSpec]) -> Size {
+    let text: usize = messages
         .iter()
         .map(|m| {
             let calls: usize = m.tool_calls.iter().map(|c| c.name.len() + c.arguments.len() + 40).sum();
             m.content.len() + calls + 16 // the role and its markers
         })
         .sum();
-    messages + if tools.is_empty() { 0 } else { serde_json::to_string(tools).map_or(0, |json| json.len()) }
+    let tools = if tools.is_empty() { 0 } else { serde_json::to_string(tools).map_or(0, |json| json.len()) };
+    Size { bytes: text + tools, pictures: messages.iter().flat_map(|m| &m.pictures).map(|p| p.tokens).sum() }
+}
+
+/// What these messages take in the conversation.
+fn weight(messages: &[Message]) -> Size {
+    let pictures = messages.iter().flat_map(|m| &m.attachments).map(pictures::tokens).sum();
+    Size { bytes: transcript(messages).len(), pictures }
 }
 
 /// The most tokens a request may take, so that a quarter of the window is left to answer.
@@ -142,7 +174,7 @@ fn split(messages: &[Message], question_waiting: bool, keep: u32, known: Known) 
     let mut questions = messages.iter().enumerate().rev().filter(|(_, m)| m.role == Role::User).map(|(i, _)| i);
     let end = if question_waiting { questions.next().unwrap_or(messages.len()) } else { messages.len() };
     match questions.next() {
-        Some(start) if known.tokens(transcript(&messages[start..end]).len()) <= keep => start,
+        Some(start) if known.tokens(weight(&messages[start..end])) <= keep => start,
         _ => end,
     }
 }
@@ -152,7 +184,7 @@ fn transcript(messages: &[Message]) -> String {
     let mut text = String::new();
     for message in messages {
         let words = message.words();
-        if words.is_empty() && message.steps.is_empty() {
+        if words.is_empty() && message.steps.is_empty() && message.attachments.is_empty() {
             continue; // a failed or stopped answer
         }
         text.push_str(match message.role {
@@ -173,6 +205,11 @@ fn transcript(messages: &[Message]) -> String {
                 StepStatus::Running | StepStatus::Waiting => "stopped before the end",
             };
             text.push_str(&format!("[used {} on {}: {outcome}]\n", step.tool, step.input));
+        }
+        match message.attachments.len() {
+            0 => {}
+            1 => text.push_str("[joined a picture]\n"),
+            n => text.push_str(&format!("[joined {n} pictures]\n")),
         }
         text.push_str(words.trim());
         text.push_str("\n\n");
@@ -306,7 +343,7 @@ pub async fn compact(app: &AppHandle, request: &Request<'_>) -> Result<bool, Str
     let known = state.known_context(&request.endpoint.id, request.model);
     let window = request.window.unwrap_or(SMALL_WINDOW);
 
-    let (previous, through, conversation, kept) = {
+    let Plan { previous, through, conversation, before, kept } = {
         let store = state.store();
         let thread = store.thread(request.thread_id).map_err(|error| error.to_string())?;
         let Some(plan) = plan(thread, request.auto, window / 4, known) else {
@@ -314,8 +351,7 @@ pub async fn compact(app: &AppHandle, request: &Request<'_>) -> Result<bool, Str
         };
         plan
     };
-    let tokens = |previous: Option<&str>, text: &str| known.tokens(previous.map_or(0, str::len) + text.len() + kept);
-    let tokens_before = tokens(previous.as_deref(), &conversation);
+    let tokens_before = known.tokens(Size::from(previous.as_deref().map_or(0, str::len)) + before + kept);
 
     set_compacting(app, request.thread_id, true);
     let http = &state.http;
@@ -325,7 +361,7 @@ pub async fn compact(app: &AppHandle, request: &Request<'_>) -> Result<bool, Str
     set_compacting(app, request.thread_id, false);
     let summary = result?;
 
-    let tokens_after = tokens(None, &summary);
+    let tokens_after = known.tokens(Size::from(summary.len()) + kept);
     if tokens_after >= tokens_before {
         return Ok(false);
     }
@@ -349,9 +385,20 @@ pub async fn compact(app: &AppHandle, request: &Request<'_>) -> Result<bool, Str
     Ok(true)
 }
 
-/// What a compaction of `thread` would do: the previous summary, the last message covered,
-/// the text to summarise, and the size of what stays. `None` when it is not worth it.
-fn plan(thread: &Thread, auto: bool, keep: u32, known: Known) -> Option<(Option<String>, String, String, usize)> {
+/// What a compaction would do.
+struct Plan {
+    previous: Option<String>,
+    /// The last message covered.
+    through: String,
+    /// The text to summarise, and what it takes until then.
+    conversation: String,
+    before: Size,
+    /// What stays as it is.
+    kept: Size,
+}
+
+/// `None` when it is not worth it.
+fn plan(thread: &Thread, auto: bool, keep: u32, known: Known) -> Option<Plan> {
     let (previous, messages) = thread.live();
     // The answer about to be written is already there, empty.
     let messages = match messages.split_last() {
@@ -360,10 +407,13 @@ fn plan(thread: &Thread, auto: bool, keep: u32, known: Known) -> Option<(Option<
     };
     let count = split(messages, auto, keep, known);
     let through = messages[..count].last()?.id.clone();
-    let conversation = transcript(&messages[..count]);
-    let kept = transcript(&messages[count..]).len();
-    (known.tokens(conversation.len()) >= WORTH_IT).then(|| {
-        (previous.map(|c| c.summary.clone()), through, conversation, kept)
+    let (before, kept) = (weight(&messages[..count]), weight(&messages[count..]));
+    (known.tokens(before) >= WORTH_IT).then(|| Plan {
+        previous: previous.map(|c| c.summary.clone()),
+        through,
+        conversation: transcript(&messages[..count]),
+        before,
+        kept,
     })
 }
 
@@ -485,20 +535,22 @@ pub async fn context_usage(
     let window = window(&state, &endpoint, &model.model, 0).await;
     let known = state.known_context(&endpoint.id, &model.model);
     let setup = commands::setup(&app, &state, &thread_id, &endpoint, &model.model, Asked { web, files, agents, mode })?;
-    let store = state.store();
-    let thread = store.thread(&thread_id)?;
-    let request = runner::chat_history(setup.system, thread);
+    let thread = state.store().thread(&thread_id)?.clone();
+    let mut request = runner::chat_history(setup.system, &thread, |picture| Some(pictures::weight(picture)));
+    if runner::has_pictures(&request) && models::sees(&state, &endpoint, &model.model).await == Some(false) {
+        runner::take_pictures_away(&mut request);
+    }
     Ok(ContextUsage {
         used: known.tokens(size(&request, &setup.tools.specs())),
         window,
         limit: window.map(limit),
-        can_compact: plan(thread, false, window.unwrap_or(SMALL_WINDOW) / 4, known).is_some(),
+        can_compact: plan(&thread, false, window.unwrap_or(SMALL_WINDOW) / 4, known).is_some(),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use djinio_core::{CommandRun, ToolStep};
+    use djinio_core::{Attachment, CommandRun, ToolStep};
     use djinio_inference::ToolCall;
     use serde_json::json;
 
@@ -559,10 +611,11 @@ mod tests {
         assert!(plan(&thread, false, 1_000, KNOWN).is_none(), "an empty thread");
         let long = "word ".repeat(1_000);
         thread.messages = vec![Message::user("q1"), answer(&long), Message::user("q2"), answer("short")];
-        let (previous, through, text, kept) = plan(&thread, false, 1_000, KNOWN).unwrap();
-        assert_eq!((previous, through), (None, thread.messages[1].id.clone()));
-        assert!(text.contains("q1") && !text.contains("q2"));
-        assert!(kept > 0 && kept < 100);
+        let first = plan(&thread, false, 1_000, KNOWN).unwrap();
+        assert_eq!((first.previous, first.through), (None, thread.messages[1].id.clone()));
+        assert!(first.conversation.contains("q1") && !first.conversation.contains("q2"));
+        assert_eq!(first.before, first.conversation.len().into());
+        assert!(first.kept.bytes > 0 && first.kept.bytes < 100);
 
         thread.compactions.push(Compaction {
             id: "c".into(),
@@ -579,10 +632,28 @@ mod tests {
         let mut pending = answer("");
         pending.duration_ms = None;
         thread.messages.extend([Message::user("q3"), answer(&long), Message::user("q4"), pending]);
-        let (previous, through, text, _) = plan(&thread, true, 1_000, KNOWN).unwrap();
+        let Plan { previous, through, conversation: text, .. } = plan(&thread, true, 1_000, KNOWN).unwrap();
         assert_eq!(previous.as_deref(), Some("They said q1."));
         assert_eq!(through, thread.messages[5].id);
         assert!(text.contains("q2") && text.contains("q3") && !text.contains("q1") && !text.contains("q4"), "{text}");
+    }
+
+    #[test]
+    fn pictures_count_for_what_they_take() {
+        let picture = Attachment { file: "a.png".into(), width: 1568, height: 784 };
+        let shown = Message { attachments: vec![picture.clone(), picture], ..Message::user("") };
+        assert_eq!(transcript(std::slice::from_ref(&shown)), "### User\n[joined 2 pictures]\n\n\n");
+        let mut thread = Thread::new(None, None);
+        thread.messages = vec![shown.clone(), answer("Two cats."), Message::user("q2"), answer("short")];
+        let first = plan(&thread, false, 1_000, KNOWN).unwrap();
+        assert_eq!((first.before.pictures, first.kept.pictures), (3_136, 0), "worth it for the pictures alone");
+        thread.messages = vec![Message::user("q1"), answer("short"), shown, answer("Two cats.")];
+        assert_eq!(split(&thread.messages, false, 1_000, KNOWN), 4, "too heavy to stay as they are");
+        assert_eq!(split(&thread.messages, false, 4_000, KNOWN), 2);
+
+        let mut known = Known { window: Some(100_000), ..Known::default() };
+        known.learn(Size { bytes: 10_000, pictures: 1 }, Usage { prompt_tokens: 5_000, completion_tokens: 1 });
+        assert_eq!(known.tokens(3_500), 1_000, "nothing learned from a request with pictures");
     }
 
     #[test]
@@ -669,7 +740,7 @@ mod tests {
     #[test]
     fn the_size_of_a_request_counts_the_tools() {
         let messages = [ChatMessage::user("x".repeat(100))];
-        assert_eq!(size(&messages, &[]), 116);
-        assert!(size(&messages, &[ToolSpec::new("t", "d", json!({}))]) > 130);
+        assert_eq!(size(&messages, &[]), 116.into());
+        assert!(size(&messages, &[ToolSpec::new("t", "d", json!({}))]).bytes > 130);
     }
 }

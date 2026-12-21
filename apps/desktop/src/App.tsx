@@ -53,6 +53,19 @@ export default function App() {
   }, [ready]);
 
   useEffect(() => {
+    // A file dropped outside a message must not open in place of the app.
+    const stay = (event: DragEvent) => {
+      if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    };
+    window.addEventListener("dragover", stay);
+    window.addEventListener("drop", stay);
+    return () => {
+      window.removeEventListener("dragover", stay);
+      window.removeEventListener("drop", stay);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!welcomed) return; // the welcome screen has no sidebar
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isSidebarShortcut(e)) return;

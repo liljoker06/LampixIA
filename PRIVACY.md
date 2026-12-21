@@ -18,7 +18,7 @@ their own privacy policies apply.
 | What | Who it contacts | When | What is sent | How to turn it off |
 |---|---|---|---|---|
 | Update check | GitHub ([privacy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) | Once allowed on the first-launch screen: shortly after the app starts, then every 6 hours | A request for the latest version number | **Settings → Updates** |
-| Model hub and downloads | Hugging Face ([privacy](https://huggingface.co/privacy)) | When you open **Models**, search, open a model or download one (an image model comes with the files it needs) | Your search words and the model names. Your Hugging Face token, if you set one, goes to huggingface.co only | Don't use the hub |
+| Model hub and downloads | Hugging Face ([privacy](https://huggingface.co/privacy)) | When you open **Models**, search, open a model or download one (it comes with the files it needs to make or read pictures). Also when you join a picture to a message for a built-in model that can't read it yet, to look for the file it lacks | Your search words and the model names. Your Hugging Face token, if you set one, goes to huggingface.co only | Don't use the hub |
 | Hugging Face token | Hugging Face | Only if you set a token: when you save it, then once each time the app starts, to show whose account it is | The token | Remove the token in **Settings** |
 | Built-in llama.cpp | GitHub | When you open **Runtimes**, and when you install or update it | A request for the list of builds, then the download | Don't open **Runtimes** |
 | Built-in stable-diffusion.cpp, for image models | GitHub | When you install or update it in **Runtimes**, and with the first image model you download | The download only | Don't download image models |
@@ -40,6 +40,10 @@ cannot make the app reach your other devices.
 - The pictures you make are PNG files in the same folder, under `images`, one folder per
   thread. Deleting a thread deletes its pictures; the ones you saved elsewhere stay. The files
   don't contain the description you wrote.
+- The pictures you join to a message are kept in the same place, and go away with their thread
+  too. Djinio keeps a copy it makes smaller, without what the original file says of the place, the
+  date or the camera. It goes to the model you chose, on your computer, with each message of that
+  thread; the original stays as it is.
 - Your Hugging Face token, if you set one, is kept in your system's keychain (Windows
   Credential Manager, macOS Keychain, Secret Service on Linux).
 - To remove everything, uninstall the app and delete that folder; also the models folder if

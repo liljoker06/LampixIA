@@ -9,8 +9,8 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use djinio_core::{
-    AllowedCommand, EndedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Role, Thread, ThreadStatus,
-    ThreadSummary, local_now, system_prompt,
+    AllowedCommand, Attachment, EndedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Role, Thread,
+    ThreadStatus, ThreadSummary, local_now, system_prompt,
 };
 use djinio_git::RepoInfo;
 use djinio_i18n::{pick, tr};
@@ -226,13 +226,24 @@ pub fn send_message(
     auto_compact: Option<bool>,
     // What to ask of an image model.
     picture: Option<PictureOptions>,
+    // The pictures the user joined.
+    attachments: Option<Vec<pictures::Joined>>,
 ) -> CmdResult<SendResult> {
     let content = content.trim().to_owned();
-    if content.is_empty() {
+    let joined = attachments.unwrap_or_default();
+    if content.is_empty() && joined.is_empty() {
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     refuse_sub_agent(&state, &thread_id)?;
     if model.endpoint_id == models::IMAGES_ENDPOINT {
+        if !joined.is_empty() {
+            return Err(anyhow!(pick(
+                "This model makes pictures from words: it can't look at yours.",
+                "Ce modèle crée des images à partir de mots : il ne peut pas regarder les vôtres.",
+                "Este modelo crea imágenes a partir de palabras: no puede mirar las tuyas.",
+            ))
+            .into());
+        }
         return Ok(pictures::launch(&app, thread_id, content, picture)?);
     }
     let asked = Asked {
@@ -241,11 +252,14 @@ pub fn send_message(
         agents: agents.unwrap_or(false),
         mode: mode.unwrap_or_default(),
     };
+    let attachments = pictures::join(&state.data_dir, &thread_id, joined)?;
+    let (thread, kept) = (thread_id.clone(), attachments.clone());
     let launched = launch(
         &app,
         Launch {
             thread_id,
             content,
+            attachments,
             model,
             asked,
             effort: effort.unwrap_or_default(),
@@ -253,8 +267,11 @@ pub fn send_message(
             ended: Vec::new(),
             report: None,
         },
-    )?;
-    Ok(launched)
+    );
+    if launched.is_err() {
+        pictures::leave(&state.data_dir, &thread, &kept);
+    }
+    Ok(launched?)
 }
 
 /// Answers in a row that the end of a command may start, without a word from the user: a model
@@ -289,9 +306,9 @@ pub fn background_report(
     }
     let Some((content, ended)) = state.background.report(&thread_id) else { return Ok(None) };
     let asked = Asked { web, files: true, agents, mode };
-    let launched =
-        launch(&app, Launch { thread_id, content, model, asked, effort, auto_compact, ended, report: None })?;
-    Ok(Some(launched))
+    let attachments = Vec::new();
+    let report = Launch { thread_id, content, attachments, model, asked, effort, auto_compact, ended, report: None };
+    Ok(Some(launch(&app, report)?))
 }
 
 /// The user talks to the thread a sub-agent works for, not to the sub-agent: its report has
@@ -311,6 +328,7 @@ pub fn refuse_sub_agent(state: &AppState, thread_id: &str) -> anyhow::Result<()>
 pub struct Launch {
     pub thread_id: String,
     pub content: String,
+    pub attachments: Vec<Attachment>,
     pub model: ModelRef,
     pub asked: Asked,
     pub effort: Effort,
@@ -324,7 +342,7 @@ pub struct Launch {
 /// Adds the message to its thread and starts the answer in the background.
 pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
     let state = app.state::<AppState>();
-    let Launch { thread_id, content, model, asked, effort, auto_compact, ended, report } = launch;
+    let Launch { thread_id, content, attachments, model, asked, effort, auto_compact, ended, report } = launch;
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
     // Until the answer is registered as running, no worktree action may start in this thread.
     let _claim = worktrees::claim_for_answer(&thread_id)?;
@@ -335,14 +353,14 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         return Err(anyhow!(runner::already_running()));
     }
 
-    let (user_message, assistant_message, summary, history, root) = {
+    let (user_message, assistant_message, summary, asked_in, root) = {
         let mut store = state.store();
         let root = store.root(&thread_id)?.id.clone();
         let thread = store.thread_mut(&thread_id)?;
-        thread.title_from(&content);
-        let user_message = Message::ended(content, ended);
+        thread.title_from(if content.is_empty() { pick("Picture", "Image", "Imagen") } else { &content });
+        let user_message = Message { attachments, ..Message::ended(content, ended) };
         thread.messages.push(user_message.clone());
-        let history = runner::chat_history(setup.system, thread);
+        let asked_in = thread.clone();
         let mut assistant_message = Message::assistant(model.clone());
         assistant_message.plan = setup.tools.files && setup.tools.read_only;
         thread.messages.push(assistant_message.clone());
@@ -353,7 +371,7 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
 
         store.set_last_model(model.clone());
         store.save()?;
-        (user_message, assistant_message, summary, history, root)
+        (user_message, assistant_message, summary, asked_in, root)
     };
 
     if report.is_none() {
@@ -364,6 +382,9 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
     runs.insert(thread_id.clone(), cancel.clone());
     drop(runs);
 
+    // The lock is free by now: this reads the pictures.
+    let look = |picture: &Attachment| pictures::shown(&state.data_dir, &thread_id, picture);
+    let history = runner::chat_history(setup.system, &asked_in, look);
     let run = runner::Run {
         thread_id,
         message_id: assistant_message.id.clone(),

@@ -3,6 +3,9 @@
 //! after the other, each kept as soon as it is ready in `images/<thread>/` of the app's
 //! data folder. They go away with the thread.
 //!
+//! The pictures the user joins to a message are kept there too, for the models that can look
+//! at them.
+//!
 //! [`SCHEME`] serves them to the app, by thread and name, and nothing else: names are
 //! checked, never a path. A page written by a model can't reach it (see the CSP in
 //! `artifacts.rs`).
@@ -15,9 +18,12 @@ use std::{
 };
 
 use anyhow::{Context, anyhow};
-use djinio_core::{Message, ModelRef, Picture, PictureOptions, ThreadStatus};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use djinio_core::{Attachment, Message, ModelRef, Picture, PictureOptions, ThreadStatus};
 use djinio_i18n::{pick, tr};
+use djinio_inference::ChatPicture;
 use djinio_llama::{Canvas, Painter, Sketch, Stage};
+use serde::Deserialize;
 use tauri::{
     AppHandle, Manager, Runtime, State, UriSchemeContext, UriSchemeResponder,
     http::{Method, Request, Response, StatusCode, header},
@@ -40,6 +46,10 @@ use crate::{
 pub const SCHEME: &str = "picture";
 
 const MAX_COUNT: u32 = 8;
+/// Pictures one message may have.
+const MAX_JOINED: usize = 8;
+/// The app shrinks what the user joins: a picture is a megabyte or two.
+const MAX_BYTES: usize = 12 << 20;
 
 /// An answer an image model makes.
 struct Drawing {
@@ -231,6 +241,87 @@ fn sentence(text: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+// ------------------------------------------------------------------ joined to a message
+
+/// A picture the user joins to their message, as the app sends it.
+#[derive(Deserialize)]
+pub struct Joined {
+    /// A PNG or a JPEG, in base64.
+    data: String,
+    width: u32,
+    height: u32,
+}
+
+/// Keeps the pictures of a message about to be sent.
+pub fn join(data_dir: &Path, thread_id: &str, joined: Vec<Joined>) -> anyhow::Result<Vec<Attachment>> {
+    if joined.len() > MAX_JOINED {
+        return Err(anyhow!(tr!(
+            "A message can have {MAX_JOINED} pictures at most.",
+            "Un message peut avoir {MAX_JOINED} images au maximum.",
+            "Un mensaje puede tener {MAX_JOINED} imágenes como máximo.",
+        )));
+    }
+    let mut kept = Vec::new();
+    for picture in joined {
+        match join_one(data_dir, thread_id, &picture) {
+            Ok(attachment) => kept.push(attachment),
+            Err(error) => {
+                leave(data_dir, thread_id, &kept);
+                return Err(error);
+            }
+        }
+    }
+    Ok(kept)
+}
+
+fn join_one(data_dir: &Path, thread_id: &str, picture: &Joined) -> anyhow::Result<Attachment> {
+    let bytes = BASE64.decode(&picture.data).ok().filter(|bytes| bytes.len() <= MAX_BYTES);
+    let (bytes, extension) = bytes.and_then(|bytes| extension(&bytes).map(|kind| (bytes, kind))).ok_or_else(|| {
+        anyhow!(pick(
+            "This picture can't be joined: it is too big, or not a PNG or a JPEG.",
+            "Cette image ne peut pas être jointe : elle est trop lourde, ou n'est ni un PNG ni un JPEG.",
+            "Esta imagen no se puede adjuntar: pesa demasiado, o no es un PNG ni un JPEG.",
+        ))
+    })?;
+    let name = format!("{}.{extension}", djinio_core::new_id());
+    keep(&file(data_dir, thread_id, &name)?, &bytes)?;
+    Ok(Attachment { file: name, width: picture.width.max(1), height: picture.height.max(1) })
+}
+
+fn extension(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("jpg")
+    } else {
+        None
+    }
+}
+
+/// Deletes the pictures of a message that was not sent after all.
+pub fn leave(data_dir: &Path, thread_id: &str, attachments: &[Attachment]) {
+    for path in attachments.iter().filter_map(|a| file(data_dir, thread_id, &a.file).ok()) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// The picture as a model gets it. `None`: its file is no longer there.
+pub fn shown(data_dir: &Path, thread_id: &str, attachment: &Attachment) -> Option<ChatPicture> {
+    let bytes = fs::read(file(data_dir, thread_id, &attachment.file).ok()?).ok()?;
+    let url = format!("data:{};base64,{}", content_type(&attachment.file), BASE64.encode(bytes));
+    Some(ChatPicture { url: url.into(), tokens: tokens(attachment) })
+}
+
+/// What it takes in the model's context, without reading it.
+pub fn weight(attachment: &Attachment) -> ChatPicture {
+    ChatPicture { url: "".into(), tokens: tokens(attachment) }
+}
+
+/// Most models that see cut a picture in squares of 28 pixels or so, a token each.
+pub fn tokens(attachment: &Attachment) -> u32 {
+    (attachment.width.saturating_mul(attachment.height) / (28 * 28)).clamp(64, 4_096)
+}
+
 // ------------------------------------------------------------------ files
 
 /// Letters, digits and dashes: what ids are made of, and no path.
@@ -252,14 +343,19 @@ fn folder(data_dir: &Path, thread_id: &str) -> anyhow::Result<PathBuf> {
 }
 
 fn file(data_dir: &Path, thread_id: &str, name: &str) -> anyhow::Result<PathBuf> {
-    anyhow::ensure!(name.strip_suffix(".png").is_some_and(is_plain), missing());
+    let stem = name.strip_suffix(".png").or_else(|| name.strip_suffix(".jpg"));
+    anyhow::ensure!(stem.is_some_and(is_plain), missing());
     Ok(folder(data_dir, thread_id)?.join(name))
 }
 
-fn keep(path: &Path, png: &[u8]) -> anyhow::Result<()> {
+fn content_type(name: &str) -> &'static str {
+    if name.ends_with(".jpg") { "image/jpeg" } else { "image/png" }
+}
+
+fn keep(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let write = || {
         fs::create_dir_all(path.parent().unwrap_or(path))?;
-        fs::write(path, png)
+        fs::write(path, bytes)
     };
     write().with_context(|| {
         let path = path.display();
@@ -286,7 +382,7 @@ pub async fn picture_save(state: State<'_, AppState>, thread_id: String, file: S
         return Err(missing().into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        fs::read(&from).map_err(anyhow::Error::from).and_then(|png| keep(&path, &png))
+        fs::read(&from).map_err(anyhow::Error::from).and_then(|bytes| keep(&path, &bytes))
     })
     .await??;
     Ok(())
@@ -296,8 +392,8 @@ pub async fn picture_save(state: State<'_, AppState>, thread_id: String, file: S
 #[tauri::command]
 pub async fn picture_bytes(state: State<'_, AppState>, thread_id: String, file: String) -> CmdResult<ipc::Response> {
     let path = self::file(&state.data_dir, &thread_id, &file)?;
-    let png = tauri::async_runtime::spawn_blocking(move || fs::read(path)).await?.map_err(|_| missing())?;
-    Ok(ipc::Response::new(png))
+    let bytes = tauri::async_runtime::spawn_blocking(move || fs::read(path)).await?.map_err(|_| missing())?;
+    Ok(ipc::Response::new(bytes))
 }
 
 /// Answers a request on [`SCHEME`]. The webview writes the `/` between the thread and the
@@ -310,11 +406,11 @@ fn respond(data_dir: &Path, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     };
     let (status, body) = match request.method() == Method::GET {
         false => (StatusCode::METHOD_NOT_ALLOWED, None),
-        true => read().map_or((StatusCode::NOT_FOUND, None), |png| (StatusCode::OK, Some(png))),
+        true => read().map_or((StatusCode::NOT_FOUND, None), |bytes| (StatusCode::OK, Some(bytes))),
     };
     Response::builder()
         .status(status)
-        .header(header::CONTENT_TYPE, if body.is_some() { "image/png" } else { "text/plain" })
+        .header(header::CONTENT_TYPE, if body.is_some() { content_type(&path) } else { "text/plain" })
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         // Not kept by the webview: a deleted picture is gone.
         .header(header::CACHE_CONTROL, "no-store")
@@ -365,6 +461,38 @@ mod tests {
             assert_eq!((status, body.len()), (404, 0), "{path}");
         }
         fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn what_the_user_joins_is_kept_for_the_model_and_the_app() {
+        let data = std::env::temp_dir().join(format!("djinio-joined-{}", djinio_core::new_id()));
+        let picture = |bytes: &[u8]| Joined { data: BASE64.encode(bytes), width: 560, height: 280 };
+        let (png, jpg) = (b"\x89PNG\r\n\x1a\nrest".as_slice(), b"\xff\xd8\xff\xe0rest".as_slice());
+
+        let joined = join(&data, THREAD, vec![picture(png), picture(jpg)]).unwrap();
+        assert!(joined[0].file.ends_with(".png") && joined[1].file.ends_with(".jpg"));
+        let seen = shown(&data, THREAD, &joined[1]).unwrap();
+        assert_eq!((&*seen.url, seen.tokens), (&*format!("data:image/jpeg;base64,{}", BASE64.encode(jpg)), 200));
+        assert_eq!(weight(&joined[1]).tokens, 200);
+        let uri = format!("http://picture.localhost/{THREAD}%2F{}", joined[1].file);
+        let response = respond(&data, &Request::builder().uri(uri).body(Vec::new()).unwrap());
+        assert_eq!((response.headers()[header::CONTENT_TYPE].to_str().unwrap(), &**response.body()), ("image/jpeg", jpg));
+
+        let files = || fs::read_dir(data.join("images").join(THREAD)).unwrap().count();
+        assert!(join(&data, THREAD, vec![picture(png), picture(b"<svg/>")]).is_err());
+        assert!(join(&data, THREAD, (0..9).map(|_| picture(png)).collect()).is_err());
+        assert!(join(&data, "../elsewhere", vec![picture(png)]).is_err());
+        assert_eq!(files(), 2, "nothing stays of a message that was refused");
+        leave(&data, THREAD, &joined);
+        assert_eq!((files(), shown(&data, THREAD, &joined[0])), (0, None));
+        fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn a_picture_weighs_what_its_size_says() {
+        let tokens = |width, height| tokens(&Attachment { file: "a.png".into(), width, height });
+        assert_eq!((tokens(10, 10), tokens(1568, 882)), (64, 1_764));
+        assert_eq!(tokens(u32::MAX, u32::MAX), 4_096);
     }
 
     #[test]

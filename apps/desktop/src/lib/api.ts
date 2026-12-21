@@ -12,6 +12,7 @@ import type {
   HubHits,
   HubKind,
   HubModel,
+  JoinedPicture,
   LocalModels,
   Mode,
   ModelRef,
@@ -23,6 +24,7 @@ import type {
   RuntimeVariants,
   SendResult,
   ServerInfo,
+  Sight,
   Snapshot,
   SortBy,
   Target,
@@ -63,7 +65,8 @@ export const api = {
    *  `mode`: what it may do there, and when it asks first;
    *  `effort`: how hard a reasoning model thinks first (off: it answers straight away);
    *  `autoCompact`: whether the conversation may be compacted when it fills the model's context;
-   *  `picture`: what to ask of an image model, `null` for one that writes. */
+   *  `picture`: what to ask of an image model, `null` for one that writes;
+   *  `attachments`: the pictures the user joined. */
   sendMessage: (
     threadId: string,
     content: string,
@@ -76,6 +79,7 @@ export const api = {
       effort: Effort;
       autoCompact: boolean;
       picture: PictureOptions | null;
+      attachments: JoinedPicture[];
     },
   ) => invoke<SendResult>("send_message", { threadId, content, model, ...options }),
   /** Summarises the beginning of the conversation for the model; answers when it is over (or stopped). */
@@ -114,10 +118,10 @@ export const api = {
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),
 
-  // Pictures made by an image model, served under `convertFileSrc("{thread}/{file}", "picture")`
+  // Pictures of a thread, made by an image model or joined by the user, served under `convertFileSrc("{thread}/{file}", "picture")`
   pictureSave: (threadId: string, file: string, path: string) =>
     invoke<void>("picture_save", { threadId, file, path }),
-  /** The PNG itself, for the clipboard. */
+  /** The file itself, for the clipboard. */
   pictureBytes: (threadId: string, file: string) => invoke<ArrayBuffer>("picture_bytes", { threadId, file }),
 
   // Hardware and model hub
@@ -142,8 +146,9 @@ export const api = {
   // (installing an image model brings what goes with it, engine included)
   modelInstall: (repoId: string, quant: string, target: Target) =>
     invoke<string>("model_install", { repoId, quant, target }),
-  /** Downloads what an installed image model lacks to run. */
+  /** Downloads what an installed model lacks: an image model to run, the others to read pictures. */
   modelComplete: (modelId: string) => invoke<string>("model_complete", { modelId }),
+  modelSight: (model: ModelRef) => invoke<Sight>("model_sight", { model }),
   localModels: () => invoke<LocalModels>("local_models"),
   modelDelete: (target: Target, id: string) => invoke<void>("model_delete", { target, id }),
   serverStatus: () => invoke<ServerInfo | null>("server_status"),

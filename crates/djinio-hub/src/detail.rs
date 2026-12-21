@@ -36,6 +36,8 @@ pub struct ModelDetail {
     pub variants: Vec<Variant>,
     /// Shape of the model, read from the first GGUF header (`None` if unreadable).
     pub meta: Option<GgufMeta>,
+    /// The file that lets the model look at pictures, next to its weights ("mmproj").
+    pub projector: Option<RemoteFile>,
 }
 
 /// Download URL of a file in a Hugging Face repository.
@@ -79,6 +81,7 @@ pub async fn model_detail(client: &reqwest::Client, repo: &str, token: Option<&s
     let siblings = std::mem::take(&mut model.siblings);
     let summary = model.into_summary();
     let variants = group_variants(&siblings);
+    let projector = pick_projector(&siblings);
 
     // Every quantization shares the same shape: read the smallest header that
     // describes a model (a repo may also hold adapters with a model-like name).
@@ -95,7 +98,7 @@ pub async fn model_detail(client: &reqwest::Client, repo: &str, token: Option<&s
             _ => {}
         }
     }
-    Ok(ModelDetail { summary, variants, meta })
+    Ok(ModelDetail { summary, variants, meta, projector })
 }
 
 /// Reads the GGUF header with a range request: half a megabyte instead of gigabytes.
@@ -123,6 +126,32 @@ fn is_auxiliary(path: &str) -> bool {
     is_drafter_file(path) || ["mmproj", "imatrix", "lora", "adapter"].iter().any(|w| file.contains(w))
 }
 
+/// The projector to download, when the repository has some: they differ by their precision
+/// only. Q8 sees as well as the full one at half the size; F16 is what most have.
+fn pick_projector(siblings: &[ApiSibling]) -> Option<RemoteFile> {
+    const PREFERRED: [&str; 3] = ["q8_0", "f16", "bf16"];
+    let rank = |path: &str| {
+        let label = quant_label(path.rsplit('/').next().unwrap_or(path)).to_ascii_lowercase();
+        PREFERRED.iter().position(|quant| *quant == label).unwrap_or(PREFERRED.len())
+    };
+    siblings
+        .iter()
+        .filter(|s| {
+            let file = s.rfilename.rsplit('/').next().unwrap_or(&s.rfilename).to_ascii_lowercase();
+            file.contains("mmproj") && file.ends_with(".gguf")
+        })
+        .min_by_key(|s| (rank(&s.rfilename), s.size))
+        .map(remote_file)
+}
+
+fn remote_file(sibling: &ApiSibling) -> RemoteFile {
+    RemoteFile {
+        path: sibling.rfilename.clone(),
+        size: sibling.size.unwrap_or(0),
+        sha256: sibling.lfs.as_ref().and_then(|lfs| lfs.sha256.clone()),
+    }
+}
+
 /// The small "drafter" models of speculative decoding (draft, MTP, DFlash, EAGLE…):
 /// shipped next to the model, they are not a model to chat with.
 pub(crate) fn is_drafter_file(path: &str) -> bool {
@@ -147,11 +176,7 @@ pub(crate) fn group_variants(siblings: &[ApiSibling]) -> Vec<Variant> {
     let mut groups: BTreeMap<String, Vec<RemoteFile>> = BTreeMap::new();
     for s in siblings.iter().filter(|s| s.rfilename.ends_with(".gguf") && !is_auxiliary(&s.rfilename)) {
         let stem = s.rfilename.trim_end_matches(".gguf");
-        groups.entry(strip_split_suffix(stem).to_owned()).or_default().push(RemoteFile {
-            path: s.rfilename.clone(),
-            size: s.size.unwrap_or(0),
-            sha256: s.lfs.as_ref().and_then(|l| l.sha256.clone()),
-        });
+        groups.entry(strip_split_suffix(stem).to_owned()).or_default().push(remote_file(s));
     }
 
     let mut variants: Vec<Variant> = groups
@@ -212,6 +237,19 @@ mod tests {
         let summary: Vec<_> = variants.iter().map(|v| (v.quant.as_str(), v.size, v.files.len())).collect();
         assert_eq!(summary, [("Q4_K_M", 25, 1), ("Q8_0", 50, 2)]);
         assert!(variants[1].files[0].path.contains("00001-of"));
+    }
+
+    #[test]
+    fn picks_the_file_that_lets_the_model_see() {
+        let pick = |names: &[&str]| {
+            let files: Vec<_> = names.iter().map(|name| sibling(name, 5)).collect();
+            pick_projector(&files).map(|file| file.path)
+        };
+        assert_eq!(pick(&["mmproj-BF16.gguf", "mmproj-F16.gguf", "mmproj-F32.gguf", "a-Q8_0.gguf"]).unwrap(), "mmproj-F16.gguf");
+        assert_eq!(pick(&["m/Qwen.mmproj-f16.gguf", "m/Qwen.mmproj-Q8_0.gguf"]).unwrap(), "m/Qwen.mmproj-Q8_0.gguf");
+        assert_eq!(pick(&["mmproj-model.gguf"]).unwrap(), "mmproj-model.gguf");
+        assert_eq!(pick(&["mmproj-Muse-30B-BF16.gguf", "mmproj-Muse-30B-Q4_K_M.gguf"]).unwrap(), "mmproj-Muse-30B-BF16.gguf");
+        assert_eq!(pick(&["a-Q8_0.gguf", "mmproj.md"]), None);
     }
 
     #[test]

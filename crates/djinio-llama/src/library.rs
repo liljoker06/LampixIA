@@ -51,8 +51,17 @@ pub struct LocalModel {
     pub params: Option<u64>,
     /// The original model it comes from, "org/name".
     pub base_model: Option<String>,
+    /// What it looks at pictures with, when it was downloaded too.
+    pub projector: Option<Projector>,
     /// Milliseconds since the Unix epoch.
     pub installed_at: u64,
+}
+
+/// The file that lets a model look at pictures ("mmproj").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Projector {
+    pub path: PathBuf,
+    pub size: u64,
 }
 
 impl LocalModel {
@@ -92,6 +101,8 @@ struct Manifest {
     params: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    projector: Option<ManifestFile>,
     installed_at: u64,
 }
 
@@ -312,6 +323,68 @@ impl Library {
         self.download(client, order, token, progress, cancel).await
     }
 
+    /// Downloads what lets an installed model look at pictures, unless it is already there.
+    pub async fn install_projector(
+        &self,
+        client: &reqwest::Client,
+        model: &LocalModel,
+        file: &RemoteFile,
+        token: Option<&str>,
+        progress: &(dyn Fn(Progress) + Send + Sync),
+        cancel: &Cancel,
+    ) -> Result<LocalModel> {
+        let (id, repo) = (&model.id, &model.repo);
+        check_id(id)?;
+        let root = self.root();
+        let dir = root.join(id);
+        let name = repo.rsplit('/').next().unwrap_or(repo);
+        let _turn = self.turn(id, name, progress, cancel).await?;
+        let gone = || {
+            Error::Invalid(tr!("model not found: {id}", "modèle introuvable : {id}", "modelo no encontrado: {id}"))
+        };
+        let installed = self.load(&dir).ok_or_else(gone)?;
+        if installed.projector.is_some() {
+            return Ok(installed);
+        }
+        let dest = dir.join(relative_path(&file.path)?);
+        crate::storage::ensure_space(
+            &root,
+            crate::storage::left_to_download(std::slice::from_ref(&dest), &[file.size]),
+        )?;
+        let mut meter = Meter::new(
+            progress,
+            tr!(
+                "Downloading what {name} needs to read pictures…",
+                "Téléchargement de ce qu'il faut à {name} pour lire les images…",
+                "Descargando lo que {name} necesita para leer imágenes…",
+            ),
+            (file.size > 0).then_some(file.size),
+        );
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent).await.map_err(io_err(creating(parent)))?;
+        }
+        let url = self.address(repo, None, &file.path);
+        let spec = FileSpec {
+            token: djinio_hub::token_for(&url, token),
+            url,
+            dest: &dest,
+            size: Some(file.size),
+            sha256: file.sha256.as_deref(),
+            repo: Some(repo),
+        };
+        download::fetch(client, &spec, &mut meter, cancel).await?;
+
+        // Read again: the manifest says everything else of the model.
+        let path = manifest_path(&dir);
+        let text = std::fs::read_to_string(&path).map_err(|_| gone())?;
+        let mut manifest: Manifest = serde_json::from_str(&text).map_err(|_| gone())?;
+        manifest.projector =
+            Some(ManifestFile { path: file.path.clone(), size: file.size, sha256: file.sha256.clone() });
+        let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
+        write_atomic(&path, &bytes).await?;
+        self.load(&dir).ok_or_else(gone)
+    }
+
     /// Checks that an image model fits on the drive along with its pieces, before the first
     /// of them is downloaded. `model`: its repository and version, unless it is already there.
     pub fn room_for(&self, family: &Family, model: Option<(&str, &Variant)>) -> Result<()> {
@@ -458,6 +531,7 @@ impl Library {
             kind: Some(order.kind),
             params: order.params,
             base_model: order.base_model,
+            projector: None,
             installed_at: djinio_core::now_ms(),
         };
         let bytes = serde_json::to_vec_pretty(&manifest).expect("serializable");
@@ -529,8 +603,13 @@ impl Library {
             let known = meta.as_ref().and_then(|meta| meta.architecture.clone());
             ModelKind::of(None, known.or_else(|| read(&path)).as_deref())
         });
+        let projector = manifest.projector.and_then(|file| {
+            let path = dir.join(relative_path(&file.path).ok()?);
+            path.is_file().then_some(Projector { path, size: file.size })
+        });
         Some(LocalModel {
             kind,
+            projector,
             id: dir.file_name()?.to_string_lossy().into_owned(),
             repo: manifest.repo,
             quant: manifest.quant,
@@ -657,6 +736,7 @@ mod tests {
             kind: None,
             params: Some(135_000_000),
             base_model: None,
+            projector: None,
             installed_at: 42,
         };
         std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -703,6 +783,7 @@ mod tests {
                 kind: Some(kind),
                 params: None,
                 base_model: base_model.map(str::to_owned),
+                projector: None,
                 installed_at: 42,
             };
             std::fs::write(library.root().join(&id).join(MANIFEST), serde_json::to_vec(&manifest).unwrap()).unwrap();
@@ -772,6 +853,45 @@ mod tests {
         let error = library.install_part(&client, &part, None, &progress, &cancel).await.unwrap_err();
         assert!(matches!(error, Error::Checksum { .. }), "{error}");
         assert_eq!(find_part(&library.list().unwrap(), &part), None);
+    }
+
+    /// A model installed before Djinio knew of pictures learns to look at them.
+    #[tokio::test]
+    async fn what_a_model_sees_with_comes_next_to_it() {
+        use crate::testutil::{FakeServer, payload, sha256_hex};
+        let (weights, eyes) = (payload(90_000), payload(30_000));
+        let file = |path: &str, body: &[u8]| RemoteFile {
+            path: path.into(),
+            size: body.len() as u64,
+            sha256: Some(sha256_hex(body)),
+        };
+        let summary = sample_summary();
+        let address = |path: &str| format!("/{}/resolve/main/{path}", summary.id);
+        let server = FakeServer::start(
+            [(&*address("m-Q4_K_M.gguf"), weights.clone()), (&*address("mmproj-F16.gguf"), eyes.clone())],
+            false,
+        );
+        let mut library = Library::new(&temp_dir("library-projector"));
+        library.origin = Some(server.url(""));
+        let client = reqwest::Client::new();
+        let (progress, cancel) = (|_: Progress| {}, Cancel::default());
+        let variant =
+            Variant { quant: "Q4_K_M".into(), files: vec![file("m-Q4_K_M.gguf", &weights)], size: weights.len() as u64 };
+
+        let model = library.install(&client, &summary, &variant, None, None, &progress, &cancel).await.unwrap();
+        assert_eq!(model.projector, None);
+        let projector = file("mmproj-F16.gguf", &eyes);
+        for _ in 0..2 {
+            let sees = library.install_projector(&client, &model, &projector, None, &progress, &cancel).await.unwrap();
+            let found = sees.projector.clone().unwrap();
+            assert_eq!((found.size, std::fs::read(&found.path).unwrap()), (30_000, eyes.clone()));
+            assert_eq!(sees, LocalModel { projector: Some(found), ..model.clone() }, "the rest stays as it was");
+            assert_eq!(library.list().unwrap(), [sees]);
+        }
+        assert_eq!(server.requests(), 2, "once each");
+
+        std::fs::remove_file(library.root().join(&model.id).join("mmproj-F16.gguf")).unwrap();
+        assert_eq!(library.get(&model.id).unwrap(), Some(model), "deleted by hand: it no longer sees");
     }
 
     #[tokio::test]

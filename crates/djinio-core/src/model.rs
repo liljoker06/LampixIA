@@ -99,6 +99,18 @@ pub struct Message {
     /// The commands whose end this message tells the model: the app wrote it, not the user.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ended: Vec<EndedCommand>,
+    /// The pictures the user joined to their message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+
+/// A picture joined to a message, kept in the app's data folder with its thread.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A command that ran in the background and ended by itself.
@@ -278,6 +290,7 @@ impl Message {
             pictures: Vec::new(),
             drawing: None,
             ended: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 

@@ -996,6 +996,7 @@ name = "djinio-desktop"
 version = "0.1.8"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "djinio-core",
  "djinio-git",
  "djinio-hardware",

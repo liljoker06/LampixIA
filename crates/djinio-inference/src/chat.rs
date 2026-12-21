@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use futures_util::StreamExt;
 use djinio_i18n::{pick, tr};
 use serde::{Deserialize, Serialize};
@@ -28,11 +30,22 @@ pub struct ChatMessage {
     /// The call a `tool` message answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// Pictures to look at (user messages only).
+    #[serde(skip)]
+    pub pictures: Vec<ChatPicture>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatPicture {
+    /// A `data:` URL, the one form every local server takes.
+    pub url: Arc<str>,
+    /// About how many tokens it takes in the model's context.
+    pub tokens: u32,
 }
 
 impl ChatMessage {
     fn new(role: ChatRole, content: impl Into<String>) -> Self {
-        Self { role, content: content.into(), tool_calls: Vec::new(), tool_call_id: None }
+        Self { role, content: content.into(), tool_calls: Vec::new(), tool_call_id: None, pictures: Vec::new() }
     }
 
     pub fn system(content: impl Into<String>) -> Self {
@@ -142,8 +155,8 @@ pub struct ChatOptions<'a> {
 /// `on_event` as they arrive; the calls the model made come back in the outcome,
 /// once the stream has ended. With no tools, the request carries no `tools` key.
 ///
-/// A server or model that refuses tools gives [`Error::ToolsUnsupported`]: the
-/// caller can ask again without them.
+/// A server or model that refuses tools gives [`Error::ToolsUnsupported`], and one that
+/// can't see [`Error::PicturesUnsupported`]: the caller can ask again without them.
 ///
 /// Dropping the future closes the connection, which stops the generation on
 /// servers that watch for it (Ollama, llama.cpp, vLLM).
@@ -172,6 +185,7 @@ pub async fn chat_stream_with(
     mut on_event: impl FnMut(ChatEvent),
 ) -> Result<ChatOutcome> {
     let tools_sent = !options.tools.is_empty();
+    let pictures_sent = messages.iter().any(|message| !message.pictures.is_empty());
     let thinking = thinking_fields(endpoint.kind, options.thinking);
     let first = send(client, endpoint, model, messages, options, &thinking, &mut on_event).await;
     let result = match first {
@@ -181,7 +195,7 @@ pub async fn chat_stream_with(
         other => other,
     };
     result.map_err(|sent| match sent {
-        Sent::Refused(error) => refusal(error, tools_sent),
+        Sent::Refused(error) => refusal(error, tools_sent, pictures_sent),
         Sent::Failed(error) => error,
     })
 }
@@ -230,7 +244,7 @@ fn request_body(model: &str, messages: &[ChatMessage], tools: &[ToolSpec]) -> se
     // The usage comes in a last chunk: it tells how full the model's context is.
     let mut body = serde_json::json!({
         "model": model,
-        "messages": messages,
+        "messages": messages.iter().map(as_sent).collect::<Vec<_>>(),
         "stream": true,
         "stream_options": { "include_usage": true },
     });
@@ -238,6 +252,19 @@ fn request_body(model: &str, messages: &[ChatMessage], tools: &[ToolSpec]) -> se
         body["tools"] = serde_json::json!(tools);
     }
     body
+}
+
+/// A message with pictures is a list of parts. The pictures come first: that is how models
+/// learned to read them.
+fn as_sent(message: &ChatMessage) -> serde_json::Value {
+    use serde_json::json;
+    let mut sent = json!(message);
+    if !message.pictures.is_empty() {
+        let pictures = message.pictures.iter().map(|p| json!({ "type": "image_url", "image_url": { "url": &*p.url } }));
+        let text = (!message.content.is_empty()).then(|| json!({ "type": "text", "text": message.content }));
+        sent["content"] = pictures.chain(text).collect();
+    }
+    sent
 }
 
 /// The request fields that set how much the model thinks, in each server's dialect
@@ -408,23 +435,36 @@ fn handle_payload(
 /// llama.cpp, vLLM), 422 (validation), 404/500/501 (some others).
 const REFUSAL_STATUSES: [u16; 5] = [400, 404, 422, 500, 501];
 
-/// Tells a refusal of the tools apart from other errors, so the caller can ask
-/// again without them: only when tools were sent and the server's message is
+/// Tells a refusal of the tools or of the pictures apart from other errors, so the caller can
+/// ask again without them: only when some were sent and the server's message is
 /// about them ("… does not support tools", "tools param requires --jinja flag",
 /// "\"auto\" tool choice requires --enable-auto-tool-choice"…). A message about
 /// tool call ids is about the conversation sent, not about tools support.
-fn refusal(error: Error, tools_sent: bool) -> Error {
+fn refusal(error: Error, tools_sent: bool, pictures_sent: bool) -> Error {
     // "Too long" can mention the tools' tokens: taking the tools away is not the answer.
-    if !tools_sent || error.is_too_long() {
+    if error.is_too_long() {
         return error;
     }
     match error {
-        Error::Status { status, message } if REFUSAL_STATUSES.contains(&status) && about_tools(&message) => {
+        Error::Status { status, message } if !REFUSAL_STATUSES.contains(&status) => Error::Status { status, message },
+        Error::Status { message, .. } | Error::Server(message) if pictures_sent && cannot_see(&message) => {
+            Error::PicturesUnsupported(message)
+        }
+        Error::Status { message, .. } | Error::Server(message) if tools_sent && about_tools(&message) => {
             Error::ToolsUnsupported(message)
         }
-        Error::Server(message) if about_tools(&message) => Error::ToolsUnsupported(message),
         other => other,
     }
+}
+
+/// "image input is not supported - hint: … you may need to provide the mmproj" (llama.cpp),
+/// "Model does not support images" (LM Studio), "… is not a multimodal model" (vLLM), "this
+/// model is missing data required for image input" (Ollama). Not a picture it failed to read.
+fn cannot_see(message: &str) -> bool {
+    let message = message.to_lowercase();
+    let mentions = ["image", "vision", "multimodal", "mmproj"].iter().any(|word| message.contains(word));
+    let refuses = ["not support", "unsupported", "not a multimodal", "mmproj", "missing data required", "at most 0 "];
+    mentions && refuses.iter().any(|words| message.contains(words))
 }
 
 fn about_tools(message: &str) -> bool {
@@ -672,6 +712,7 @@ mod tests {
     #[test]
     fn tells_a_refusal_of_tools_apart() {
         let status = |status, message: &str| Error::Status { status, message: message.into() };
+        let refusal = |error, tools_sent| super::refusal(error, tools_sent, false);
         let refused = |error| matches!(error, Error::ToolsUnsupported(_));
 
         // Ollama, llama.cpp without --jinja, vLLM without a tool parser.
@@ -694,6 +735,41 @@ mod tests {
         assert!(!refused(refusal(status(500, "error parsing tool call: raw='{\"path\": \"a'"), true)));
         assert!(!refused(refusal(status(400, "exceeds the context size: 900 tokens of tools"), true)));
         assert!(!refused(refusal(Error::Invalid("tool".into()), true)));
+    }
+
+    #[test]
+    fn tells_a_refusal_of_the_pictures_apart() {
+        let status = |status, message: &str| Error::Status { status, message: message.into() };
+        let blind = |error| matches!(refusal(error, true, true), Error::PicturesUnsupported(_));
+
+        assert!(blind(status(500, "image input is not supported - hint: if this is unexpected, you may need to provide the mmproj")));
+        assert!(blind(status(400, "Model does not support images. Please use a model that does.")));
+        assert!(blind(status(400, "At most 0 image(s) may be provided in one prompt.")));
+        assert!(blind(status(400, "Qwen/Qwen3-8B is not a multimodal model")));
+        assert!(blind(Error::Server("this model is missing data required for image input".into())));
+
+        // A picture it could not read, too many of them, tools, and no pictures at all.
+        assert!(!blind(status(400, "failed to decode image bytes")));
+        assert!(!blind(status(400, "At most 4 image(s) may be provided in one prompt.")));
+        assert!(!blind(status(401, "image input is not supported")));
+        assert!(!blind(status(400, "the request exceeds the context size: image input is not supported")));
+        assert!(matches!(refusal(status(400, "m does not support tools"), true, true), Error::ToolsUnsupported(_)));
+        let without = refusal(status(500, "image input is not supported"), true, false);
+        assert!(matches!(without, Error::Status { status: 500, .. }));
+    }
+
+    #[test]
+    fn pictures_go_before_the_words() {
+        let picture = ChatPicture { url: "data:image/png;base64,AAAA".into(), tokens: 64 };
+        let look = |text: &str| ChatMessage { pictures: vec![picture.clone()], ..ChatMessage::user(text) };
+        let body = request_body("m", &[ChatMessage::user("hi"), look("What is it?"), look("")], &[]);
+        let sent = json!({ "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } });
+        assert_eq!(body["messages"][0], json!({ "role": "user", "content": "hi" }), "plain text stays plain");
+        assert_eq!(
+            body["messages"][1],
+            json!({ "role": "user", "content": [sent, { "type": "text", "text": "What is it?" }] })
+        );
+        assert_eq!(body["messages"][2], json!({ "role": "user", "content": [sent] }));
     }
 
     #[test]

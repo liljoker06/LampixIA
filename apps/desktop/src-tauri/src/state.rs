@@ -33,6 +33,8 @@ pub struct ServerInfo {
     pub context: u32,
     pub gpu_layers: u32,
     pub port: u16,
+    /// Whether it can look at the pictures joined to a message.
+    pub sees: bool,
 }
 
 /// The built-in server at work: one model at a time, whatever it makes.
@@ -72,6 +74,8 @@ pub struct Loaded {
     pub painter: Option<Painter>,
     /// The installed models whose files it reads: the model itself, and its pieces.
     pub files_of: Vec<String>,
+    /// The model came with the file to read pictures, but the engine could not use it.
+    pub sight_failed: bool,
 }
 
 /// The Hugging Face token, read from the keychain once, and whose account it is.
@@ -109,6 +113,8 @@ pub struct AppState {
     pub web: Web,
     /// Models whose server refused tools during this session, by endpoint id and name.
     no_tools: Mutex<HashSet<(String, String)>>,
+    /// The same for pictures.
+    blind: Mutex<HashSet<(String, String)>>,
     /// What this session learned of each model's context, by endpoint id and name.
     contexts: Mutex<HashMap<(String, String), Known>>,
     /// Changes to project files waiting for the user's decision.
@@ -146,6 +152,7 @@ impl AppState {
                 " (+https://github.com/liljoker06/djinio)"
             ))?,
             no_tools: Mutex::default(),
+            blind: Mutex::default(),
             contexts: Mutex::default(),
             approvals: Approvals::default(),
             background: Background::default(),
@@ -159,6 +166,15 @@ impl AppState {
 
     pub fn can_use_tools(&self, endpoint_id: &str, model: &str) -> bool {
         !lock(&self.no_tools).contains(&(endpoint_id.to_owned(), model.to_owned()))
+    }
+
+    /// Remembers that this model's server refused pictures.
+    pub fn forget_sight(&self, endpoint_id: &str, model: &str) {
+        lock(&self.blind).insert((endpoint_id.to_owned(), model.to_owned()));
+    }
+
+    pub fn is_blind(&self, endpoint_id: &str, model: &str) -> bool {
+        lock(&self.blind).contains(&(endpoint_id.to_owned(), model.to_owned()))
     }
 
     pub fn known_context(&self, endpoint_id: &str, model: &str) -> Known {

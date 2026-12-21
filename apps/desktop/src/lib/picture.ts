@@ -87,22 +87,26 @@ export function pictureOptions(): PictureOptions {
 /** Where the webview reads a picture of a thread. */
 export const pictureUrl = (threadId: string, file: string) => convertFileSrc(`${threadId}/${file}`, "picture");
 
+/** The pictures made are PNG files, some of those the user joins are JPEG ones. */
+const extensionOf = (file: string) => (file.endsWith(".jpg") ? "jpg" : "png");
+
 /** A file name from the description: "a red boat at dawn 2.png". */
-function fileName(prompt: string, number: number): string {
+function fileName(prompt: string, number: number, extension: string): string {
   // Without what Windows refuses in a name, line breaks included.
   const words = prompt.replace(/[\p{Cc}<>:"/\\|?*]+/gu, " ").replace(/\s+/g, " ").trim();
   const letters = [...words];
   const short = letters.length <= 60 ? words : letters.slice(0, 60).join("").replace(/\s+\S*$/, "");
   const name = short.replace(/[. ]+$/, "") || i18n().t("picture.fileName");
-  return `${name}${number > 1 ? ` ${number}` : ""}.png`;
+  return `${name}${number > 1 ? ` ${number}` : ""}.${extension}`;
 }
 
 /** Asks where, then writes the picture there; `false` when the user gave up. */
 export async function savePicture(threadId: string, file: string, prompt: string, number: number): Promise<boolean> {
+  const extension = extensionOf(file);
   const path = await save({
     title: i18n().t("picture.saveAs"),
-    defaultPath: fileName(prompt, number),
-    filters: [{ name: "PNG", extensions: ["png"] }],
+    defaultPath: fileName(prompt, number, extension),
+    filters: [{ name: extension === "jpg" ? "JPEG" : "PNG", extensions: [extension] }],
   });
   if (!path) return false;
   await api.pictureSave(threadId, file, path);
@@ -112,8 +116,25 @@ export async function savePicture(threadId: string, file: string, prompt: string
 /** Some webviews (on Linux) can't put a picture in the clipboard. */
 export const canCopyPictures = typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";
 
+/** The one kind of picture a clipboard takes. */
+async function toPng(picture: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(picture);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return new Promise((resolve, reject) =>
+    canvas.toBlob((png) => (png ? resolve(png) : reject(new Error("no PNG"))), "image/png"),
+  );
+}
+
 export async function copyPicture(threadId: string, file: string): Promise<void> {
   // The bytes go in as a promise: the clipboard only opens while the click is fresh.
-  const png = api.pictureBytes(threadId, file).then((bytes) => new Blob([bytes], { type: "image/png" }));
+  const png = api
+    .pictureBytes(threadId, file)
+    .then((bytes) =>
+      extensionOf(file) === "png" ? new Blob([bytes], { type: "image/png" }) : toPng(new Blob([bytes], { type: "image/jpeg" })),
+    );
   await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }

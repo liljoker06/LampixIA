@@ -3,6 +3,7 @@
 
 mod chat;
 mod endpoint;
+mod sight;
 mod sse;
 mod tools;
 mod window;
@@ -10,12 +11,13 @@ mod window;
 use djinio_i18n::{pick, tr};
 
 pub use chat::{
-    ChatEvent, ChatMessage, ChatOptions, ChatOutcome, ChatRole, Effort, Thinking, Usage, chat_stream,
+    ChatEvent, ChatMessage, ChatOptions, ChatOutcome, ChatPicture, ChatRole, Effort, Thinking, Usage, chat_stream,
     chat_stream_tools, chat_stream_with,
 };
 pub use endpoint::{
     Endpoint, EndpointStatus, RuntimeKind, default_endpoints, discover, list_models, probe,
 };
+pub use sight::sees_pictures;
 pub use tools::{ToolCall, ToolSpec};
 pub use window::{context_window, preload};
 
@@ -30,6 +32,9 @@ pub enum Error {
     /// The server or the model refused the tools sent with the request; the
     /// server's own message. Asking again without tools works.
     ToolsUnsupported(String),
+    /// The model can't look at the pictures of the conversation; the server's own message.
+    /// Asking again without them works.
+    PicturesUnsupported(String),
 }
 
 impl std::fmt::Display for Error {
@@ -56,6 +61,11 @@ impl std::fmt::Display for Error {
                 "this model can't use tools: {message}",
                 "ce modèle ne sait pas utiliser d'outils : {message}",
                 "este modelo no puede usar herramientas: {message}",
+            ),
+            Self::PicturesUnsupported(message) => tr!(
+                "this model can't read pictures: {message}",
+                "ce modèle ne sait pas lire les images : {message}",
+                "este modelo no puede leer imágenes: {message}",
             ),
         };
         f.write_str(&text)

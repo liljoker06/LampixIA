@@ -9,6 +9,7 @@ import type {
   Decision,
   DrawingProgress,
   EndpointStatus,
+  JoinedPicture,
   Message,
   Mode,
   ModelRef,
@@ -67,8 +68,11 @@ export interface AppState {
   newDraft(projectId?: string | null): void;
   pickProject(): Promise<void>;
   removeProject(projectId: string): Promise<void>;
-  /** `picture`: what to ask of an image model, when it isn't the choice made in the message box. */
-  send(content: string, picture?: PictureOptions): Promise<boolean>;
+  /**
+   * `attachments`: the pictures the user joined.
+   * `picture`: what to ask of an image model, when it isn't the choice made in the message box.
+   */
+  send(content: string, attachments?: JoinedPicture[], picture?: PictureOptions): Promise<boolean>;
   /** Tells a thread's model that its commands in the background ended: it answers, when it can. */
   report(threadId: string): Promise<void>;
   stop(): Promise<void>;
@@ -516,7 +520,7 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
-  async send(content, asked) {
+  async send(content, attachments = [], asked) {
     const { model, selectedId, draftProjectId } = get();
     if (!model) {
       get().notify(i18n().t("chat.noModelChosen"));
@@ -562,6 +566,7 @@ export const useApp = create<AppState>((set, get) => ({
           effort: useMode.getState().effort,
           autoCompact: useCompact.getState().auto,
           picture,
+          attachments,
         },
       );
       set((s) => withSent(s, sent));

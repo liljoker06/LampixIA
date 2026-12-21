@@ -4,12 +4,15 @@ import { createPortal } from "react-dom";
 import { type Translator, useT } from "../i18n";
 import { canCopyPictures, copyPicture, pictureUrl, savePicture } from "../lib/picture";
 import { useApp } from "../lib/store";
-import type { DrawingProgress, Message, Picture } from "../lib/types";
+import type { Attachment, DrawingProgress, Message } from "../lib/types";
 import { ProgressBar, Spinner } from "./controls";
 import { IconButton, cx } from "./ui";
 
 /** Room between two pictures, in pixels. */
 const GAP = 8;
+
+/** A picture of a thread; one the user joined has no seed. */
+type Shown = Attachment & { seed?: number };
 
 /**
  * The pictures of an answer, in the shape that was asked for. While they are made, the ones to
@@ -89,6 +92,43 @@ export function Pictures({
   );
 }
 
+/** The pictures the user joined to a message, above its text. */
+export function JoinedPictures({ threadId, message }: { threadId: string; message: Message }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const pictures = message.attachments ?? [];
+  const tall = pictures.length > 1 ? 120 : 220;
+  return (
+    <div className="flex flex-wrap justify-end" style={{ gap: GAP }}>
+      {pictures.map((picture, i) => {
+        // A very long or very tall one is cut here, and whole once opened.
+        const ratio = Math.min(2, Math.max(0.6, picture.width / picture.height));
+        return (
+          <div key={picture.file} style={{ width: Math.round(tall * ratio) }}>
+            <PictureTile
+              threadId={threadId}
+              picture={picture}
+              ratio={ratio}
+              prompt={message.content}
+              number={i + 1}
+              onOpen={() => setOpen(i)}
+            />
+          </div>
+        );
+      })}
+      {open !== null && pictures[open] && (
+        <LargeView
+          threadId={threadId}
+          pictures={pictures}
+          prompt={message.content}
+          index={open}
+          onMove={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
+
 /** Where the picture being made stands, in words. */
 function stageText({ t }: Translator, progress: DrawingProgress | null): string {
   switch (progress?.stage) {
@@ -139,19 +179,22 @@ function PictureUnderWay({ progress }: { progress: DrawingProgress | null }) {
 function PictureTile({
   threadId,
   picture,
+  ratio = picture.width / picture.height,
   prompt,
   number,
   onOpen,
 }: {
   threadId: string;
-  picture: Picture;
+  picture: Shown;
+  /** The shape of the tile, when it isn't the picture's. */
+  ratio?: number;
   prompt: string;
   number: number;
   onOpen: () => void;
 }) {
   const { t } = useT();
   const [missing, setMissing] = useState(false);
-  const shape = { aspectRatio: picture.width / picture.height };
+  const shape = { aspectRatio: ratio };
 
   if (missing) {
     return (
@@ -170,7 +213,7 @@ function PictureTile({
       <button type="button" title={t("picture.open")} onClick={onOpen} className="block size-full cursor-zoom-in">
         <img
           src={pictureUrl(threadId, picture.file)}
-          alt={prompt}
+          alt={prompt || t("picture.title")}
           onError={() => setMissing(true)}
           className="size-full object-cover"
         />
@@ -190,7 +233,7 @@ function PictureActions({
   number,
 }: {
   threadId: string;
-  picture: Picture;
+  picture: Shown;
   prompt: string;
   number: number;
 }) {
@@ -240,7 +283,7 @@ function LargeView({
   onClose,
 }: {
   threadId: string;
-  pictures: Picture[];
+  pictures: Shown[];
   prompt: string;
   index: number;
   onMove: (index: number) => void;
@@ -307,7 +350,7 @@ function LargeView({
         >
           <img
             src={pictureUrl(threadId, picture.file)}
-            alt={prompt}
+            alt={prompt || t("picture.title")}
             className="max-h-full max-w-full rounded-lg object-contain"
           />
         </div>
@@ -320,7 +363,9 @@ function LargeView({
       <footer className="selectable flex h-10 shrink-0 items-center justify-center gap-1.5 text-[11.5px] text-faint tabular-nums">
         {several && <span>{t("picture.position", { number: index + 1, count: pictures.length })} ·</span>}
         <span>{t("picture.dimensions", { width: String(picture.width), height: String(picture.height) })}</span>
-        <span title={t("picture.seedHint")}>· {t("picture.seed", { seed: String(picture.seed) })}</span>
+        {picture.seed !== undefined && (
+          <span title={t("picture.seedHint")}>· {t("picture.seed", { seed: String(picture.seed) })}</span>
+        )}
       </footer>
     </div>,
     document.body,

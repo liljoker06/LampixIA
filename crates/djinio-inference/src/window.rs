@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::{Endpoint, RuntimeKind};
 
 /// These servers answer from memory: a slow one must not hold up the message.
-const ASK_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 /// Loading a big model from a slow disk takes minutes.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 
@@ -33,7 +33,7 @@ pub async fn context_window(client: &reqwest::Client, endpoint: &Endpoint, model
     None
 }
 
-async fn get(client: &reqwest::Client, url: &str) -> Option<Value> {
+pub(crate) async fn get(client: &reqwest::Client, url: &str) -> Option<Value> {
     client.get(url).timeout(ASK_TIMEOUT).send().await.ok()?.error_for_status().ok()?.json().await.ok()
 }
 
@@ -74,13 +74,13 @@ pub async fn preload(client: &reqwest::Client, endpoint: &Endpoint, model: &str)
 }
 
 /// The server's address without the `/v1` of its OpenAI-compatible API.
-fn root(endpoint: &Endpoint) -> &str {
+pub(crate) fn root(endpoint: &Endpoint) -> &str {
     let base = endpoint.base_url.trim_end_matches('/');
     base.strip_suffix("/v1").unwrap_or(base)
 }
 
 /// The entry of `list` whose name is `model`. Ollama's `:latest` can be left out.
-fn find<'a>(list: &'a Value, keys: &[&str], model: &str) -> Option<&'a Value> {
+pub(crate) fn find<'a>(list: &'a Value, keys: &[&str], model: &str) -> Option<&'a Value> {
     let same = |name: &str| {
         let bare = |n: &str| n.strip_suffix(":latest").unwrap_or(n).to_owned();
         bare(name) == bare(model)

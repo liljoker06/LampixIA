@@ -52,7 +52,36 @@ export interface Message {
   drawing?: PictureOptions;
   /** The commands whose end this message tells the model: the app wrote it, not the user. */
   ended?: EndedCommand[];
+  /** The pictures the user joined to their message. */
+  attachments?: Attachment[];
 }
+
+/** A picture of a thread, kept under this name in the app's data folder. */
+export interface Attachment {
+  file: string;
+  width: number;
+  height: number;
+}
+
+/** A picture to send with a message: a PNG or a JPEG, in base64. */
+export interface JoinedPicture {
+  data: string;
+  width: number;
+  height: number;
+}
+
+/** Whether a model can look at pictures, and what it lacks for that. */
+export type Sight =
+  | { state: "sees" }
+  | { state: "blind" }
+  /** Only trying tells: the answer says so when it can't. */
+  | { state: "unknown" }
+  /** A file to download (`modelComplete`). */
+  | { state: "lacks"; modelId: string; size: number }
+  /** The file came after the model was loaded. */
+  | { state: "reload"; modelId: string }
+  /** The engine could not use the file. */
+  | { state: "failed" };
 
 /** A command that ran in the background and ended by itself. */
 export interface EndedCommand {
@@ -87,10 +116,7 @@ export interface BackgroundCommand {
 export type BackgroundEvent = { type: "changed"; command: BackgroundCommand } | { type: "gone"; id: string };
 
 /** A picture made by an image model, kept in the app's data folder with its thread. */
-export interface Picture {
-  file: string;
-  width: number;
-  height: number;
+export interface Picture extends Attachment {
   /** The noise it started from. */
   seed: number;
 }
@@ -316,6 +342,8 @@ export interface ModelDetail {
   summary: ModelSummary;
   variants: Variant[];
   meta: GgufMeta | null;
+  /** The file that lets the model look at pictures; downloaded with it. */
+  projector: RemoteFile | null;
 }
 
 export interface Fit {
@@ -430,6 +458,8 @@ export interface LocalModel {
   image: { family: string | null; parts: ImagePart[]; engineMissing: boolean } | null;
   /** The installed image models this one is a piece of (a text encoder is an ordinary chat model too). */
   usedBy: string[];
+  /** What it looks at pictures with, when it was downloaded too. */
+  projector: { path: string; size: number } | null;
 }
 
 export interface OllamaModel {
@@ -456,6 +486,8 @@ export interface ServerInfo {
   context: number;
   gpuLayers: number;
   port: number;
+  /** Whether it can look at the pictures joined to a message. */
+  sees: boolean;
 }
 
 export type TaskKind =

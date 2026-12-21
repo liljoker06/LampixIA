@@ -106,7 +106,7 @@ export function ModelDrawer() {
 
 function DetailBody({ model, context }: { model: HubModel; context: number }) {
   const { t } = useT();
-  const { summary, variants, meta } = model.detail;
+  const { summary, variants, meta, projector } = model.detail;
   const runtimes = useEngines((s) => s.runtimes);
   const local = useEngines((s) => s.local);
   const tasks = useEngines((s) => s.tasks);
@@ -149,6 +149,14 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
           [
             t("model.maxContext"),
             summary.contextLength !== null ? t("model.tokens", { size: contextLabel(summary.contextLength) }) : null,
+          ],
+          [
+            t("model.pictures"),
+            projector
+              ? t("model.readsPictures", { size: bytes(projector.size) })
+              : model.catalog?.capabilities.vision
+                ? t("model.readsPicturesPlain")
+                : null,
           ],
           [t("model.architecture"), summary.architecture],
           [t("model.license"), summary.license],
@@ -237,7 +245,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
                 gated={summary.gated}
                 runnable={runnable}
                 pictures={pictures}
-                extra={needs ? lacking(needs) : 0}
+                extra={needs ? lacking(needs) : effectiveTarget === "djinio" && projector ? projector.size : 0}
                 running={
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "djinio")) ??
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "ollama"))
@@ -278,7 +286,7 @@ function VariantRow({
   gated: boolean;
   runnable: boolean;
   pictures: boolean;
-  /** What an image model still has to bring along, in bytes. */
+  /** What the model still has to bring along, in bytes. */
   extra: number;
   running: ReturnType<typeof runningFor>;
   onInstall: () => void;

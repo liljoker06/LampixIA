@@ -91,6 +91,10 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - **Straight to the answer, or after some thought.** Reasoning models skip their long
   monologue by default. An **Effort** slider lets them think first, a little or a lot, for
   tricky problems.
+- **Show it a picture.** Paste, drop or choose up to 8 pictures with your message: a
+  screenshot, a photo, a chart. Models that can see read them on your machine. The extra file
+  they need for that comes with them, or in one click for a model you already have. When a
+  model can't read pictures, Djinio says so before you send.
 - **Long conversations keep going.** A gauge shows how full the model's context is. Just
   before it overflows, the model summarises the beginning of the conversation and goes on
   from there. You can do it yourself with the gauge or by typing `/compact`, and say what to
@@ -328,8 +332,9 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
       servers in the background.
 - [x] **Sub-agents** and their lineage.
 - [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
+- [x] **Show a picture** to the models that can read one.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
-- [ ] **Show a picture** to the models that can read one, and change pictures with a sentence.
+- [ ] **Change a picture** with a sentence.
 - [ ] **Voice.** Dictate your messages, with Whisper on your machine.
 
 ## Build from source
@@ -382,7 +387,8 @@ is a secret of the `release` environment, which only `v*` tags can use.
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
-The pictures you make are in `images/`, one folder per thread; they go away with their thread.
+The pictures you make, and those you show a model, are in `images/`, one folder per thread; they
+go away with their thread.
 
 ## Architecture
 

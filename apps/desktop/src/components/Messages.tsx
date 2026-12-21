@@ -1,5 +1,5 @@
 import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle, RefreshCw } from "lucide-react";
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import { makesPictures } from "../lib/picture";
@@ -11,7 +11,7 @@ import { CompactionMark } from "./Compaction";
 import { Button } from "./controls";
 import { Markdown } from "./Markdown";
 import { PlanActions } from "./ModeMenu";
-import { Pictures } from "./Pictures";
+import { JoinedPictures, Pictures } from "./Pictures";
 import { cx } from "./ui";
 import { WebNotice, WebSteps } from "./WebSteps";
 
@@ -55,6 +55,17 @@ export function MessageList({ thread }: { thread: Thread }) {
     compactions.length,
   ]);
 
+  // The message box takes some of its room when it grows: the end stays in view.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (stickToBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   function onScroll() {
     const el = scroller.current!;
     stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -68,7 +79,7 @@ export function MessageList({ thread }: { thread: Thread }) {
             {m.ended ? (
               <EndedMark ended={m.ended} />
             ) : m.role === "user" ? (
-              <UserMessage message={m} />
+              <UserMessage threadId={thread.id} message={m} />
             ) : (
               <AssistantMessage
                 threadId={thread.id}
@@ -94,24 +105,31 @@ export function MessageList({ thread }: { thread: Thread }) {
 /** A message with more than this (code or logs pasted in) starts folded. */
 const LONG_MESSAGE = { lines: 14, chars: 1200 };
 
-function UserMessage({ message }: { message: Message }) {
+function UserMessage({ threadId, message }: { threadId: string; message: Message }) {
   const [open, setOpen] = useState(false);
   const { t } = useT();
   const text = message.content;
   const long = text.length > LONG_MESSAGE.chars || text.split("\n").length > LONG_MESSAGE.lines;
   return (
-    <div className="ml-auto max-w-[80%] rounded-2xl bg-elev px-4 py-2.5 leading-relaxed">
-      <div className={cx("selectable break-words whitespace-pre-wrap", long && !open && "line-clamp-[8]")}>{text}</div>
-      {long && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-          className="mt-1.5 flex items-center gap-1 text-[12px] text-muted hover:text-text"
-        >
-          <ChevronDown size={13} className={cx("transition-transform", open && "rotate-180")} />
-          {t(open ? "chat.showLess" : "chat.showMore")}
-        </button>
+    <div className="ml-auto flex max-w-[80%] flex-col items-end gap-2">
+      {!!message.attachments?.length && <JoinedPictures threadId={threadId} message={message} />}
+      {text && (
+        <div className="max-w-full rounded-2xl bg-elev px-4 py-2.5 leading-relaxed">
+          <div className={cx("selectable break-words whitespace-pre-wrap", long && !open && "line-clamp-[8]")}>
+            {text}
+          </div>
+          {long && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="mt-1.5 flex items-center gap-1 text-[12px] text-muted hover:text-text"
+            >
+              <ChevronDown size={13} className={cx("transition-transform", open && "rotate-180")} />
+              {t(open ? "chat.showLess" : "chat.showMore")}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -212,7 +230,7 @@ function OnceMore({ prompt, asked }: { prompt: string; asked: PictureOptions }) 
       title={t("picture.againHint")}
       onClick={() => {
         setSending(true);
-        void send(prompt, asked).finally(() => setSending(false));
+        void send(prompt, [], asked).finally(() => setSending(false));
       }}
     >
       {t("picture.again")}

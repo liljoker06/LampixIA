@@ -28,11 +28,11 @@ use djinio_i18n::{pick, tr};
 
 pub use builds::{BuildVariant, Builds};
 pub use installer::InstalledBuild;
-pub use library::{Library, LocalModel, find_part};
+pub use library::{Library, LocalModel, Projector, find_part};
 pub use llamacpp::LlamaCpp;
 pub use pictures::{Canvas, Painter, PictureServer, PictureSetup, Sketch, Stage};
 pub use sdcpp::SdCpp;
-pub use server::{LlamaServer, ServerOptions};
+pub use server::{Eyes, LlamaServer, ServerOptions};
 pub use storage::{OnMoved, RESERVE, Unfinished, same_path};
 
 /// Errors shown to the user as-is, with their cause, in the language of the
@@ -326,6 +326,7 @@ mod tests {
             device: Device::Cpu,
             gpu_layers: None,
             threads: None,
+            eyes: None,
         };
         assert_send(LlamaServer::start(&build, options, Path::new("unused.log")));
     }

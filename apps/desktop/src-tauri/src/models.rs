@@ -5,7 +5,7 @@
 use std::{fmt, time::Duration};
 
 use anyhow::{Context, anyhow, bail};
-use djinio_core::{Cancel, RuntimeId, RuntimeStatus};
+use djinio_core::{Cancel, ModelRef, Progress, RuntimeId, RuntimeStatus};
 use djinio_hardware::{Device, Gpu, Hardware};
 use djinio_hub::{
     Family, Fit, FitInput, ModelDetail, ModelKind, ModelSummary, PartRole, SearchQuery, SortBy, Verdict, estimate,
@@ -15,13 +15,14 @@ use djinio_i18n::{pick, tr};
 use djinio_inference::{Endpoint, EndpointStatus, RuntimeKind};
 use djinio_knowledge::{Capabilities, CatalogLicense, CatalogModel};
 use djinio_llama::{
-    Builds, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_part,
+    Builds, Eyes, LlamaServer, LocalModel, PictureServer, PictureSetup, ServerOptions, find_part,
 };
 use djinio_runtime::ollama::{self, OllamaModel};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 
 use crate::{
+    commands,
     error::CmdResult,
     knowledge::{self, KnowledgeState},
     secrets,
@@ -38,6 +39,10 @@ pub const IMAGES_ENDPOINT: &str = "djinio-images";
 const SD: &str = "stable-diffusion.cpp";
 
 const SEARCH_LIMIT: u32 = 40;
+/// What reading a picture takes, besides the file that does it.
+const SIGHT_MEMORY: u64 = 512 << 20;
+/// The time a driver needs to give back the memory of a server that ended.
+const RELEASE: Duration = Duration::from_millis(400);
 
 // ---------------------------------------------------------------- hardware
 
@@ -345,7 +350,7 @@ fn catalog_detail(entry: &CatalogModel) -> ModelDetail {
     if summary.name.is_empty() {
         summary.name = name.to_owned();
     }
-    ModelDetail { summary, variants: entry.variants.clone(), meta: entry.meta.clone() }
+    ModelDetail { summary, variants: entry.variants.clone(), meta: entry.meta.clone(), projector: None }
 }
 
 /// The variant to show on a card, chosen as the model page does: the largest that fits
@@ -601,9 +606,19 @@ pub async fn model_install(
                 if let Some(rest) = &rest {
                     library.room_for(rest.family, Some((&detail.summary.id, &variant)))?;
                 }
-                library
+                let model = library
                     .install(&http, &detail.summary, &variant, detail.meta.as_ref(), token, &*progress, &cancel)
                     .await?;
+                if let Some(file) = detail.projector.filter(|_| model.kind == ModelKind::Text) {
+                    let eyes = library.install_projector(&http, &model, &file, token, &*progress, &cancel).await;
+                    if let Err(error) = eyes {
+                        bail!(tr!(
+                            "The model is installed, but not the file it reads pictures with: {error}",
+                            "Le modèle est installé, mais pas le fichier qui lui sert à lire les images : {error}",
+                            "El modelo está instalado, pero no el archivo con el que lee imágenes: {error}",
+                        ));
+                    }
+                }
                 // Last, so that a download stopped on the way still shows what it was for.
                 if let Some(rest) = rest {
                     rest.install(token, &progress, &cancel).await?;
@@ -660,10 +675,14 @@ impl Rest {
     }
 }
 
-/// Downloads what an installed image model lacks to run.
+/// Downloads what an installed model lacks: an image model to run, the others to look at
+/// pictures.
 #[tauri::command]
 pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id: String) -> CmdResult<String> {
     let model = state.library.get(&model_id)?.ok_or_else(|| not_found(&model_id))?;
+    if model.kind == ModelKind::Text {
+        return Ok(give_sight(app, &state, model).await?);
+    }
     let family = model.family();
     runnable(model.kind, family)?;
     let family = family.ok_or_else(|| anyhow!("{model_id} lacks nothing"))?;
@@ -682,6 +701,98 @@ pub async fn model_complete(app: AppHandle, state: State<'_, AppState>, model_id
         rest.install(token.as_deref(), &progress, &cancel).await
     })?;
     Ok(task)
+}
+
+/// Downloads what lets an installed model look at pictures. It is loaded again with it when it
+/// was the one at work: the user is about to show it something.
+async fn give_sight(app: AppHandle, state: &AppState, model: LocalModel) -> anyhow::Result<String> {
+    let (name, quant) = (short_name(&model.repo).to_owned(), &model.quant);
+    let file = state.model_detail(&model.repo).await?.projector.ok_or_else(|| {
+        anyhow!(tr!("{name} can't read pictures.", "{name} ne sait pas lire les images.", "{name} no sabe leer imágenes."))
+    })?;
+    let token = state.hf_token().await;
+    let title = tr!(
+        "Downloading what {name} ({quant}) needs to read pictures",
+        "Téléchargement de ce qu'il faut à {name} ({quant}) pour lire les images",
+        "Descarga de lo que {name} ({quant}) necesita para leer imágenes",
+    );
+    let subject = format!("model:{}:{}:{quant}", Target::Djinio, model.repo);
+    let (library, http) = (state.library.clone(), state.http.clone());
+    storage::refuse_while_moving(state)?;
+    let handle = app.clone();
+    state.tasks.spawn(&app, TaskKind::ModelInstall, title, subject, move |progress, cancel| async move {
+        library.install_projector(&http, &model, &file, token.as_deref(), &*progress, &cancel).await?;
+        let state = handle.state::<AppState>();
+        let served = state.loaded().as_ref().map(|loaded| loaded.info.clone()).filter(|info| info.model_id == model.id);
+        if let Some(info) = served
+            && !is_answering(&state)
+        {
+            let of_name = of(&name);
+            let step = tr!("Loading {name} again…", "Rechargement {of_name}…", "Recargando {name}…");
+            progress(Progress::step(step));
+            load(&state, info.model_id, info.device, info.context).await?;
+        }
+        Ok(())
+    })
+}
+
+/// Whether an answer needs the built-in server.
+fn is_answering(state: &AppState) -> bool {
+    let runs = state.runs();
+    let store = state.store();
+    runs.keys().filter_map(|id| store.thread(id).ok()?.model.as_ref()).any(|model| model.endpoint_id == DJINIO_ENDPOINT)
+}
+
+/// Whether a model can look at pictures. `None`: only trying tells.
+pub async fn sees(state: &AppState, endpoint: &Endpoint, model: &str) -> Option<bool> {
+    if endpoint.id == DJINIO_ENDPOINT {
+        return state.loaded().as_ref().map(|loaded| loaded.info.sees);
+    }
+    let told = djinio_inference::sees_pictures(&state.http, endpoint, model).await;
+    told.or_else(|| state.is_blind(&endpoint.id, model).then_some(false))
+}
+
+/// Whether the model can look at the pictures the user is joining, and what it lacks for that.
+#[derive(Debug, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Sight {
+    Sees,
+    Blind,
+    /// Only trying tells.
+    Unknown,
+    /// A file to download: see [`model_complete`].
+    Lacks { model_id: String, size: u64 },
+    /// The file came after the model was loaded.
+    Reload { model_id: String },
+    /// The engine could not use the file.
+    Failed,
+}
+
+#[tauri::command]
+pub async fn model_sight(state: State<'_, AppState>, model: ModelRef) -> CmdResult<Sight> {
+    if model.endpoint_id == IMAGES_ENDPOINT {
+        return Ok(Sight::Blind);
+    }
+    let endpoint = commands::find_endpoint(&state, &model.endpoint_id)?;
+    match sees(&state, &endpoint, &model.model).await {
+        Some(true) => return Ok(Sight::Sees),
+        None => return Ok(Sight::Unknown),
+        Some(false) if endpoint.id != DJINIO_ENDPOINT => return Ok(Sight::Blind),
+        Some(false) => {}
+    }
+    let served = state.loaded().as_ref().map(|loaded| (loaded.info.model_id.clone(), loaded.sight_failed));
+    let Some((model_id, failed)) = served else { return Ok(Sight::Unknown) };
+    let Some(model) = state.library.get(&model_id)? else { return Ok(Sight::Blind) };
+    if failed {
+        return Ok(Sight::Failed);
+    }
+    if model.projector.is_some() {
+        return Ok(Sight::Reload { model_id });
+    }
+    // Without the network, nothing tells what it lacks: it answers without the pictures.
+    Ok(state.model_detail(&model.repo).await.map_or(Sight::Unknown, |detail| {
+        detail.projector.map_or(Sight::Blind, |file| Sight::Lacks { model_id, size: file.size })
+    }))
 }
 
 /// Said before gigabytes are downloaded, or read, for nothing.
@@ -844,8 +955,7 @@ async fn make_room(state: &AppState, server: &mut Option<Server>) {
     if let Err(error) = old.stop().await {
         eprintln!("djinio: the built-in server did not stop cleanly: {error:#}");
     }
-    // Let the driver release the memory before measuring it again.
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    tokio::time::sleep(RELEASE).await;
 }
 
 fn no_gpu() -> anyhow::Error {
@@ -928,15 +1038,24 @@ async fn load_images(
     let alias = alias(&model);
     let files_of = vec![model.id.clone(), encoder.id.clone(), decoder.id.clone()];
     let port = started.port();
-    let info =
-        ServerInfo { model_id: model.id, alias, kind: ModelKind::Image, device, context: 0, gpu_layers: 0, port };
+    let info = ServerInfo {
+        model_id: model.id,
+        alias,
+        kind: ModelKind::Image,
+        device,
+        context: 0,
+        gpu_layers: 0,
+        port,
+        sees: false,
+    };
     let endpoint = Endpoint::new(
         IMAGES_ENDPOINT,
         RuntimeKind::StableDiffusionCpp,
         "Djinio (stable-diffusion.cpp)",
         format!("http://127.0.0.1:{port}"),
     );
-    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: Some(started.painter()), files_of });
+    let painter = Some(started.painter());
+    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter, files_of, sight_failed: false });
     *server = Some(Server::Pictures(started));
     Ok(info)
 }
@@ -962,16 +1081,14 @@ async fn load_text(state: &AppState, model: LocalModel, device: Device, context:
 
     // Free memory is measured now, not when the app started.
     let hardware = state.hardware(true).await?;
-    let fit = estimate(
-        &hardware,
-        &FitInput {
-            weights: model.size,
-            meta: model.meta.as_ref(),
-            params: model.params,
-            context: u64::from(context),
-            device,
-        },
-    );
+    let input = FitInput {
+        weights: model.size,
+        meta: model.meta.as_ref(),
+        params: model.params,
+        context: u64::from(context),
+        device,
+    };
+    let fit = estimate(&hardware, &input);
     let gpu_layers = match (device, fit.verdict) {
         (Device::Cpu, _) | (_, Verdict::Cpu) => Some(0),
         (_, Verdict::NoGpu) => return Err(no_gpu()),
@@ -994,15 +1111,39 @@ async fn load_text(state: &AppState, model: LocalModel, device: Device, context:
     let all_layers = model.meta.as_ref().and_then(|m| m.block_count).map(|n| n + 1);
 
     let alias = alias(&model);
-    let options = ServerOptions {
+    let mut options = ServerOptions {
         model_path: model.path.clone(),
         alias: alias.clone(),
         context,
         device,
         gpu_layers,
         threads: None,
+        eyes: None,
     };
-    let started = LlamaServer::start(&build, options, &logs_folder(state)?.join("llama-server.log")).await?;
+    let log = logs_folder(state)?.join("llama-server.log");
+    // The model comes first on the GPU: what it looks at pictures with goes there only when
+    // everything fits. A model that can't see is better than none.
+    let mut eyes = Vec::new();
+    if let Some(projector) = &model.projector {
+        let both = FitInput { weights: model.size + projector.size + SIGHT_MEMORY, ..input };
+        if fit.verdict == Verdict::Gpu && estimate(&hardware, &both).verdict == Verdict::Gpu {
+            eyes.push(Some(Eyes { path: projector.path.clone(), on_gpu: true }));
+        }
+        eyes.push(Some(Eyes { path: projector.path.clone(), on_gpu: false }));
+    }
+    eyes.push(None);
+    let mut eyes = eyes.into_iter();
+    let started = loop {
+        options.eyes = eyes.next().flatten();
+        match LlamaServer::start(&build, options.clone(), &log).await {
+            Err(error @ djinio_llama::Error::ServerExited { .. }) if options.eyes.is_some() => {
+                eprintln!("djinio: not loaded with what it reads pictures with: {error}");
+                tokio::time::sleep(RELEASE).await;
+            }
+            result => break result?,
+        }
+    };
+    let sees = started.sees();
 
     let files_of = vec![model.id.clone()];
     let info = ServerInfo {
@@ -1013,9 +1154,11 @@ async fn load_text(state: &AppState, model: LocalModel, device: Device, context:
         context,
         gpu_layers: all_layers.map_or(started.gpu_layers(), |n| started.gpu_layers().min(n)),
         port: started.port(),
+        sees,
     };
     let endpoint = Endpoint::new(DJINIO_ENDPOINT, RuntimeKind::LlamaCpp, "Djinio (llama.cpp)", started.base_url());
-    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: None, files_of });
+    let sight_failed = model.projector.is_some() && !sees;
+    *state.loaded() = Some(Loaded { info: info.clone(), endpoint, painter: None, files_of, sight_failed });
     *server = Some(Server::Text(started));
     Ok(info)
 }
@@ -1245,6 +1388,7 @@ mod tests {
             kind,
             params: None,
             base_model: None,
+            projector: None,
             installed_at: 1,
         };
         let turbo = model("someone/Z-Image-Turbo-GGUF", "Q4_0", "z_image_turbo-Q4_0.gguf", ModelKind::Image);

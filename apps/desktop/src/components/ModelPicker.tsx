@@ -1,11 +1,15 @@
-import { Check, ChevronDown, Cpu, Image, RefreshCw, WrenchOff } from "lucide-react";
+import { Check, ChevronDown, Cpu, Eye, Image, RefreshCw, WrenchOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { useEngines } from "../lib/engines";
 import { capabilitiesOf, useKnowledge } from "../lib/knowledge";
 import { makesPictures } from "../lib/picture";
 import { sameModel, useApp } from "../lib/store";
 import type { ModelRef } from "../lib/types";
 import { cx } from "./ui";
+
+/** The endpoint of the built-in server while it holds a model that writes. */
+const BUILT_IN = "djinio";
 
 export function ModelPicker() {
   const endpoints = useApp((s) => s.endpoints);
@@ -14,6 +18,7 @@ export function ModelPicker() {
   const discover = useApp((s) => s.discover);
   const discovering = useApp((s) => s.discovering);
   const capabilities = useKnowledge((s) => s.capabilities);
+  const builtInSees = useEngines((s) => !!s.server?.sees);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { t, tn } = useT();
@@ -38,6 +43,9 @@ export function ModelPicker() {
   // An image model has no use for tools.
   const noTools = (ref: ModelRef) =>
     !makesPictures(ref) && capabilitiesOf(capabilities, ref.model)?.tools === false;
+  // The built-in runtime knows for sure: the catalog doesn't say whether the file for it is there.
+  const sees = (ref: ModelRef) =>
+    ref.endpointId === BUILT_IN ? builtInSees : !!capabilitiesOf(capabilities, ref.model)?.vision;
 
   return (
     <div ref={root} className="relative min-w-0">
@@ -90,6 +98,11 @@ export function ModelPicker() {
                       </span>
                     )}
                     <span className="truncate">{name}</span>
+                    {sees(ref) && (
+                      <span title={t("attach.sees")} className="shrink-0 text-muted">
+                        <Eye size={13} />
+                      </span>
+                    )}
                     {noTools(ref) && (
                       <span
                         title={t("hub.noToolsHint")}

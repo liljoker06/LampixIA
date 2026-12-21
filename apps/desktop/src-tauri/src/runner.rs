@@ -22,9 +22,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use djinio_core::{Mode, Role, StepStatus, Thread, ThreadStatus, ToolStep};
+use djinio_core::{Attachment, Mode, Role, StepStatus, Thread, ThreadStatus, ToolStep};
 use djinio_i18n::{pick, tr};
-use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, ChatRole, Endpoint, ToolCall};
+use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, ChatPicture, ChatRole, Endpoint, ToolCall};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Notify, oneshot};
 
@@ -35,7 +35,9 @@ use crate::{
     compact,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
+    models,
     modes::Effort,
+    pictures,
     state::AppState,
     tools::{self, Toolbox, Toolsets, command::Outcome as CommandOutcome, files},
     web,
@@ -98,6 +100,20 @@ struct Answer {
     plan: bool,
 }
 
+impl Answer {
+    /// Tells the user something about this answer, besides what it already told.
+    fn note(&mut self, text: String) {
+        match &mut self.notice {
+            Some(notice) if notice.contains(&text) => {}
+            Some(notice) => {
+                notice.push(' ');
+                notice.push_str(&text);
+            }
+            None => self.notice = Some(text),
+        }
+    }
+}
+
 enum Outcome {
     Done,
     Stopped,
@@ -110,6 +126,14 @@ pub fn no_tools_notice() -> String {
         "This model can't use tools, so it answered without them (no web, no project files).",
         "Ce modèle ne sait pas utiliser d'outils : il a répondu sans (ni web, ni fichiers du projet).",
         "Este modelo no sabe usar herramientas, así que respondió sin ellas (sin web ni archivos del proyecto).",
+    )
+}
+
+fn blind_notice() -> String {
+    tr!(
+        "This model can't read pictures, so it answered without them.",
+        "Ce modèle ne sait pas lire les images : il a répondu sans les voir.",
+        "Este modelo no sabe leer imágenes, así que respondió sin verlas.",
     )
 }
 
@@ -172,12 +196,22 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
     let mut specs = run.tools.specs();
     let mut messages = run.history.clone();
     let known = || state.known_context(&run.endpoint.id, &run.model);
+    let mut blind =
+        has_pictures(&messages) && models::sees(&state, &run.endpoint, &run.model).await == Some(false);
+    if blind {
+        go_on_without_pictures(&mut messages, answer);
+    }
 
     let needed = known().tokens(compact::size(&messages, &specs));
     let window = compact::window(&state, &run.endpoint, &run.model, needed).await;
     if run.auto_compact && window.is_some_and(|window| needed > compact::limit(window)) {
         match make_room(app, run, window).await {
-            Ok(Some(history)) => messages = history,
+            Ok(Some(history)) => {
+                messages = history;
+                if blind {
+                    take_pictures_away(&mut messages);
+                }
+            }
             Ok(None) => {}
             // The answer matters more: the server may still take the whole conversation.
             Err(error) => answer.notice = Some(compact::failed(&error)),
@@ -254,8 +288,15 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
                 answer.plan = false; // It could not read the project, nor change it afterwards.
                 // Only the sets the user asked for are worth a note (not the versions table).
                 if run.tools.chosen() {
-                    answer.notice = Some(no_tools_notice());
+                    answer.note(no_tools_notice());
                 }
+                progress(app, run, answer);
+                continue;
+            }
+            Err(djinio_inference::Error::PicturesUnsupported(_)) if !blind => {
+                blind = true;
+                state.forget_sight(&run.endpoint.id, &run.model);
+                go_on_without_pictures(&mut messages, answer);
                 progress(app, run, answer);
                 continue;
             }
@@ -271,6 +312,9 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
                         && let Ok(Some(history)) = make_room(app, run, window).await
                     {
                         messages = history;
+                        if blind {
+                            take_pictures_away(&mut messages);
+                        }
                         continue;
                     }
                 }
@@ -279,8 +323,8 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             Err(error) => return Err(error.to_string()),
         };
         if let Some(usage) = outcome.usage {
-            let bytes = compact::size(&messages, offered);
-            state.learn_context(&run.endpoint.id, &run.model, |known| known.learn(bytes, usage));
+            let size = compact::size(&messages, offered);
+            state.learn_context(&run.endpoint.id, &run.model, |known| known.learn(size, usage));
         }
         // Calls the model was not offered (a server parsing them anyway) end the answer too.
         if outcome.tool_calls.is_empty() || specs.is_empty() || last_round {
@@ -437,10 +481,41 @@ async fn make_room(app: &AppHandle, run: &Run, window: Option<u32>) -> Result<Op
         return Ok(None);
     }
     let state = app.state::<AppState>();
-    let store = state.store();
-    let thread = store.thread(&run.thread_id).map_err(|error| error.to_string())?;
+    let thread = state.store().thread(&run.thread_id).map_err(|error| error.to_string())?.clone();
     let system = run.history.first().map(|m| m.content.clone()).unwrap_or_default();
-    Ok(Some(chat_history(system, thread)))
+    let look = |picture: &Attachment| pictures::shown(&state.data_dir, &run.thread_id, picture);
+    Ok(Some(chat_history(system, &thread, look)))
+}
+
+pub fn has_pictures(messages: &[ChatMessage]) -> bool {
+    messages.iter().any(|message| !message.pictures.is_empty())
+}
+
+/// Tells the pictures in words, for a model that can't look at them.
+pub fn take_pictures_away(messages: &mut [ChatMessage]) {
+    for message in messages.iter_mut().filter(|message| !message.pictures.is_empty()) {
+        let told = match std::mem::take(&mut message.pictures).len() {
+            1 => "[The user joined a picture here. You can't see it: say so if they ask about it.]".to_owned(),
+            n => format!("[The user joined {n} pictures here. You can't see them: say so if they ask about them.]"),
+        };
+        let said = std::mem::replace(&mut message.content, told);
+        add_words(message, &said);
+    }
+}
+
+/// The user is told only when the pictures are in what they just asked: once is enough.
+fn go_on_without_pictures(messages: &mut [ChatMessage], answer: &mut Answer) {
+    if messages.iter().rfind(|m| m.role == ChatRole::User).is_some_and(|asked| !asked.pictures.is_empty()) {
+        answer.note(blind_notice());
+    }
+    take_pictures_away(messages);
+}
+
+fn add_words(message: &mut ChatMessage, words: &str) {
+    if !message.content.is_empty() && !words.is_empty() {
+        message.content.push_str("\n\n");
+    }
+    message.content.push_str(words);
 }
 
 /// Gives each call an id no earlier call of this answer had. Servers that don't
@@ -598,32 +673,40 @@ fn finish(app: &AppHandle, run: Run, answer: Answer, outcome: Outcome, elapsed: 
 ///
 /// The last summary goes first, instead of the messages it covers. Empty answers
 /// (failed or stopped runs) are skipped, and consecutive messages with the same role
-/// merged: several chat templates reject non-alternating roles.
-pub fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
+/// merged: several chat templates reject non-alternating roles. `look` gives the pictures
+/// the user joined, `None` when one is no longer there.
+pub fn chat_history(
+    system: String,
+    thread: &Thread,
+    look: impl Fn(&Attachment) -> Option<ChatPicture>,
+) -> Vec<ChatMessage> {
     let (compaction, messages) = thread.live();
     let mut history = vec![ChatMessage::system(system)];
     if let Some(compaction) = compaction {
         history.push(ChatMessage::user(compact::as_message(&compaction.summary)));
     }
     for message in messages {
-        let words = message.words();
-        if words.is_empty() {
+        let mut words = message.words();
+        let pictures: Vec<_> = message.attachments.iter().filter_map(&look).collect();
+        if pictures.len() < message.attachments.len() {
+            words = format!("[A picture the user joined here is no longer there.]\n\n{words}").into();
+        }
+        if words.is_empty() && pictures.is_empty() {
             continue;
         }
         let role = match message.role {
             Role::User => ChatRole::User,
             Role::Assistant => ChatRole::Assistant,
         };
-        match history.last_mut() {
-            Some(last) if last.role == role => {
-                last.content.push_str("\n\n");
-                last.content.push_str(&words);
-            }
-            _ => history.push(match role {
-                ChatRole::Assistant => ChatMessage::assistant(words),
-                _ => ChatMessage::user(words),
-            }),
+        if history.last().is_none_or(|last| last.role != role) {
+            history.push(match role {
+                ChatRole::Assistant => ChatMessage::assistant(""),
+                _ => ChatMessage::user(""),
+            });
         }
+        let last = history.last_mut().expect("just checked");
+        add_words(last, &words);
+        last.pictures.extend(pictures);
     }
     history
 }
@@ -633,6 +716,12 @@ mod tests {
     use djinio_core::{Compaction, Message, ModelRef, Picture};
 
     use super::*;
+
+    fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
+        super::chat_history(system, thread, |picture| {
+            (picture.file != "gone.png").then(|| ChatPicture { url: picture.file.as_str().into(), tokens: 64 })
+        })
+    }
 
     #[test]
     fn history_skips_empty_answers_and_keeps_roles_alternating() {
@@ -666,6 +755,41 @@ mod tests {
         assert_eq!(history.len(), 4, "roles still alternate");
         assert!(history[2].content.contains("made 2 pictures"), "{}", history[2].content);
         assert_eq!(history[3].content, "name it");
+    }
+
+    #[test]
+    fn pictures_go_with_their_message_and_leave_words_to_a_model_that_cannot_see() {
+        let ask = |text: &str, files: &[&str]| {
+            let attachment = |file: &&str| Attachment { file: (*file).into(), width: 8, height: 8 };
+            Message { attachments: files.iter().map(attachment).collect(), ..Message::user(text) }
+        };
+        let mut answer = Message::assistant(ModelRef { endpoint_id: "e".into(), model: "m".into() });
+        answer.content = "A cat.".into();
+        let mut thread = Thread::new(None, None);
+        // An answer that failed between two questions: they are sent as one.
+        thread.messages = vec![ask("", &["a.png"]), ask("And?", &["b.png", "c.png"]), answer, ask("Now?", &["gone.png"])];
+
+        let mut history = chat_history("sys".into(), &thread);
+        let seen = |m: &ChatMessage| m.pictures.iter().map(|p| p.url.to_string()).collect::<Vec<_>>();
+        assert_eq!((history[1].content.as_str(), seen(&history[1])), ("And?", vec!["a.png".into(), "b.png".into(), "c.png".into()]));
+        assert_eq!(history[3].content, "[A picture the user joined here is no longer there.]\n\nNow?");
+        assert!(has_pictures(&history));
+
+        let mut answer = Answer::default();
+        go_on_without_pictures(&mut history, &mut answer);
+        assert!(!has_pictures(&history));
+        assert!(history[1].content.contains("joined 3 pictures") && history[1].content.ends_with("\n\nAnd?"));
+        assert_eq!(answer.notice, None, "the last question has no picture");
+
+        thread.messages = vec![ask("", &["a.png"])];
+        let mut history = chat_history("sys".into(), &thread);
+        assert_eq!(history.len(), 2, "a picture alone is a question");
+        go_on_without_pictures(&mut history, &mut answer);
+        assert!(history[1].content.contains("You can't see it"));
+        answer.note(blind_notice());
+        assert_eq!(answer.notice, Some(blind_notice()), "told once");
+        answer.note("More.".into());
+        assert!(answer.notice.unwrap().ends_with(" More."));
     }
 
     #[test]

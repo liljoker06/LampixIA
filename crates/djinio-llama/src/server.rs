@@ -35,6 +35,17 @@ pub struct ServerOptions {
     pub gpu_layers: Option<u32>,
     /// CPU threads; `None` lets llama.cpp choose (the physical cores).
     pub threads: Option<u32>,
+    /// What the model looks at pictures with.
+    pub eyes: Option<Eyes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Eyes {
+    /// The "mmproj" file.
+    pub path: PathBuf,
+    /// Else on the CPU: slower to read a picture, but the GPU keeps its memory for the model.
+    /// Ignored for `Device::Cpu`.
+    pub on_gpu: bool,
 }
 
 /// Flags of the installed `llama-server`, read once from `--help`.
@@ -47,6 +58,8 @@ pub(crate) struct Caps {
     pub no_op_offload: bool,
     /// `-lv`: level 4 logs where each layer and buffer went (CPU or which GPU).
     pub verbosity: bool,
+    /// It can read pictures, with the model's projector.
+    pub mmproj: bool,
 }
 
 impl Caps {
@@ -57,6 +70,7 @@ impl Caps {
             no_kv_offload: help.contains("--no-kv-offload"),
             no_op_offload: help.contains("--no-op-offload"),
             verbosity: help.contains("--log-verbosity"),
+            mmproj: help.contains("--mmproj ") && help.contains("--no-mmproj-offload"),
         }
     }
 }
@@ -66,6 +80,7 @@ pub(crate) struct Launch {
     pub args: Vec<OsString>,
     pub env: Vec<(&'static str, String)>,
     pub gpu_layers: u32,
+    pub sees: bool,
 }
 
 /// The command line for `opts`. `Device::Cpu` (or a CPU-only build) never touches the
@@ -76,6 +91,13 @@ pub(crate) fn launch(opts: &ServerOptions, backend: &str, port: u16, caps: Caps)
     let gpu_layers = if cpu_only { 0 } else { opts.gpu_layers.unwrap_or(ALL_LAYERS) };
 
     let mut args: Vec<OsString> = vec!["-m".into(), opts.model_path.clone().into_os_string()];
+    let eyes = opts.eyes.as_ref().filter(|_| caps.mmproj);
+    if let Some(eyes) = eyes {
+        args.extend(["--mmproj".into(), eyes.path.clone().into_os_string()]);
+        if cpu_only || !eyes.on_gpu {
+            args.push("--no-mmproj-offload".into());
+        }
+    }
     let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
     let port = port.to_string();
     let context = opts.context.to_string();
@@ -107,7 +129,7 @@ pub(crate) fn launch(opts: &ServerOptions, backend: &str, port: u16, caps: Caps)
             env.push((var, "-1".to_owned()));
         }
     }
-    Launch { args, env, gpu_layers }
+    Launch { args, env, gpu_layers, sees: eyes.is_some() }
 }
 
 pub struct LlamaServer {
@@ -115,6 +137,7 @@ pub struct LlamaServer {
     port: u16,
     options: ServerOptions,
     gpu_layers: u32,
+    sees: bool,
     log_path: PathBuf,
 }
 
@@ -134,7 +157,8 @@ impl LlamaServer {
         let plan = launch(&options, &build.backend, port, caps);
 
         let child = spawn(build, &plan.args, &plan.env, log_path)?;
-        let mut server = LlamaServer { child, port, options, gpu_layers: plan.gpu_layers, log_path: log_path.to_owned() };
+        let Launch { gpu_layers, sees, .. } = plan;
+        let mut server = LlamaServer { child, port, options, gpu_layers, sees, log_path: log_path.to_owned() };
         server.wait_ready().await?;
         Ok(server)
     }
@@ -186,6 +210,11 @@ impl LlamaServer {
     /// What was passed to `-ngl` (0 on the CPU).
     pub fn gpu_layers(&self) -> u32 {
         self.gpu_layers
+    }
+
+    /// Whether it can look at pictures.
+    pub fn sees(&self) -> bool {
+        self.sees
     }
 
     pub fn log_path(&self) -> &Path {
@@ -322,6 +351,7 @@ mod tests {
             device,
             gpu_layers,
             threads: None,
+            eyes: None,
         }
     }
 
@@ -333,8 +363,14 @@ mod tests {
         args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str())
     }
 
-    const CAPS: Caps =
-        Caps { device_flag: true, no_webui: true, no_kv_offload: true, no_op_offload: true, verbosity: true };
+    const CAPS: Caps = Caps {
+        device_flag: true,
+        no_webui: true,
+        no_kv_offload: true,
+        no_op_offload: true,
+        verbosity: true,
+        mmproj: true,
+    };
 
     #[test]
     fn cpu_mode_keeps_the_gpu_out() {
@@ -369,6 +405,22 @@ mod tests {
     }
 
     #[test]
+    fn a_model_sees_with_its_projector_where_there_is_room() {
+        let with = |device, on_gpu, caps| {
+            let eyes = Some(Eyes { path: "mmproj.gguf".into(), on_gpu });
+            let launch = launch(&ServerOptions { eyes, ..options(device, None) }, "cuda", 1, caps);
+            let args = args(&launch);
+            (after(&args, "--mmproj").map(str::to_owned), args.contains(&"--no-mmproj-offload".to_owned()), launch.sees)
+        };
+        let file = || Some("mmproj.gguf".to_owned());
+        assert_eq!(with(Device::Auto, true, CAPS), (file(), false, true));
+        assert_eq!(with(Device::Auto, false, CAPS), (file(), true, true));
+        assert_eq!(with(Device::Cpu, true, CAPS), (file(), true, true), "the GPU stays out");
+        assert_eq!(with(Device::Auto, true, Caps::default()), (None, false, false), "a build too old to see");
+        assert!(!launch(&options(Device::Auto, None), "cuda", 1, CAPS).sees);
+    }
+
+    #[test]
     fn a_cpu_build_never_claims_gpu_layers() {
         let launch = launch(&options(Device::Gpu, None), "cpu", 1, Caps::default());
         let args = args(&launch);
@@ -382,7 +434,8 @@ mod tests {
     fn caps_come_from_the_help_text() {
         let help = "-dev,  --device <dev1,dev2,..>  …\n--ui,  --webui, --no-ui, --no-webui  …\n\
                     -kvo,  --kv-offload, -nkvo, --no-kv-offload\n--op-offload, --no-op-offload\n\
-                    -lv,   --verbosity, --log-verbosity N";
+                    -lv,   --verbosity, --log-verbosity N\n-mm,   --mmproj FILE\n\
+                    --mmproj-offload, --no-mmproj-offload";
         assert_eq!(Caps::from_help(help), CAPS);
         assert_eq!(Caps::from_help("usage: llama-server"), Caps::default());
     }
