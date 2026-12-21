@@ -8,8 +8,8 @@ mod task;
 
 pub use context::{Mode, PromptContext, local_now, system_prompt};
 pub use model::{
-    Compaction, FileFacts, Message, ModelRef, Project, Role, Source, StepStatus, Thread, ThreadStatus, ThreadSummary,
-    ToolStep, UNTITLED, Worktree,
+    AgentRef, AllowedCommand, CommandRun, Compaction, FileFacts, Message, ModelRef, Project, Role, Source, StepStatus,
+    Thread, ThreadParent, ThreadStatus, ThreadSummary, ToolStep, UNTITLED, Worktree,
 };
 pub use store::{Data, Missing, Store, StoreError};
 pub use task::{Cancel, Progress, RuntimeId, RuntimeStatus};

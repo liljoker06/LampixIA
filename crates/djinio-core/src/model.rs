@@ -12,6 +12,19 @@ pub struct Project {
     pub name: String,
     pub path: PathBuf,
     pub created_at: u64,
+    /// The commands the user lets the model run here without asking each time.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_commands: Vec<AllowedCommand>,
+}
+
+/// A command allowed once and for all in a project: this exact text, in this folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AllowedCommand {
+    pub command: String,
+    /// Relative to the project's root, `/`-separated; empty: the root.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
 }
 
 impl Project {
@@ -19,7 +32,7 @@ impl Project {
         let name = path
             .file_name()
             .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
-        Self { id: new_id(), name, path, created_at: now_ms() }
+        Self { id: new_id(), name, path, created_at: now_ms(), allowed_commands: Vec::new() }
     }
 }
 
@@ -85,9 +98,9 @@ pub struct Message {
 pub struct ToolStep {
     /// The tool call's id, given by the server or the app.
     pub id: String,
-    /// `web_search` or `fetch_url`.
+    /// The tool's name, e.g. `web_search` or `edit_file`.
     pub tool: String,
-    /// The query searched, or the address read.
+    /// What it worked on: the query searched, the address or file read, the command run.
     pub input: String,
     #[serde(default)]
     pub status: StepStatus,
@@ -106,6 +119,49 @@ pub struct ToolStep {
     /// What a file tool saw (entries listed, lines read, matches found).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<FileFacts>,
+    /// A command (`run_command`): where it runs, what it prints and how it ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<CommandRun>,
+    /// The sub-agents this step started (`run_agents`), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentRef>,
+}
+
+/// A command run in the project. The command itself is the step's input.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommandRun {
+    /// The folder it runs in, relative to the project's root, `/`-separated; empty: the root.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    /// What it printed so far, errors included: the end of it when it is long.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub output: String,
+    /// The beginning of the output is not shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// Absent while it runs, and when something ended it from outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    /// Stopped because it took longer than its time limit.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timed_out: bool,
+    /// Ran without asking: the user allowed this command in this project before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allowed: bool,
+    /// The user may allow it once and for all (never for a command that looks dangerous).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_allow: bool,
+}
+
+/// A sub-agent as its parent's step shows it: a thread of its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentRef {
+    pub thread_id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,11 +169,11 @@ pub struct ToolStep {
 pub enum StepStatus {
     #[default]
     Running,
-    /// A change waits for the user to accept or reject it.
+    /// A change or a command waits for the user to accept or reject it.
     Waiting,
     Done,
     Failed,
-    /// The user rejected the change: nothing was written.
+    /// The user rejected it: nothing was written or run.
     Rejected,
 }
 
@@ -231,12 +287,24 @@ pub struct Compaction {
     pub created_at: u64,
 }
 
+/// Where a sub-agent's thread comes from: the answer, and its step, that started it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadParent {
+    pub thread_id: String,
+    pub message_id: String,
+    pub step_id: String,
+}
+
 /// A conversation, optionally attached to a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: String,
     pub project_id: Option<String>,
+    /// Set on a sub-agent's thread. It works where its parent works, and goes with it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ThreadParent>,
     pub title: String,
     pub model: Option<ModelRef>,
     #[serde(default)]
@@ -261,6 +329,7 @@ impl Thread {
         Self {
             id: new_id(),
             project_id,
+            parent: None,
             title: UNTITLED.to_owned(),
             model,
             status: ThreadStatus::Idle,
@@ -290,6 +359,7 @@ impl Thread {
         ThreadSummary {
             id: self.id.clone(),
             project_id: self.project_id.clone(),
+            parent: self.parent.clone(),
             title: self.title.clone(),
             model: self.model.clone(),
             status: self.status,
@@ -346,10 +416,13 @@ fn make_title(text: &str) -> String {
 pub struct ThreadSummary {
     pub id: String,
     pub project_id: Option<String>,
+    /// Set on a sub-agent's thread.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ThreadParent>,
     pub title: String,
     pub model: Option<ModelRef>,
     pub status: ThreadStatus,
-    /// A change waits for the user's decision in the answer in progress.
+    /// A change or a command waits for the user's decision in the answer in progress.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub waiting: bool,
     pub message_count: usize,

@@ -11,7 +11,7 @@ use std::{
 use djinio_i18n::tr;
 use serde::{Deserialize, Serialize};
 
-use crate::{Message, ModelRef, Project, Thread, ThreadStatus, now_ms};
+use crate::{AllowedCommand, Message, ModelRef, Project, Thread, ThreadStatus, now_ms};
 
 /// What a lookup in the store did not find.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,13 +201,47 @@ impl Store {
         self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
+    /// Deletes a thread, with the threads of its sub-agents.
     pub fn delete_thread(&mut self, id: &str) -> Result<()> {
-        let before = self.data.threads.len();
-        self.data.threads.retain(|t| t.id != id);
-        if self.data.threads.len() == before {
-            return Err(StoreError::NotFound(Missing::Thread));
+        self.thread(id)?;
+        let gone = self.family(id);
+        self.data.threads.retain(|t| !gone.contains(&t.id));
+        self.save()
+    }
+
+    /// A thread and those of its sub-agents, whatever their depth.
+    pub fn family(&self, id: &str) -> Vec<String> {
+        let mut family = vec![id.to_owned()];
+        let mut next = 0;
+        while let Some(parent) = family.get(next).cloned() {
+            let children = self.data.threads.iter().filter(|t| t.parent.as_ref().is_some_and(|p| p.thread_id == parent));
+            for child in children {
+                if !family.contains(&child.id) {
+                    family.push(child.id.clone());
+                }
+            }
+            next += 1;
+        }
+        family
+    }
+
+    /// Lets a command run in a project without asking from now on.
+    pub fn allow_command(&mut self, project_id: &str, command: AllowedCommand) -> Result<()> {
+        let allowed = &mut self.project_mut(project_id)?.allowed_commands;
+        if !allowed.contains(&command) {
+            allowed.push(command);
         }
         self.save()
+    }
+
+    /// The command asks again from now on.
+    pub fn forget_command(&mut self, project_id: &str, command: &AllowedCommand) -> Result<()> {
+        self.project_mut(project_id)?.allowed_commands.retain(|c| c != command);
+        self.save()
+    }
+
+    fn project_mut(&mut self, id: &str) -> Result<&mut Project> {
+        self.data.projects.iter_mut().find(|p| p.id == id).ok_or(StoreError::NotFound(Missing::Project))
     }
 
     pub fn set_last_model(&mut self, model: ModelRef) {
@@ -275,6 +309,46 @@ mod tests {
 
     fn model() -> ModelRef {
         ModelRef { endpoint_id: "ollama".into(), model: "qwen:7b".into() }
+    }
+
+    #[test]
+    fn sub_agents_go_with_their_thread() {
+        let dir = TempDir::new();
+        let mut store = Store::open(dir.0.join("state.json")).unwrap();
+        let mut thread = |parent: Option<&str>| {
+            let id = store.create_thread(None, None).unwrap().id;
+            store.thread_mut(&id).unwrap().parent = parent.map(|parent| crate::ThreadParent {
+                thread_id: parent.into(),
+                message_id: "m".into(),
+                step_id: "s".into(),
+            });
+            id
+        };
+        let (kept, parent) = (thread(None), thread(None));
+        let child = thread(Some(&parent));
+        let grandchild = thread(Some(&child));
+        assert_eq!(store.family(&parent), [parent.clone(), child.clone(), grandchild.clone()]);
+        store.delete_thread(&parent).unwrap();
+        let left: Vec<_> = store.data().threads.iter().map(|t| t.id.clone()).collect();
+        assert_eq!(left, [kept]);
+        assert!(store.delete_thread(&child).is_err(), "already gone");
+    }
+
+    #[test]
+    fn commands_are_allowed_by_project_and_folder() {
+        let dir = TempDir::new();
+        let file = dir.0.join("state.json");
+        let mut store = Store::open(&file).unwrap();
+        let project = store.add_project(dir.0.clone()).unwrap().id;
+        let command = |folder: &str| AllowedCommand { command: "npm test".into(), folder: folder.into() };
+        store.allow_command(&project, command("")).unwrap();
+        store.allow_command(&project, command("")).unwrap();
+        store.allow_command(&project, command("web")).unwrap();
+        let mut store = Store::open(&file).unwrap();
+        assert_eq!(store.project(&project).unwrap().allowed_commands, [command(""), command("web")]);
+        store.forget_command(&project, &command("")).unwrap();
+        assert_eq!(store.project(&project).unwrap().allowed_commands, [command("web")]);
+        assert!(store.allow_command("nope", command("")).is_err());
     }
 
     #[test]

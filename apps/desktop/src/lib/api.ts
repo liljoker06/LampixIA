@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  AllowedCommand,
   Device,
   Effort,
   EndpointStatus,
@@ -62,16 +63,23 @@ export const api = {
     threadId: string,
     content: string,
     model: ModelRef,
-    options: { web: boolean; files: boolean; mode: Mode; effort: Effort; autoCompact: boolean },
+    options: { web: boolean; files: boolean; agents: boolean; mode: Mode; effort: Effort; autoCompact: boolean },
   ) => invoke<SendResult>("send_message", { threadId, content, model, ...options }),
   /** Summarises the beginning of the conversation for the model; answers when it is over (or stopped). */
   compactThread: (threadId: string, model: ModelRef, focus: string | null) =>
     invoke<void>("compact_thread", { threadId, model, focus }),
-  contextUsage: (threadId: string, model: ModelRef, web: boolean, files: boolean, mode: Mode) =>
-    invoke<ContextUsage>("context_usage", { threadId, model, web, files, mode }),
-  /** The user's decision on a change waiting in a step; throws when the answer has ended. */
+  contextUsage: (
+    threadId: string,
+    model: ModelRef,
+    options: { web: boolean; files: boolean; agents: boolean; mode: Mode },
+  ) => invoke<ContextUsage>("context_usage", { threadId, model, ...options }),
+  /** The user's decision on a change or a command waiting in a step; throws when the answer has ended. */
   toolDecide: (threadId: string, stepId: string, decision: Decision) =>
     invoke<void>("tool_decide", { threadId, stepId, decision }),
+  /** A command allowed with `always` asks again from now on. */
+  forgetCommand: (projectId: string, command: AllowedCommand) =>
+    invoke<void>("forget_command", { projectId, command }),
+  /** Ends the answer; its sub-agents stop with it. */
   stopThread: (threadId: string) => invoke<void>("stop_thread", { threadId }),
   repoInfo: (projectId: string) => invoke<RepoInfo>("repo_info", { projectId }),
   openInEditor: (projectId: string) => invoke<void>("open_in_editor", { projectId }),

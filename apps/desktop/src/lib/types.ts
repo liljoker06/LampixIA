@@ -13,6 +13,22 @@ export interface Project {
   name: string;
   path: string;
   createdAt: number;
+  /** Commands the user lets the model run here without asking; absent when none. */
+  allowedCommands?: AllowedCommand[];
+}
+
+/** A command allowed once and for all in a project: this exact text, in this folder. */
+export interface AllowedCommand {
+  command: string;
+  /** Relative to the project's root, `/`-separated; absent: the root. */
+  folder?: string;
+}
+
+/** Where a sub-agent's thread comes from: the answer, and its step, that started it. */
+export interface ThreadParent {
+  threadId: string;
+  messageId: string;
+  stepId: string;
 }
 
 export interface Message {
@@ -64,13 +80,15 @@ export interface ContextUsage {
 export interface ThreadSummary {
   id: string;
   projectId: string | null;
+  /** Set on a sub-agent's thread: it goes with its parent, and takes no message from the user. */
+  parent?: ThreadParent;
   title: string;
   model: ModelRef | null;
   status: ThreadStatus;
   messageCount: number;
   createdAt: number;
   updatedAt: number;
-  /** A change to the project's files waits for the user's decision in the answer running. */
+  /** A change to the project's files, or a command, waits for the user's decision in the answer running. */
   waiting?: boolean;
   /** The thread's own git worktree; absent when it works in the project folder. */
   worktree?: Worktree;
@@ -395,8 +413,8 @@ export type UpdateEvent =
 // ── Web search and page reading (milestone 3) ──────────────────────────────
 
 /** The tools the model may call while it answers; other names may come from newer backends. */
-export type ToolName = "web_search" | "fetch_url" | FileToolName | "software_versions";
-/** `waiting`: a change waits for the user to accept or reject it; `rejected`: they did. */
+export type ToolName = "web_search" | "fetch_url" | FileToolName | "run_command" | "run_agents" | "software_versions";
+/** `waiting`: a change or a command waits for the user to accept or reject it; `rejected`: they did. */
 export type StepStatus = "running" | "waiting" | "done" | "failed" | "rejected";
 
 /** A web page a step found (a search result) or read (the page itself, at its final address). */
@@ -410,7 +428,7 @@ export interface ToolStep {
   /** The tool call's id. */
   id: string;
   tool: ToolName | (string & {});
-  /** The query searched, or the address read. */
+  /** What it worked on: the query searched, the address or file read, the command run. */
   input: string;
   status: StepStatus;
   /** Absent when empty. */
@@ -418,10 +436,39 @@ export interface ToolStep {
   error?: string;
   /** A change to a project file, as a unified diff (from `/dev/null` for a new file). */
   diff?: string;
-  /** Why Auto mode asks about this change, already in the user's language. */
+  /** Why this change or command deserves a look, already in the user's language. */
   reason?: string;
   /** What a file tool saw. */
   files?: FileFacts;
+  /** `run_command`: where the command runs, what it prints and how it ended. */
+  command?: CommandRun;
+  /** `run_agents`: the sub-agents this step started, in order. */
+  agents?: AgentRef[];
+}
+
+/** A command run in the project (src-tauri/src/tools/command.rs); the command itself is the step's input. */
+export interface CommandRun {
+  /** The folder it runs in, relative to the project's root, `/`-separated; absent: the root. */
+  folder?: string;
+  /** What it printed so far, errors included: the end of it when it is long; absent when nothing. */
+  output?: string;
+  /** The beginning of the output is not shown. */
+  cut?: boolean;
+  /** Absent while it runs, and when something ended it from outside. */
+  exitCode?: number;
+  durationMs?: number;
+  /** Stopped because it took longer than its time limit. */
+  timedOut?: boolean;
+  /** Ran without asking: the user allowed this command in this project before. */
+  allowed?: boolean;
+  /** The user may allow it once and for all (never for a command that looks dangerous). */
+  canAllow?: boolean;
+}
+
+/** A sub-agent as its parent's step shows it: a thread of its own (`ThreadSummary.parent`). */
+export interface AgentRef {
+  threadId: string;
+  title: string;
 }
 
 // ── The project's files (src-tauri/src/tools/files.rs) ─────────────────────
@@ -440,8 +487,11 @@ export interface FileFacts {
   more?: boolean;
 }
 
-/** The user's say on a change the model proposed; `acceptAll` covers the rest of the answer too. */
-export type Decision = "accept" | "reject" | "acceptAll";
+/**
+ * The user's say on a change or a command. `acceptAll`: this change and the later ones of the
+ * answer (files only, never commands). `always`: this command, now and from now on in this project.
+ */
+export type Decision = "accept" | "reject" | "acceptAll" | "always";
 
 /** Where web searches go: the built-in metasearch engine, or the user's own SearXNG instance. */
 export type WebSource = "builtIn" | "searxng";
