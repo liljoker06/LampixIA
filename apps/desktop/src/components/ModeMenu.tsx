@@ -1,9 +1,9 @@
-import { Check, CheckCheck, ClipboardList, Hand, type LucideIcon, Play, WandSparkles } from "lucide-react";
+import { Check, CheckCheck, ClipboardList, Hand, type LucideIcon, LockOpen, Play, WandSparkles } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { type Key, useT } from "../i18n";
 import { useFiles } from "../lib/files";
 import { EFFORTS, MODES, useMode } from "../lib/mode";
-import { useApp } from "../lib/store";
+import { nextMode, useApp, useShownMode } from "../lib/store";
 import type { Effort, Mode } from "../lib/types";
 import { useWeb } from "../lib/web";
 import { Button } from "./controls";
@@ -14,19 +14,24 @@ const ICONS: Record<Mode, LucideIcon> = {
   acceptEdits: CheckCheck,
   plan: ClipboardList,
   auto: WandSparkles,
+  fullAccess: LockOpen,
 };
 export const MODE_NAMES: Record<Mode, Key> = {
   manual: "mode.manual",
   acceptEdits: "mode.acceptEdits",
   plan: "mode.plan",
   auto: "mode.auto",
+  fullAccess: "mode.fullAccess",
 };
 export const MODE_HINTS: Record<Mode, Key> = {
   manual: "mode.manualHint",
   acceptEdits: "mode.acceptEditsHint",
   plan: "mode.planHint",
   auto: "mode.autoHint",
+  fullAccess: "mode.fullAccessHint",
 };
+/** Full access stands out: nobody should forget it is on. */
+const tint = (mode: Mode) => (mode === "fullAccess" ? "text-red-300" : "text-accent");
 export const EFFORT_NAMES: Record<Effort, Key> = {
   off: "mode.off",
   low: "mode.low",
@@ -37,8 +42,9 @@ export const EFFORT_NAMES: Record<Effort, Key> = {
 /** What the model may do without asking, how hard it thinks and whether it may split the work, for the messages sent (remembered). */
 export function ModeMenu({ hasProject }: { hasProject: boolean }) {
   const { t } = useT();
-  const mode = useMode((s) => s.mode);
+  const mode = useShownMode();
   const effort = useMode((s) => s.effort);
+  const confirming = useMode((s) => s.confirming);
   const files = useFiles((s) => s.enabled);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -62,13 +68,14 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      useMode.getState().confirmFullAccess(false); // closed without an answer
     };
   }, [open]);
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key === "Tab" && event.shiftKey && usable) {
       event.preventDefault();
-      useMode.getState().nextMode();
+      nextMode();
       return;
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -89,7 +96,7 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
         onClick={() => setOpen((value) => !value)}
         className={cx(
           "flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] transition-colors hover:bg-hover",
-          usable && mode !== "manual" ? "text-accent" : "text-muted hover:text-text",
+          usable && mode !== "manual" ? tint(mode) : "text-muted hover:text-text",
         )}
       >
         {usable && <Icon size={13} className="shrink-0" />}
@@ -127,23 +134,28 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
                   disabled={!usable}
                   onClick={() => {
                     useMode.getState().setMode(value);
-                    setOpen(false);
+                    if (!useMode.getState().confirming) setOpen(false);
                   }}
                   className={cx(
                     "flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left outline-none hover:bg-hover focus-visible:bg-hover disabled:pointer-events-none disabled:opacity-45",
                     chosen && usable && "bg-hover",
                   )}
                 >
-                  <ModeIcon size={14} className={cx("mt-0.5 shrink-0", chosen && usable ? "text-accent" : "text-muted")} />
+                  <ModeIcon size={14} className={cx("mt-0.5 shrink-0", chosen && usable ? tint(value) : "text-muted")} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[12.5px] text-text">{t(MODE_NAMES[value])}</span>
                     <span className="block text-[11.5px] leading-snug text-muted">{t(MODE_HINTS[value])}</span>
                   </span>
-                  {chosen && usable && <Check size={14} className="mt-0.5 shrink-0 text-accent" />}
+                  {chosen && usable && <Check size={14} className={cx("mt-0.5 shrink-0", tint(value))} />}
                 </button>
               );
             })}
           </div>
+          {confirming && (
+            <div className="px-2 pt-1.5 pb-1">
+              <FullAccessWarning onAnswer={() => setOpen(false)} />
+            </div>
+          )}
           {!usable && (
             <p className="px-2 pt-1 pb-1.5 text-[11.5px] leading-relaxed text-muted">
               {t(hasProject ? "mode.needsFiles" : "mode.needsProject")}
@@ -157,6 +169,38 @@ export function ModeMenu({ hasProject }: { hasProject: boolean }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Before the first use of Full access: what it opens, and the user's yes. */
+export function FullAccessWarning({ onAnswer }: { onAnswer?: () => void }) {
+  const { t } = useT();
+  const box = useRef<HTMLDivElement>(null);
+  const answer = (yes: boolean) => {
+    useMode.getState().confirmFullAccess(yes);
+    if (yes) onAnswer?.();
+  };
+
+  useEffect(() => {
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
+  return (
+    <div ref={box} role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-2.5 text-[12px]">
+      <p className="flex items-center gap-1.5 font-medium text-text">
+        <LockOpen size={13} className="shrink-0 text-red-300" />
+        {t("mode.fullAccessAsk")}
+      </p>
+      <p className="mt-1 leading-relaxed text-muted">{t("mode.fullAccessWarning")}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Button onClick={() => answer(true)}>
+          {t("mode.fullAccessYes")}
+        </Button>
+        <Button variant="ghost" onClick={() => answer(false)}>
+          {t("mode.fullAccessNo")}
+        </Button>
+      </div>
     </div>
   );
 }

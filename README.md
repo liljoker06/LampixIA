@@ -113,32 +113,37 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - In a project, with **Files** on, the model can list, search and read the project's files,
   and edit them. **By default, nothing is written before you accept it**: each change shows
   its diff, and you accept it, reject it, or accept the rest of that answer.
-- **Four modes** say how much it may do alone. Switch with `Shift+Tab` in the message box:
+- **Five modes** say how much it may do alone. Switch with `Shift+Tab` in the message box, even
+  while it works: the answer in progress and its sub-agents follow.
 
   | Mode | What the model does |
   |---|---|
   | **Manual** (the default) | Asks before every change and every command. |
   | **Accept edits** | Changes the project's files without asking. Still asks before commands. |
   | **Plan** | Reads the project and presents a plan. It changes and runs nothing until you have the plan carried out. |
-  | **Auto** | Makes ordinary edits, and asks before the risky ones: scripts, build and CI files, replacing a whole file, removing many lines. Still asks before commands. |
+  | **Auto** | Edits files and runs ordinary commands (tests, builds, the project's own dependencies) without asking. Asks before it deletes, sends something out, installs something new, changes your computer, touches a script or leaves the project. |
+  | **Full access** | Asks for nothing, and opens secret files too. Stops only before a command that could erase files outside the project, or the whole project. |
 
 <img src="docs/media/commands.webp" alt="A command the model ran, with its output, and a second one that waits: git clean, with a warning that it can delete files" width="100%" />
 
-- **It runs your tests, builds and linters, once you say yes.** You see the exact command and
-  its output as it comes. A command that deletes, installs, sends something out or leaves the
-  project says so. You can allow a command you trust for good in a project, and take it back in
-  **Settings → Conversations**; one that looks dangerous always asks. **Stop** ends the command and
-  every program it started.
+- **It runs your tests, builds and linters**, once you say yes or at once, as the mode says. You
+  see the exact command and its output as it comes. A command that deletes, installs, sends
+  something out or leaves the project says so. Allow one command for good in a project, and take
+  it back in **Settings → Conversations**, or run everything in one answer. **Stop** ends the
+  command and every program it started.
 
 <img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one that asks to run the tests, one writing; the map on the right shows the same family" width="100%" />
 
 - **Sub-agents** share out a big task: each one works on its part in its own conversation, then
-  reports to the thread that started it. Follow them from the answer or on the map, open one,
-  answer its questions, or stop them all with their thread. They take turns when the model's
+  reports to the thread that started it. What they ask shows in that thread: accept or reject it
+  there. Follow them from the answer or on the map, open one, or stop them all with their thread. They take turns when the model's
   context is small. Turn them off in the mode menu.
-- The model's file tools stay inside the project folder. Secret files (`.env`, keys,
-  credentials) and `.git` are off-limits to them, even for reading, whatever the mode. A command
-  is another matter: once accepted, it can do whatever you could do in a terminal. Read it first.
+- The model's file tools stay inside the project folder, and never open `.git`. They only open
+  secret files (`.env`, keys, credentials) with **Full access**; in the other modes, they can
+  create one that doesn't exist yet. A command is another matter: it can do whatever you could do
+  in a terminal. Djinio reads its words to tell the risky ones, and can't see what a script does
+  or what a search prints.
+  Keep **Auto** and **Full access** for projects you have a copy of (git).
 - **A git worktree per thread**, if you want one: the thread works on its own branch, in its
   own folder, and your checkout stays as it is. Review the diff, commit, then merge or drop
   the whole thing from the side panel.
@@ -268,8 +273,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   - web search, only while the **🌐 Web** button is on: the model's queries go to public
     search engines or to your SearXNG, and the pages it asks for are read directly. The
     engines see your IP address, as they would in your browser.
-- A command you accept is a program of its own: `git push` or `npm install` goes online, and
-  Djinio tells you before you accept when it recognizes one of those.
+- A command is a program of its own: `git push` or `npm install` goes online. When Djinio asks
+  before one of those, it says so; in **Auto** and **Full access**, some run without asking.
 - An update is installed only if it is signed with the project's key, for the version it
   announces.
 - No account is needed. A Hugging Face token is only needed for gated models.
@@ -310,11 +315,11 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Artifacts.** Sandboxed preview of the HTML and SVG the model writes.
 - [x] **M4: Dagster pipeline.** Daily table of software versions and recommended models.
 - [x] **M5: work on your code.** File tools with your approval, a git worktree per thread.
-- [x] **Modes** (Manual, Accept edits, Plan, Auto), an effort slider, and a map of the agents
-      at work.
+- [x] **Modes** (Manual, Accept edits, Plan, Auto, Full access), an effort slider, and a map of
+      the agents at work.
 - [x] **Long conversations.** Automatic or manual summaries when the context fills up.
 - [x] **Themes**, and settings sorted by category with one search.
-- [x] **Run commands**, with your approval (tests, builds, linters).
+- [x] **Run commands** (tests, builds, linters), with your approval or as the mode says.
 - [x] **Sub-agents** and their lineage.
 - [x] **Pictures.** Image models from the hub, run on your machine with stable-diffusion.cpp.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
@@ -383,7 +388,7 @@ flowchart LR
   App --> Llama["djinio-llama<br/>built-in llama.cpp and<br/>stable-diffusion.cpp"]
   App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
   App --> Inference["djinio-inference<br/>OpenAI-compatible client"]
-  App --> Shell["djinio-shell<br/>commands you accept"]
+  App --> Shell["djinio-shell<br/>commands"]
   App --> WebCrate["djinio-web<br/>search, page reading"]
   App --> Knowledge["djinio-knowledge<br/>software versions, catalog"]
   Hub --> HF[("Hugging Face")]

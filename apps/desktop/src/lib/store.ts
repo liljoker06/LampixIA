@@ -3,13 +3,14 @@ import { create } from "zustand";
 import { type Translator, i18n } from "../i18n";
 import { api, onThreadEvent } from "./api";
 import { errorText } from "./format";
-import { familyOf } from "./lineage";
+import { familyOf, rootOf } from "./lineage";
 import type {
   AllowedCommand,
   Decision,
   DrawingProgress,
   EndpointStatus,
   Message,
+  Mode,
   ModelRef,
   Picture,
   PictureOptions,
@@ -36,7 +37,7 @@ export interface Toast {
 /** Main area: the chat, the model hub, the runtimes manager or the settings. */
 export type View = "threads" | "hub" | "runtimes" | "settings";
 
-interface AppState {
+export interface AppState {
   ready: boolean;
   view: View;
   projects: Project[];
@@ -281,7 +282,8 @@ function handleEvent(event: ThreadEvent) {
     }
   });
   if (event.type !== "updated") return;
-  const { id, parent, messageCount, waiting } = event.thread;
+  const { id, parent, messageCount, waiting, status } = event.thread;
+  if (status !== "working") useMode.getState().setRunning(id, null);
   const known = useApp.getState().details[id]?.messages.length;
   if (parent && known !== undefined && known < messageCount) void readStart(id);
   if (waiting) void catchUp(id);
@@ -326,6 +328,46 @@ async function catchUp(threadId: string) {
   } catch {
     // The thread was deleted meanwhile.
   }
+}
+
+/** Shift+Tab goes through the modes one by one: only the one it stops at counts, after this, in ms. */
+const MODE_SETTLES_MS = 400;
+let modeTimer: ReturnType<typeof setTimeout> | undefined;
+
+// A mode chosen while the open thread works holds for the answer in progress and its sub-agents.
+useMode.subscribe((now, before) => {
+  if (now.choices === before.choices) return;
+  const { notify } = useApp.getState();
+  const root = workingRoot(useApp.getState());
+  if (!root) return;
+  useMode.getState().setRunning(root, now.mode);
+  clearTimeout(modeTimer);
+  modeTimer = setTimeout(() => {
+    const mode = useMode.getState().running[root];
+    if (mode) api.setMode(root, mode).catch(notify);
+  }, MODE_SETTLES_MS);
+});
+
+/** The open thread, or the one its sub-agent works for, while an answer is in progress there. */
+function workingRoot(s: AppState): string | undefined {
+  const root = rootOf(s.threads, s.selectedId);
+  return root?.status === "working" ? root.id : undefined;
+}
+
+/** The mode that counts right now in `s`: the answer in progress may have its own. */
+const modeIn = (mode: { mode: Mode; running: Record<string, Mode> }, root: string | undefined) =>
+  (root && mode.running[root]) || mode.mode;
+
+/** The mode to show with the open thread: the one of its answer in progress, or for the next message. */
+export function useShownMode(): Mode {
+  const root = useApp(workingRoot);
+  return useMode((s) => modeIn(s, root));
+}
+
+/** Shift+Tab: the mode after the one shown. */
+export function nextMode() {
+  const mode = useMode.getState();
+  mode.nextMode(modeIn(mode, workingRoot(useApp.getState())));
 }
 
 export const useApp = create<AppState>((set, get) => ({
@@ -463,8 +505,8 @@ export const useApp = create<AppState>((set, get) => ({
       return false;
     }
     const picture = makesPictures(model) ? (asked ?? pictureOptions()) : null;
+    let threadId = selectedId;
     try {
-      let threadId = selectedId;
       if (!threadId) {
         const thread = await api.createThread(draftProjectId, model);
         threadId = thread.id;
@@ -488,6 +530,8 @@ export const useApp = create<AppState>((set, get) => ({
       // The 🌐 and Files toggles of the message box: whether the model may use the web, and the
       // project's files, for this answer (the backend ignores Files for a thread without a project).
       // The mode says what it may do there.
+      const mode = useMode.getState().mode;
+      if (!picture) useMode.getState().setRunning(threadId, mode);
       const sent = await api.sendMessage(
         threadId,
         content,
@@ -496,7 +540,7 @@ export const useApp = create<AppState>((set, get) => ({
           web: useWeb.getState().enabled,
           files: useFiles.getState().enabled,
           agents: useMode.getState().agents,
-          mode: useMode.getState().mode,
+          mode,
           effort: useMode.getState().effort,
           autoCompact: useCompact.getState().auto,
           picture,
@@ -509,6 +553,7 @@ export const useApp = create<AppState>((set, get) => ({
       }));
       return true;
     } catch (error) {
+      if (threadId) useMode.getState().setRunning(threadId, null);
       get().notify(error);
       return false;
     }

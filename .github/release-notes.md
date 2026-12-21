@@ -1,14 +1,18 @@
 Djinio runs open-weight AI models on your own computer, on the GPU or simply the CPU,
 and keeps them aware of today's date. Free and open source (GPL-3.0).
 
-## New in 0.1.7
+## New in 0.1.8
 
-- **Make pictures on your computer.** The hub has an **Images** tab: pick a model (Qwen Image,
-  Z-Image, FLUX.2 klein, FLUX.3 Image klein, Krea 2), describe what you want, choose the shape
-  and how many, and watch it take shape. Djinio downloads everything the model needs. On a Mac,
-  this takes Apple silicon.
-- **The hub only lists models Djinio can run.** Video, voice and search models no longer show up
-  among those that write, and a model that can't run says why in plain words.
+- **Auto is really automatic.** It now runs ordinary commands (tests, builds, the project's own
+  dependencies) without asking, and no longer asks about every settings file. It still asks
+  before it deletes, sends something out, installs something new or leaves the project.
+- **Full access, a new mode.** The model asks for nothing and can open `.env` and other secret
+  files. Djinio only stops it before a command that could erase files outside the project, or
+  the whole project. It explains this and asks you once.
+- **Change the mode while it works.** The answer in progress and its sub-agents follow at once,
+  and what was waiting goes on.
+- **Answer sub-agents from the main thread.** What they ask shows right there, with its buttons.
+  **Run everything in this answer** covers them too.
 
 Coming from LampixIA (0.1.4 or older)? The app is now called **Djinio**. The update replaces the
 old one and keeps your conversations, models and settings.

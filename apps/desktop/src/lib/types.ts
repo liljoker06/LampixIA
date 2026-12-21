@@ -81,8 +81,8 @@ export interface DrawingProgress {
   preview: string | null;
 }
 
-/** What the model may do to the project's files, and when it asks first. */
-export type Mode = "manual" | "acceptEdits" | "plan" | "auto";
+/** What the model may do in the project, and when it asks first. */
+export type Mode = "manual" | "acceptEdits" | "plan" | "auto" | "fullAccess";
 /** How hard a reasoning model thinks before it answers. */
 export type Effort = "off" | "low" | "medium" | "high";
 

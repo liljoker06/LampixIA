@@ -12,13 +12,14 @@
 //! off is refused, even if the model names it anyway.
 //!
 //! Calls that change the project (`edit_file`, `write_file`) don't go through `run`:
-//! [`propose`] checks them and makes their diff, the runner waits for the user, then
-//! [`conclude`] makes the change, or not. Commands go the same way: [`propose_command`],
+//! [`propose`] checks them and makes their diff, the runner waits for the user if it has to,
+//! then [`conclude`] makes the change, or not. Commands go the same way: [`propose_command`],
 //! then [`run_command`] or [`refuse_command`]. Sub-agents are threads of their own: the app
 //! runs them (see `agents.rs` at the root of the app).
 
 pub mod agents;
 pub mod command;
+mod danger;
 pub mod files;
 pub mod versions;
 pub mod web;
@@ -88,6 +89,8 @@ pub struct Toolbox<'a> {
     pub page_chars: usize,
     /// The folder the file tools work in, when they are on.
     pub files_root: Option<PathBuf>,
+    /// The files that may hold secrets can be read and changed too: Full access.
+    pub open_secrets: bool,
     /// The software versions table, read by `software_versions`.
     pub knowledge: &'a Knowledge,
 }
@@ -325,6 +328,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: None,
+            open_secrets: false,
             knowledge: &knowledge,
         };
         let call = call(web::FETCH_URL, r#"{"url":"https://example.org"}"#);
@@ -371,6 +375,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: Some(dir.clone()),
+            open_secrets: false,
             knowledge: &knowledge,
         };
         let create = call(files::WRITE_FILE, r#"{"path":"new.txt","content":"hello"}"#);
@@ -399,6 +404,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: Some(dir.clone()),
+            open_secrets: false,
             knowledge: &knowledge,
         };
         let on = toolbox(true);

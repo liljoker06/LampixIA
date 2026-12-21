@@ -16,6 +16,7 @@ import {
 import { memo, useState } from "react";
 import { useT } from "../i18n";
 import { siteOf } from "../lib/format";
+import { useApp } from "../lib/store";
 import type { Source, ToolStep } from "../lib/types";
 import { AgentStep, agentSummary, isAgentTool } from "./AgentSteps";
 import { CommandStep, commandSummary, isCommandTool } from "./CommandSteps";
@@ -52,8 +53,11 @@ function iconOf(steps: ToolStep[]): LucideIcon {
 export const WebSteps = memo(function WebSteps({ steps, running }: { steps: ToolStep[]; running: boolean }) {
   const { tn } = useT();
   const [open, setOpen] = useState<boolean | null>(null);
-  // A change or a command waiting for the user stays in sight until they decide.
-  const waiting = running && steps.some((s) => s.status === "waiting");
+  const agentWaits = useApp((s) =>
+    steps.some((step) => step.agents?.some((agent) => s.threads.find((t) => t.id === agent.threadId)?.waiting)),
+  );
+  // A change or a command waiting for the user, a sub-agent's too, stays in sight until they decide.
+  const waiting = running && (agentWaits || steps.some((s) => s.status === "waiting"));
   const shown = waiting || (open ?? running);
   const active = running && steps.some((s) => s.status === "running");
 

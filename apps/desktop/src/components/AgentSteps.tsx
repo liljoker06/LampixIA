@@ -4,6 +4,7 @@ import { duration } from "../lib/format";
 import { needingUser } from "../lib/lineage";
 import { useApp } from "../lib/store";
 import type { AgentRef, ToolStep } from "../lib/types";
+import { AgentDecision } from "./AgentDecision";
 import { AgentLine } from "./AgentLine";
 import { Failure, Line, Reason, type Shown, Spinning } from "./steps";
 import { cx } from "./ui";
@@ -16,7 +17,7 @@ export function agentSummary(steps: ToolStep[], tn: Translator["tn"]): string[] 
   return count > 0 ? [tn("agents.subs", count)] : [];
 }
 
-/** The sub-agents a step started: what each one is doing, one click away from its thread. */
+/** The sub-agents a step started: what each one is doing, what it asks, one click away from its thread. */
 export function AgentStep({ step, shown }: { step: ToolStep; shown: Shown }) {
   const { t, tn } = useT();
   const agents = step.agents ?? [];
@@ -66,7 +67,7 @@ function SubAgent({ agent }: { agent: AgentRef }) {
     <li>
       <button
         type="button"
-        title={t(needsUser ? "agents.decide" : "agents.openThread")}
+        title={t("agents.openThread")}
         onClick={() => void select(thread.id)}
         className={cx(
           "group flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left",
@@ -79,6 +80,7 @@ function SubAgent({ agent }: { agent: AgentRef }) {
         {needsUser && <span className="shrink-0 px-1 text-[11px] font-medium text-accent">{t("files.needsYou")}</span>}
         <ChevronRight size={12} className="shrink-0 text-faint group-hover:text-text" />
       </button>
+      {thread.waiting && <AgentDecision threadId={thread.id} />}
     </li>
   );
 }

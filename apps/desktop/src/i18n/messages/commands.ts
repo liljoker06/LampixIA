@@ -30,14 +30,16 @@ export default defineMessages({
     approvalHint: "Nothing runs until you accept.",
     run: "Run",
     refuse: "Don't run",
+    runAll: "Run everything in this answer",
+    runAllHint: "Run it, and the next commands of this answer and its sub-agents, without asking again. Only one that could erase files outside the project would still ask.",
     always: "Always allow in this project",
     alwaysHint: "Run it, and never ask again for this exact command in this project. You can undo this in Settings.",
 
     // Settings
     title: "Allowed commands",
     intro:
-      "The model asks before it runs a command in a project, except for those you chose to “Always allow in this project”.",
-    none: "No command is allowed yet: the model asks every time.",
+      "Commands you chose to “Always allow in this project”: they run without asking, whatever the mode. For the others, the mode decides.",
+    none: "No command is allowed yet.",
     forget: "Ask again before running this command",
   },
   fr: {
@@ -65,14 +67,16 @@ export default defineMessages({
     approvalHint: "Rien n'est lancé tant que vous n'avez pas accepté.",
     run: "Lancer",
     refuse: "Ne pas lancer",
+    runAll: "Tout lancer pour cette réponse",
+    runAllHint: "La lancer, ainsi que les prochaines commandes de cette réponse et de ses sous-agents, sans vous redemander. Seule une commande qui pourrait effacer des fichiers hors du projet demanderait encore.",
     always: "Toujours autoriser dans ce projet",
     alwaysHint:
       "La lancer, et ne plus jamais vous demander pour cette commande exacte dans ce projet. Vous pouvez revenir en arrière dans les Paramètres.",
 
     title: "Commandes autorisées",
     intro:
-      "Le modèle vous demande avant de lancer une commande dans un projet, sauf pour celles où vous avez choisi « Toujours autoriser dans ce projet ».",
-    none: "Aucune commande autorisée pour l'instant : le modèle vous demande à chaque fois.",
+      "Les commandes où vous avez choisi « Toujours autoriser dans ce projet » : elles se lancent sans demander, quel que soit le mode. Pour les autres, c'est le mode qui décide.",
+    none: "Aucune commande autorisée pour l'instant.",
     forget: "Me demander à nouveau avant de lancer cette commande",
   },
   es: {
@@ -100,14 +104,16 @@ export default defineMessages({
     approvalHint: "No se ejecuta nada hasta que aceptes.",
     run: "Ejecutar",
     refuse: "No ejecutar",
+    runAll: "Ejecutar todo en esta respuesta",
+    runAllHint: "Ejecutarlo, junto con los próximos comandos de esta respuesta y de sus subagentes, sin volver a preguntarte. Solo preguntaría uno que pudiera borrar archivos fuera del proyecto.",
     always: "Permitir siempre en este proyecto",
     alwaysHint:
       "Ejecutarlo y no volver a preguntarte por este comando exacto en este proyecto. Puedes deshacerlo en Ajustes.",
 
     title: "Comandos permitidos",
     intro:
-      "El modelo pregunta antes de ejecutar un comando en un proyecto, salvo para los que elegiste «Permitir siempre en este proyecto».",
-    none: "Todavía no hay comandos permitidos: el modelo pregunta cada vez.",
+      "Los comandos que elegiste «Permitir siempre en este proyecto»: se ejecutan sin preguntar, sea cual sea el modo. Para los demás, decide el modo.",
+    none: "Todavía no hay comandos permitidos.",
     forget: "Volver a preguntar antes de ejecutar este comando",
   },
 });

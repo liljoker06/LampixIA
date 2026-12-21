@@ -14,7 +14,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { type PluralKey, type Translator, useT } from "../i18n";
 import type { FileToolName, ToolStep } from "../lib/types";
 import { Button } from "./controls";
-import { Failure, Line, Reason, type Shown, Spinning, useDecision } from "./steps";
+import { CARD_BUTTONS, Failure, Line, Reason, type Shown, Spinning, useDecision } from "./steps";
 import { cx } from "./ui";
 
 const FILE_TOOLS: ReadonlySet<string> = new Set<FileToolName>([
@@ -235,7 +235,7 @@ function ApprovalCard({ step }: { step: ToolStep }) {
           <DiffView diff={step.diff} />
         </div>
       )}
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div className={CARD_BUTTONS}>
         <Button variant="primary" icon={<Check size={13} />} {...answer("accept")}>
           {t("files.accept")}
         </Button>

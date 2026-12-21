@@ -2,12 +2,12 @@
 //!
 //! A sub-agent is a thread of its own, with the task as its only message: it answers through
 //! the same runner as the others, with the same model, tools and mode, and asks the user in
-//! the same way. The answer that started it waits for its report. Stopping that answer stops
+//! the same way: they decide in its conversation, or in the one it works for. The answer that started it waits for its report. Stopping that answer stops
 //! its sub-agents.
 
 use std::{collections::VecDeque, fmt::Write as _, future::poll_fn, pin::Pin, task::Poll};
 
-use djinio_core::{AgentRef, ModelRef, StepStatus, Thread, ThreadParent, ThreadStatus, ToolStep};
+use djinio_core::{AgentRef, Mode, ModelRef, StepStatus, Thread, ThreadParent, ThreadStatus, ToolStep};
 use djinio_inference::ToolCall;
 use tauri::{AppHandle, Manager};
 use tokio::sync::oneshot;
@@ -131,11 +131,14 @@ async fn run_all(app: &AppHandle, parent: &Run, agents: &[AgentRef], tasks: Vec<
             && let Some((at, (agent, task))) = queue.pop_front()
         {
             let (sender, report) = oneshot::channel();
+            // As the user has it now. A plan stays one: they agreed to nothing else yet.
+            let now = app.state::<AppState>().approvals.mode(&parent.root).filter(|_| parent.mode != Mode::Plan);
+            let mode = now.unwrap_or(parent.mode);
             let launch = Launch {
                 thread_id: agent.thread_id.clone(),
                 content: task.task,
                 model: model(parent),
-                asked: Asked { web: parent.tools.web, files: parent.tools.files, agents: false, mode: parent.mode },
+                asked: Asked { web: parent.tools.web, files: parent.tools.files, agents: false, mode },
                 effort: parent.effort,
                 auto_compact: parent.auto_compact,
                 report: Some(sender),

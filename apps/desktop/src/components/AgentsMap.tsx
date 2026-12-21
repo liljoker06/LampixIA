@@ -7,6 +7,7 @@ import { ago } from "../lib/format";
 import { parentOf } from "../lib/lineage";
 import { threadTitle, useApp } from "../lib/store";
 import type { ThreadSummary, ToolStep } from "../lib/types";
+import { AgentDecision } from "./AgentDecision";
 import { AgentLine, activity, stepLabel } from "./AgentLine";
 import { hadProblem } from "./CommandSteps";
 import { Button } from "./controls";
@@ -278,14 +279,15 @@ function Details({ agent, current }: { agent: ThreadSummary; current: boolean })
         )}
         {answer?.error && <p className="selectable line-clamp-4 break-words text-red-300">{answer.error}</p>}
 
+        {agent.waiting && !current && <AgentDecision threadId={agent.id} />}
+
         <div className="flex flex-wrap gap-1.5 pt-0.5">
           <Button
-            variant={agent.waiting && !current ? "primary" : "secondary"}
             icon={<ArrowRight size={12} />}
             disabled={current}
             onClick={() => void select(agent.id)}
           >
-            {t(current ? "agents.opened" : agent.waiting ? "agents.decide" : "agents.open")}
+            {t(current ? "agents.opened" : "agents.open")}
           </Button>
           {working && (
             <Button

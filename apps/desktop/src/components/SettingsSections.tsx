@@ -28,7 +28,7 @@ import type { WebSettings, WebSource } from "../lib/types";
 import { useUpdates } from "../lib/updates";
 import { useWeb } from "../lib/web";
 import { Button, type Option, Segmented, Slotted, Spinner } from "./controls";
-import { EffortSlider, MODE_HINTS, MODE_NAMES } from "./ModeMenu";
+import { EffortSlider, FullAccessWarning, MODE_HINTS, MODE_NAMES } from "./ModeMenu";
 import { IconButton, cx, useNow } from "./ui";
 
 const TOKENS_URL = "https://huggingface.co/settings/tokens";
@@ -622,6 +622,7 @@ export function AnswersSection() {
   const web = useWeb((s) => s.enabled);
   const files = useFiles((s) => s.enabled);
   const mode = useMode((s) => s.mode);
+  const confirming = useMode((s) => s.confirming);
   const agents = useMode((s) => s.agents);
   const compact = useCompact((s) => s.auto);
 
@@ -658,6 +659,11 @@ export function AnswersSection() {
             options={MODES.map((value) => ({ value, label: t(MODE_NAMES[value]), title: t(MODE_HINTS[value]) }))}
             onChange={useMode.getState().setMode}
           />
+          {confirming && (
+            <div className="w-full">
+              <FullAccessWarning />
+            </div>
+          )}
         </div>
         <EffortSlider />
         <OnOff label={t("mode.agents")} hint={t("mode.agentsHint")} on={agents} set={useMode.getState().setAgents} />

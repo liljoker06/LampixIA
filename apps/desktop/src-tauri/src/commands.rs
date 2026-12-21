@@ -284,8 +284,9 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         return Err(anyhow!(runner::already_running()));
     }
 
-    let (user_message, assistant_message, summary, history) = {
+    let (user_message, assistant_message, summary, history, root) = {
         let mut store = state.store();
+        let root = store.root(&thread_id)?.id.clone();
         let thread = store.thread_mut(&thread_id)?;
         thread.title_from(&content);
         let user_message = Message::user(content);
@@ -301,9 +302,12 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
 
         store.set_last_model(model.clone());
         store.save()?;
-        (user_message, assistant_message, summary, history)
+        (user_message, assistant_message, summary, history, root)
     };
 
+    if report.is_none() {
+        state.approvals.start(&root, asked.mode);
+    }
     let cancel = Arc::new(Notify::new());
     runs.insert(thread_id.clone(), cancel.clone());
     drop(runs);
@@ -318,6 +322,7 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         offline_system: setup.offline_system,
         files_root: setup.files_root,
         mode: asked.mode,
+        root,
         effort,
         auto_compact,
         report,

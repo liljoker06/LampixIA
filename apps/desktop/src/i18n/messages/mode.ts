@@ -3,7 +3,7 @@ import { defineMessages } from "../define";
 /** The mode menu of the message box: what the model may do without asking, its effort and its sub-agents. */
 export default defineMessages({
   en: {
-    button: "Mode and effort for your next messages",
+    button: "Mode and effort. A new mode also counts for the answer in progress",
     title: "Mode",
     keys: "to switch",
     shift: "Shift",
@@ -14,7 +14,13 @@ export default defineMessages({
     plan: "Plan",
     planHint: "Reads the project and presents a plan: changes nothing, runs nothing",
     auto: "Auto",
-    autoHint: "Makes ordinary edits. Asks before the risky ones (scripts, whole files, long deletions) and before commands you haven't allowed yet",
+    autoHint: "Edits files and runs ordinary commands without asking. Asks before it deletes, sends, installs something new, touches a script or leaves the project",
+    fullAccess: "Full access",
+    fullAccessHint: "Asks for nothing, and opens secret files too (.env, keys). Stops only before a command that could erase files outside the project, or the whole project",
+    fullAccessAsk: "Give full access?",
+    fullAccessWarning: "The model changes files and runs commands without showing you first, goes on the internet, and can read the passwords and keys of the project. A mistake, or a web page that misleads it, can cost you work or data. Better with a project whose copy you keep elsewhere (git).",
+    fullAccessYes: "Give full access",
+    fullAccessNo: "Cancel",
     needsProject: "Modes are about a project's files: choose a project in the sidebar to use them.",
     needsFiles: "Files are off: the model can't read the project, change it or run commands.",
 
@@ -38,7 +44,7 @@ export default defineMessages({
     goAhead: "The plan is good: carry it out.",
   },
   fr: {
-    button: "Mode et effort pour vos prochains messages",
+    button: "Mode et effort. Un nouveau mode vaut aussi pour la réponse en cours",
     title: "Mode",
     keys: "pour changer",
     shift: "Maj",
@@ -49,7 +55,13 @@ export default defineMessages({
     plan: "Plan",
     planHint: "Lit le projet et présente un plan : ne modifie rien, ne lance rien",
     auto: "Auto",
-    autoHint: "Fait les modifications ordinaires. Demande pour les risquées (scripts, fichiers entiers, longues suppressions) et pour les commandes que vous n'avez pas encore autorisées",
+    autoHint: "Modifie les fichiers et lance les commandes ordinaires sans demander. Demande avant de supprimer, d'envoyer, d'installer du nouveau, de toucher à un script ou de sortir du projet",
+    fullAccess: "Accès total",
+    fullAccessHint: "Ne demande rien, et ouvre aussi les fichiers secrets (.env, clés). Ne s'arrête que devant une commande qui pourrait effacer des fichiers hors du projet, ou tout le projet",
+    fullAccessAsk: "Donner l'accès total ?",
+    fullAccessWarning: "Le modèle modifie les fichiers et lance des commandes sans vous les montrer avant, va sur internet, et peut lire les mots de passe et les clés du projet. Une erreur, ou une page web qui le trompe, peut vous coûter du travail ou des données. À réserver à un projet dont vous gardez une copie ailleurs (git).",
+    fullAccessYes: "Donner l'accès total",
+    fullAccessNo: "Annuler",
     needsProject: "Les modes concernent les fichiers d'un projet : choisissez un projet dans la barre latérale pour les utiliser.",
     needsFiles: "Les fichiers sont coupés : le modèle ne peut ni lire ni modifier le projet, ni lancer de commandes.",
 
@@ -73,7 +85,7 @@ export default defineMessages({
     goAhead: "Le plan me va : réalise-le.",
   },
   es: {
-    button: "Modo y esfuerzo para tus próximos mensajes",
+    button: "Modo y esfuerzo. Un modo nuevo también vale para la respuesta en curso",
     title: "Modo",
     keys: "para cambiar",
     shift: "Mayús",
@@ -84,7 +96,13 @@ export default defineMessages({
     plan: "Plan",
     planHint: "Lee el proyecto y presenta un plan: no cambia ni ejecuta nada",
     auto: "Auto",
-    autoHint: "Hace los cambios corrientes. Pregunta por los arriesgados (scripts, archivos enteros, borrados largos) y por los comandos que aún no has permitido",
+    autoHint: "Cambia archivos y ejecuta los comandos corrientes sin preguntar. Pregunta antes de borrar, enviar, instalar algo nuevo, tocar un script o salir del proyecto",
+    fullAccess: "Acceso total",
+    fullAccessHint: "No pregunta nada, y abre también los archivos secretos (.env, claves). Solo se detiene ante un comando que podría borrar archivos fuera del proyecto, o todo el proyecto",
+    fullAccessAsk: "¿Dar acceso total?",
+    fullAccessWarning: "El modelo cambia archivos y ejecuta comandos sin enseñártelos antes, se conecta a internet y puede leer las contraseñas y claves del proyecto. Un error, o una página web que lo engañe, puede costarte trabajo o datos. Mejor con un proyecto del que guardes una copia en otro sitio (git).",
+    fullAccessYes: "Dar acceso total",
+    fullAccessNo: "Cancelar",
     needsProject: "Los modos son para los archivos de un proyecto: elige un proyecto en la barra lateral para usarlos.",
     needsFiles: "Los archivos están desactivados: el modelo no puede leer ni cambiar el proyecto, ni ejecutar comandos.",
 

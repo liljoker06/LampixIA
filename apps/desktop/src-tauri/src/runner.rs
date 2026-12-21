@@ -5,9 +5,9 @@
 //! goes on, until it answers without asking for anything (or after
 //! [`max_rounds`] rounds, when it must answer with what it has).
 //!
-//! Unless the mode the user chose lets it through, a change to the project's files waits
-//! for them: the step shows the diff, and the answer goes on once they accept or reject it
-//! (see `approvals.rs`). Commands always wait, but for those the user allowed in the project.
+//! Unless the mode the user chose lets it through, a change to the project's files or a
+//! command waits for them: the step shows it, and the answer goes on once they accept or
+//! reject it (see `approvals.rs`). The commands they allowed in the project never wait.
 //!
 //! An answer may start sub-agents: other threads, run by this same module, whose reports it
 //! waits for (see `agents.rs`).
@@ -30,7 +30,7 @@ use tokio::sync::{Notify, oneshot};
 
 use crate::{
     agents::{self, Report},
-    approvals::{Consent, Decision},
+    approvals::{Act, Consent, Decision, Stakes},
     compact,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
@@ -71,8 +71,11 @@ pub struct Run {
     pub offline_system: String,
     /// The folder the file tools work in, when they are on.
     pub files_root: Option<PathBuf>,
-    /// What the model may do to them, and when it asks first.
+    /// What the model may do there, and when it asks first, as the answer started: the user
+    /// may change it meanwhile (see [`Consent::mode`]).
     pub mode: Mode,
+    /// The user's thread at the top: this one, or the one a sub-agent works for.
+    pub root: String,
     /// How hard a reasoning model thinks first.
     pub effort: Effort,
     /// Whether to compact the conversation when it fills the context.
@@ -181,15 +184,16 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
     }
 
     let knowledge = app.state::<KnowledgeState>();
-    let toolbox = Toolbox {
+    let mut toolbox = Toolbox {
         sets: run.tools,
         web: &state.web,
         source: web::load(&state.data_dir).search_source(),
         page_chars: page_chars(window),
         files_root: run.files_root.clone(),
+        open_secrets: false,
         knowledge: &knowledge.data,
     };
-    let mut consent = Consent::new(&state.approvals, &run.thread_id, run.mode);
+    let consent = Consent::new(&state.approvals, &run.thread_id, &run.root, run.mode);
     let mut last_flush = Instant::now();
     let mut round = 0;
     let max_rounds = max_rounds(run.tools);
@@ -290,15 +294,17 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             answer.steps.push(tools::start(call));
             progress(app, run, answer);
             let mut step = answer.steps.last().cloned().expect("just pushed");
+            toolbox.open_secrets = consent.mode() == Mode::FullAccess;
             let change = tools::changes_project(run.tools, call);
             let result = if change {
                 match tools::propose(&toolbox, call, &mut step).await {
                     Ok(proposed) => {
-                        let risky = proposed.risk.is_some();
-                        if run.mode == Mode::Auto {
+                        let stakes = if proposed.risk.is_some() { Stakes::Risky } else { Stakes::Ordinary };
+                        if consent.mode() == Mode::Auto {
                             step.reason = proposed.risk.map(files::Risk::reason);
                         }
-                        let decision = consent.decide(&step.id, risky, || show_change(app, run, answer, &step)).await;
+                        let show = || show_change(app, run, answer, &step);
+                        let decision = consent.decide(&step.id, Act::Change(stakes), show).await;
                         tools::conclude(proposed, decision.accepts(), &mut step).await
                     }
                     Err(error) => error,
@@ -329,7 +335,8 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
     }
 }
 
-/// Runs a command once the user accepts it, or at once when they allowed it in this project.
+/// Runs a command once the user accepts it, or at once when their mode lets it through or they
+/// allowed it in this project.
 async fn run_command(
     app: &AppHandle,
     run: &Run,
@@ -345,7 +352,7 @@ async fn run_command(
     };
     let state = app.state::<AppState>();
     let project = state.store().thread(&run.thread_id).ok().and_then(|thread| thread.project_id.clone());
-    let project = project.filter(|_| ready.danger.is_none());
+    let project = project.filter(|_| ready.stakes() == Stakes::Ordinary);
     let allowed = project
         .as_deref()
         .and_then(|id| state.store().project(id).map(|project| project.allowed_commands.contains(&ready.allowed)))
@@ -354,7 +361,8 @@ async fn run_command(
         command.allowed = allowed;
     }
     if !allowed {
-        let decision = consent.decide_command(&step.id, || show_change(app, run, answer, step)).await;
+        let show = || show_change(app, run, answer, step);
+        let decision = consent.decide(&step.id, Act::Command(ready.stakes()), show).await;
         if !decision.accepts() {
             return tools::refuse_command(step);
         }
@@ -528,6 +536,9 @@ fn finish(app: &AppHandle, run: Run, answer: Answer, outcome: Outcome, elapsed: 
         }
         updated
     };
+    if run.report.is_none() {
+        state.approvals.end(&run.root);
+    }
     state.runs().remove(&run.thread_id);
 
     if let Some((message, summary)) = updated {

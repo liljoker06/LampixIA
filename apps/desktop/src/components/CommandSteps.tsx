@@ -1,10 +1,20 @@
-import { ChevronRight, CircleAlert, Clock, type LucideIcon, Play, ShieldCheck, SquareTerminal, X } from "lucide-react";
+import {
+  ChevronRight,
+  ChevronsRight,
+  CircleAlert,
+  Clock,
+  type LucideIcon,
+  Play,
+  ShieldCheck,
+  SquareTerminal,
+  X,
+} from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { type Translator, useT } from "../i18n";
 import { duration } from "../lib/format";
 import type { CommandRun, ToolStep } from "../lib/types";
 import { Button, Slotted } from "./controls";
-import { Failure, Line, type Shown, Spinning, useDecision } from "./steps";
+import { CARD_BUTTONS, Failure, Line, type Shown, Spinning, useDecision } from "./steps";
 import { cx } from "./ui";
 
 export const isCommandTool = (tool: string) => tool === "run_command";
@@ -68,12 +78,20 @@ function ApprovalCard({ step }: { step: ToolStep }) {
         {run?.folder && <CommandFolder path={run.folder} />}
         <p>{t("commands.approvalHint")}</p>
       </div>
-      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+      <div className={CARD_BUTTONS}>
         <Button variant="primary" icon={<Play size={12} />} {...answer("accept")}>
           {t("commands.run")}
         </Button>
         <Button icon={<X size={13} />} {...answer("reject")}>
           {t("commands.refuse")}
+        </Button>
+        <Button
+          variant="ghost"
+          icon={<ChevronsRight size={13} />}
+          title={t("commands.runAllHint")}
+          {...answer("acceptAll")}
+        >
+          {t("commands.runAll")}
         </Button>
         {run?.canAllow && (
           <Button

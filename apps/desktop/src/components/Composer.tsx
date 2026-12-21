@@ -5,9 +5,8 @@ import { compactCommand } from "../lib/compact";
 import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
 import { needingUser, parentOf } from "../lib/lineage";
-import { useMode } from "../lib/mode";
 import { makesPictures } from "../lib/picture";
-import { threadTitle, useApp } from "../lib/store";
+import { nextMode, threadTitle, useApp } from "../lib/store";
 import { useWeb } from "../lib/web";
 import { ContextGauge } from "./Compaction";
 import { Button } from "./controls";
@@ -95,7 +94,7 @@ export function Composer() {
                 void submit();
               } else if (e.key === "Tab" && e.shiftKey && !draws && hasProject && useFiles.getState().enabled) {
                 e.preventDefault();
-                useMode.getState().nextMode();
+                nextMode();
               }
             }}
             placeholder={t(!model ? "chat.placeholderNoModel" : draws ? "picture.placeholder" : "chat.placeholder")}

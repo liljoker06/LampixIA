@@ -1,5 +1,5 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, createContext, useContext, useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { useApp } from "../lib/store";
 import type { Decision, ToolStep } from "../lib/types";
@@ -56,13 +56,22 @@ export function Spinning() {
   return <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />;
 }
 
+/** The buttons of a card that waits for the user: in a narrow panel, their text wraps. */
+export const CARD_BUTTONS =
+  "mt-2.5 flex flex-wrap items-center gap-1.5 [&>button]:h-auto [&>button]:min-h-7 [&>button]:max-w-full [&>button]:py-1 [&>button]:text-left [&>button>svg]:shrink-0";
+
 /** How long a new card ignores clicks, in ms. */
 const SETTLE_MS = 600;
+/** When the user last decided: with several cards in sight, one that is decided on lets another take its place. */
+let decidedAt = 0;
+
+/** The thread whose steps are shown, when it isn't the open one: a sub-agent's. */
+export const StepThread = createContext<string | null>(null);
 
 /** The answers to a step that waits for the user: what each button of its card needs. */
 export function useDecision(step: ToolStep) {
-  // The steps shown are the open thread's: its id is the selected one.
-  const threadId = useApp((s) => s.selectedId);
+  const selected = useApp((s) => s.selectedId);
+  const threadId = useContext(StepThread) ?? selected;
   const [sent, setSent] = useState<Decision | null>(null);
   const [settled, setSettled] = useState(false);
 
@@ -74,7 +83,8 @@ export function useDecision(step: ToolStep) {
   }, []);
 
   async function decide(decision: Decision) {
-    if (!threadId || sent || !settled) return;
+    if (!threadId || sent || !settled || Date.now() - decidedAt < SETTLE_MS) return;
+    decidedAt = Date.now();
     setSent(decision);
     const { decide, notify } = useApp.getState();
     try {

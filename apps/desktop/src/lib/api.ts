@@ -58,7 +58,7 @@ export const api = {
   discoverModels: () => invoke<EndpointStatus[]>("discover_models"),
   /** `web`: whether the model may search the web and read pages for this answer (the 🌐 toggle);
    *  `files`: whether it may read the project's files and propose changes (the Files toggle);
-   *  `mode`: what it may do to them, and when it asks first;
+   *  `mode`: what it may do there, and when it asks first;
    *  `effort`: how hard a reasoning model thinks first (off: it answers straight away);
    *  `autoCompact`: whether the conversation may be compacted when it fills the model's context;
    *  `picture`: what to ask of an image model, `null` for one that writes. */
@@ -87,6 +87,8 @@ export const api = {
   /** The user's decision on a change or a command waiting in a step; throws when the answer has ended. */
   toolDecide: (threadId: string, stepId: string, decision: Decision) =>
     invoke<void>("tool_decide", { threadId, stepId, decision }),
+  /** The mode of the answer in progress in a thread and of its sub-agents, from now on: what waits and no longer has to goes on. */
+  setMode: (threadId: string, mode: Mode) => invoke<void>("set_mode", { threadId, mode }),
   /** A command allowed with `always` asks again from now on. */
   forgetCommand: (projectId: string, command: AllowedCommand) =>
     invoke<void>("forget_command", { projectId, command }),

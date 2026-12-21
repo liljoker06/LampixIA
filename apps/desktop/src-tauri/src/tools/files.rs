@@ -5,8 +5,9 @@
 //!
 //! Every path goes through [`Root::resolve`]: it must stay inside the project folder
 //! once symlinks and junctions are resolved, `.git` is off-limits, and secret files
-//! (`.env`, keys, credentials…) are refused. The model also has the web: a page could
-//! ask it to read `.env` and send the values to an address of its choosing.
+//! (`.env`, keys, credentials…) are refused, unless the user gave Full access. The model also
+//! has the web: a page could ask it to read `.env` and send the values to an address of its
+//! choosing.
 
 use std::{
     fmt::Write as _,
@@ -233,8 +234,9 @@ pub fn input(call: &ToolCall) -> Option<String> {
 pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> Result<String, String> {
     let root = toolbox.files_root.clone().ok_or_else(no_project)?;
     let (name, arguments, budget) = (call.name.clone(), call.arguments.clone(), toolbox.page_chars);
+    let open_secrets = toolbox.open_secrets;
     let (text, facts) = blocking(move || {
-        let root = Root::open(&root)?;
+        let root = Root::open(&root, open_secrets)?;
         match name.as_str() {
             LIST_FILES => list(&root, &parse(&arguments)?, budget),
             SEARCH_FILES => search(&root, &parse(&arguments)?, budget),
@@ -253,6 +255,7 @@ pub struct Change {
     /// The project folder and the path as asked for: both are checked again before writing.
     root: PathBuf,
     path: String,
+    open_secrets: bool,
     full: PathBuf,
     shown: String,
     /// What the file held when the diff was made (`None`: it didn't exist yet).
@@ -267,11 +270,9 @@ pub struct Change {
 /// What makes a change worth a look before it is made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Risk {
-    /// It writes over a whole file.
-    Replaces,
     /// It takes away many more lines than it adds.
     Removes(usize),
-    /// The file runs by itself (a script, a hook, CI) or sets up the project's tools.
+    /// The file runs by itself (a script, a hook, CI) or holds hidden settings.
     Runs,
 }
 
@@ -279,12 +280,10 @@ pub enum Risk {
 const FEW_LINES: usize = 30;
 
 impl Risk {
-    fn of(file: &Resolved, replaces: bool, removed: usize, added: usize) -> Option<Self> {
+    fn of(file: &Resolved, removed: usize, added: usize) -> Option<Self> {
         let lost = removed.saturating_sub(added);
-        if runs_or_sets_up(&file.shown) || runs_or_sets_up(&file.real) {
+        if runs_by_itself(&file.shown) || runs_by_itself(&file.real) {
             Some(Self::Runs)
-        } else if replaces {
-            Some(Self::Replaces)
         } else if lost > FEW_LINES {
             Some(Self::Removes(lost))
         } else {
@@ -295,62 +294,51 @@ impl Risk {
     /// For the user, under the title of the change.
     pub fn reason(self) -> String {
         match self {
-            Self::Replaces => tr!(
-                "Auto asks first: this replaces the whole file.",
-                "Auto demande d'abord : tout le fichier est remplacé.",
-                "Auto pregunta antes: se reemplaza todo el archivo.",
-            ),
             Self::Removes(lines) => tr!(
                 "Auto asks first: this removes {lines} lines.",
                 "Auto demande d'abord : {lines} lignes sont supprimées.",
                 "Auto pregunta antes: se eliminan {lines} líneas.",
             ),
             Self::Runs => tr!(
-                "Auto asks first: this file can run commands or change how the project is built.",
-                "Auto demande d'abord : ce fichier peut lancer des commandes ou changer la construction du projet.",
-                "Auto pregunta antes: este archivo puede ejecutar comandos o cambiar cómo se construye el proyecto.",
+                "Auto asks first: this file can run commands by itself, or holds hidden settings.",
+                "Auto demande d'abord : ce fichier peut lancer des commandes tout seul, ou contient des réglages cachés.",
+                "Auto pregunta antes: este archivo puede ejecutar comandos por sí solo o contiene ajustes ocultos.",
             ),
         }
     }
 }
 
-/// Whether a file runs without anyone opening it (scripts, hooks, CI), or tells the project's
-/// tools what to run or install. By name: a wrong guess only means one more question.
-fn runs_or_sets_up(shown: &str) -> bool {
-    const NAMES: [&str; 34] = [
-        "makefile", "gnumakefile", "justfile", "taskfile.yml", "taskfile.yaml", "jenkinsfile", "vagrantfile", "procfile",
-        "rakefile", "gemfile", "podfile", "brewfile", "package.json", "deno.json", "composer.json", "cargo.toml", "build.rs",
-        "pyproject.toml", "setup.py", "setup.cfg", "tox.ini", "noxfile.py", "tasks.py", "conftest.py", "sitecustomize.py",
-        "manage.py", "pom.xml", "go.mod", "cmakelists.txt", "meson.build", "build.zig", "build.sbt", "mix.exs", "flake.nix",
+/// Whether a file runs without anyone asking (hooks, CI, editor tasks), or holds commands that
+/// nobody reads when it is run. By name: a wrong guess only means one more question.
+///
+/// Not what sets up the project (`package.json`, `vite.config.ts`…): it only counts in the
+/// commands that follow, and Auto would ask about every file of a new project.
+fn runs_by_itself(shown: &str) -> bool {
+    const EXTENSIONS: [&str; 13] =
+        ["sh", "bash", "zsh", "fish", "ps1", "psm1", "psd1", "bat", "cmd", "vbs", "wsf", "reg", "service"];
+    /// Hidden files that run nothing by themselves.
+    const PLAIN: [&str; 13] = [
+        ".gitignore", ".gitattributes", ".gitkeep", ".dockerignore", ".editorconfig", ".prettier", ".eslint", ".stylelint",
+        ".nvmrc", ".node-version", ".python-version", ".browserslistrc", ".env",
     ];
-    const EXTENSIONS: [&str; 25] = [
-        "sh", "bash", "zsh", "fish", "ps1", "psm1", "psd1", "bat", "cmd", "vbs", "wsf", "reg", "mk", "cmake", "gradle", "kts",
-        "lock", "service", "csproj", "fsproj", "vcxproj", "props", "targets", "tf", "desktop",
-    ];
-    const STARTS: [&str; 5] = ["dockerfile", "containerfile", "docker-compose", "compose.", "requirements"];
     let path = shown.to_lowercase();
-    // Hidden folders and files hold settings: .github, .vscode, .husky, .npmrc, .gitlab-ci.yml…
-    if path.split('/').any(|part| part.starts_with('.')) {
-        return true;
-    }
-    let name = path.rsplit('/').next().unwrap_or(&path);
-    let extension = name.rsplit_once('.').map(|(_, extension)| extension);
-    NAMES.contains(&name)
-        || extension.is_some_and(|extension| EXTENSIONS.contains(&extension))
-        || STARTS.iter().any(|start| name.starts_with(start))
-        // vite.config.ts, eslint.config.js…: code that the tools run.
-        || name.contains(".config.")
-        || name.contains("-lock.")
+    let (folders, name) = path.rsplit_once('/').unwrap_or(("", &path));
+    // Hidden folders and files hold settings that apply out of sight: .github, .vscode,
+    // .husky, .npmrc, .gitlab-ci.yml…
+    folders.split('/').any(|folder| folder.starts_with('.'))
+        || (name.starts_with('.') && !(name != ".envrc" && PLAIN.iter().any(|start| name.starts_with(start))))
+        || name == "jenkinsfile"
+        || name.rsplit_once('.').is_some_and(|(_, extension)| EXTENSIONS.contains(&extension))
 }
 
 /// Prepares an `edit_file` or `write_file` call without writing anything, and puts the
 /// diff in the step for the user to decide on.
 pub async fn propose(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> Result<Change, String> {
     let root = toolbox.files_root.clone().ok_or_else(no_project)?;
-    let (name, arguments) = (call.name.clone(), call.arguments.clone());
+    let (name, arguments, open_secrets) = (call.name.clone(), call.arguments.clone(), toolbox.open_secrets);
     let (change, diff) = blocking(move || match name.as_str() {
-        EDIT_FILE => propose_edit(&root, &parse(&arguments)?),
-        WRITE_FILE => propose_write(&root, &parse(&arguments)?),
+        EDIT_FILE => propose_edit(&root, &parse(&arguments)?, open_secrets),
+        WRITE_FILE => propose_write(&root, &parse(&arguments)?, open_secrets),
         _ => Err(invalid_arguments(&arguments)),
     })
     .await?;
@@ -380,7 +368,8 @@ pub async fn folder(toolbox: &Toolbox<'_>, input: &str) -> Result<(PathBuf, Stri
     let dir = toolbox.files_root.clone().ok_or_else(no_project)?;
     let input = input.to_owned();
     blocking(move || {
-        let folder = Root::open(&dir)?.resolve(&input, Access::Folder)?;
+        // A folder is only gone to: what it holds doesn't matter here.
+        let folder = Root::open(&dir, false)?.resolve(&input, Access::Folder)?;
         if !folder.exists {
             return Err(not_found(&folder.shown));
         }
@@ -410,6 +399,8 @@ struct Root {
     /// As the app knows it (and as the system prompt shows it): absolute paths the model
     /// copies from there are accepted too.
     given: PathBuf,
+    /// Secret files can be read and changed too.
+    open_secrets: bool,
 }
 
 /// What a path is used for: the rules differ.
@@ -434,9 +425,9 @@ struct Resolved {
 }
 
 impl Root {
-    fn open(dir: &Path) -> Result<Self, String> {
+    fn open(dir: &Path, open_secrets: bool) -> Result<Self, String> {
         match fs::canonicalize(dir) {
-            Ok(canonical) if canonical.is_dir() => Ok(Self { dir: canonical, given: dir.to_owned() }),
+            Ok(canonical) if canonical.is_dir() => Ok(Self { dir: canonical, given: dir.to_owned(), open_secrets }),
             _ => Err(no_project()),
         }
     }
@@ -497,10 +488,30 @@ impl Root {
             .chain(missing.iter().cloned())
             .collect();
         for names in [&parts, &real_parts] {
-            check_rules(names, access, input)?;
+            self.check_rules(names, access, missing.is_empty(), input)?;
         }
         let full = missing.iter().fold(real, |path, name| path.join(name));
         Ok(Resolved { full, shown: parts.join("/"), real: real_parts.join("/"), exists: missing.is_empty() })
+    }
+
+    fn check_rules(&self, names: &[String], access: Access, exists: bool, input: &str) -> Result<(), String> {
+        if names.iter().any(|name| name.eq_ignore_ascii_case(".git")) {
+            return Err(git_refused(input));
+        }
+        let refused = match access {
+            Access::Folder => false,
+            _ if self.open_secrets => false,
+            // A new `.env` holds what the model writes there, and nothing it could learn. The
+            // folders that keep keys stay shut.
+            Access::Write if !exists => in_secret_place(names),
+            Access::Read | Access::Write => is_secret(names),
+        };
+        if refused { Err(secret_refused(input)) } else { Ok(()) }
+    }
+
+    /// Whether the content of a listed or searched file must not reach the model.
+    fn protects(&self, shown: &str) -> bool {
+        !self.open_secrets && is_secret(&shown.split('/').map(str::to_owned).collect::<Vec<_>>())
     }
 
     /// An absolute path, relative to the root when it is inside (compared by names, so that a
@@ -518,7 +529,7 @@ fn looks_absolute(text: &str) -> bool {
 }
 
 /// `path` without the leading `base`, compared name by name (ignoring case on Windows).
-fn strip_base(path: &Path, base: &Path) -> Option<PathBuf> {
+pub(super) fn strip_base(path: &Path, base: &Path) -> Option<PathBuf> {
     let same = |a: Component<'_>, b: Component<'_>| {
         let (a, b) = (a.as_os_str().to_string_lossy(), b.as_os_str().to_string_lossy());
         if cfg!(windows) { a.eq_ignore_ascii_case(&b) } else { a == b }
@@ -533,7 +544,7 @@ fn strip_base(path: &Path, base: &Path) -> Option<PathBuf> {
 }
 
 /// `C:\…` for a canonical `\\?\C:\…`, as people and models write it.
-fn simplified(path: &Path) -> PathBuf {
+pub(super) fn simplified(path: &Path) -> PathBuf {
     let text = path.to_string_lossy();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
@@ -576,18 +587,14 @@ fn existing_part(path: &Path) -> io::Result<(PathBuf, Vec<String>)> {
     Ok((existing, missing))
 }
 
-fn check_rules(names: &[String], access: Access, input: &str) -> Result<(), String> {
-    if names.iter().any(|name| name.eq_ignore_ascii_case(".git")) {
-        return Err(git_refused(input));
-    }
-    if access != Access::Folder && is_secret(names) {
-        return Err(secret_refused(input));
-    }
-    Ok(())
+/// Files that may hold keys, passwords or tokens: their content reaches the model with Full
+/// access only.
+fn is_secret(names: &[String]) -> bool {
+    in_secret_place(names) || names.last().is_some_and(|file| is_secret_name(file))
 }
 
-/// Files that may hold keys, passwords or tokens: their content never reaches the model.
-fn is_secret(names: &[String]) -> bool {
+/// Where secrets are kept, whatever the name of the file.
+fn in_secret_place(names: &[String]) -> bool {
     let Some((file, folders)) = names.split_last() else { return false };
     let is = |name: &str, other: &str| name.eq_ignore_ascii_case(other);
     // These folders hold little else. `.envs` is where Django templates keep them.
@@ -596,7 +603,7 @@ fn is_secret(names: &[String]) -> bool {
     }
     // In these, only one file does: a project may keep manifests or Dockerfiles there.
     let in_folder = |name: &str| folders.last().is_some_and(|folder| is(folder, name));
-    (in_folder(".kube") && is(file, "config")) || (in_folder(".docker") && is(file, "config.json")) || is_secret_name(file)
+    (in_folder(".kube") && is(file, "config")) || (in_folder(".docker") && is(file, "config.json"))
 }
 
 fn is_secret_name(name: &str) -> bool {
@@ -693,6 +700,7 @@ struct Entry {
     shown: String,
     folder: bool,
     link: bool,
+    protected: bool,
     size: u64,
 }
 
@@ -705,8 +713,7 @@ impl Entry {
         if self.link {
             return format!("{}  (link)\n", self.shown);
         }
-        let secret = is_secret(&self.shown.split('/').map(str::to_owned).collect::<Vec<_>>());
-        let note = if secret { "  (protected: may hold secrets, can't be read)" } else { "" };
+        let note = if self.protected { "  (protected: may hold secrets, can't be read)" } else { "" };
         format!("{}  ({}){note}\n", self.shown, size(self.size))
     }
 }
@@ -737,9 +744,11 @@ fn list(root: &Root, args: &ListArgs, budget: usize) -> Result<(String, FileFact
         }
         let kind = entry.file_type();
         let folder = kind.is_some_and(|kind| kind.is_dir());
+        let shown = inner_shown(inner);
         entries.push(Entry {
             depth: entry.depth(),
-            shown: inner_shown(inner),
+            protected: root.protects(&shown),
+            shown,
             folder,
             link: kind.is_some_and(|kind| kind.is_symlink()),
             size: if folder { 0 } else { entry.metadata().map_or(0, |meta| meta.len()) },
@@ -842,7 +851,7 @@ fn search(root: &Root, args: &SearchArgs, budget: usize) -> Result<(String, File
         let Ok(inner) = entry.path().strip_prefix(&root.dir) else { continue };
         let shown = inner_shown(inner);
         let below = entry.path().strip_prefix(&place.full).unwrap_or(inner);
-        if is_secret(&shown.split('/').map(str::to_owned).collect::<Vec<_>>())
+        if root.protects(&shown)
             || glob.as_ref().is_some_and(|glob| !below.as_os_str().is_empty() && !glob.matches(below))
             || entry.metadata().is_ok_and(|meta| meta.len() > MAX_READ_BYTES)
         {
@@ -1019,8 +1028,8 @@ fn occurrences(text: &str, needle: &str) -> (usize, Option<usize>) {
     (count, first)
 }
 
-fn propose_edit(root: &Path, args: &EditArgs) -> Result<(Change, String), String> {
-    let dir = Root::open(root)?;
+fn propose_edit(root: &Path, args: &EditArgs, open_secrets: bool) -> Result<(Change, String), String> {
+    let dir = Root::open(root, open_secrets)?;
     let file = dir.resolve(&args.path, Access::Write)?;
     let bytes = read_text_file(&file, MAX_WRITE_BYTES as u64).map_err(|error| {
         if file.exists { error } else { format!("{error} {}", use_write_file()) }
@@ -1052,12 +1061,12 @@ fn propose_edit(root: &Path, args: &EditArgs) -> Result<(Change, String), String
     let diff = unified(&file.shown, Some(text), &after);
     let (removed, added) = (old.lines().count().max(1), new.lines().count());
     let done = format!("Edited {}: replaced {removed} line(s) with {added}.", file.shown);
-    let risk = Risk::of(&file, false, removed, added);
-    Ok((change(root, &args.path, file, Some(&bytes), after, done, risk), diff))
+    let risk = Risk::of(&file, removed, added);
+    Ok((change(&dir, &args.path, file, Some(&bytes), after, done, risk), diff))
 }
 
-fn propose_write(root: &Path, args: &WriteArgs) -> Result<(Change, String), String> {
-    let dir = Root::open(root)?;
+fn propose_write(root: &Path, args: &WriteArgs, open_secrets: bool) -> Result<(Change, String), String> {
+    let dir = Root::open(root, open_secrets)?;
     let file = dir.resolve(&args.path, Access::Write)?;
     if file.shown.is_empty() || file.full.is_dir() {
         return Err(is_a_folder(&file.shown));
@@ -1096,12 +1105,12 @@ fn propose_write(root: &Path, args: &WriteArgs) -> Result<(Change, String), Stri
     } else {
         format!("Created {} ({lines} lines).", file.shown)
     };
-    let risk = Risk::of(&file, before.is_some(), 0, 0);
-    Ok((change(root, &args.path, file, before.as_deref(), after, done, risk), diff))
+    let risk = Risk::of(&file, old.map_or(0, |old| old.lines().count()), lines);
+    Ok((change(&dir, &args.path, file, before.as_deref(), after, done, risk), diff))
 }
 
 fn change(
-    root: &Path,
+    root: &Root,
     path: &str,
     file: Resolved,
     before: Option<&[u8]>,
@@ -1110,8 +1119,9 @@ fn change(
     risk: Option<Risk>,
 ) -> Change {
     Change {
-        root: root.to_owned(),
+        root: root.given.clone(),
         path: path.to_owned(),
+        open_secrets: root.open_secrets,
         full: file.full,
         shown: file.shown,
         before: before.map(Fingerprint::of),
@@ -1161,7 +1171,7 @@ fn with_note(diff: &str, note: &str) -> String {
 }
 
 fn apply_now(change: &Change) -> Result<String, String> {
-    let root = Root::open(&change.root)?;
+    let root = Root::open(&change.root, change.open_secrets)?;
     let file = root.resolve(&change.path, Access::Write)?;
     // The file changed (or a link appeared) while the user was reading the diff: the diff
     // no longer says what writing would do.
@@ -1248,9 +1258,9 @@ fn git_refused(path: &str) -> String {
 
 fn secret_refused(path: &str) -> String {
     tr!(
-        "{path} is protected: it may hold secrets (keys, passwords, tokens), so the file tools never open it. If a value from it is needed, ask the user to paste it.",
-        "{path} est protégé : il peut contenir des secrets (clés, mots de passe, jetons), les outils de fichiers ne l'ouvrent donc jamais. Si une valeur de ce fichier est nécessaire, demandez à l'utilisateur de la coller.",
-        "{path} está protegido: puede contener secretos (claves, contraseñas, tokens), así que las herramientas de archivos nunca lo abren. Si hace falta un valor de él, pide al usuario que lo pegue.",
+        "{path} is protected: it may hold secrets (keys, passwords, tokens), so the file tools only open it in the Full access mode, which the user chooses. If a value from it is needed, ask them to paste it.",
+        "{path} est protégé : il peut contenir des secrets (clés, mots de passe, jetons), les outils de fichiers ne l'ouvrent donc que dans le mode Accès total, que l'utilisateur choisit. Si une valeur de ce fichier est nécessaire, demandez-lui de la coller.",
+        "{path} está protegido: puede contener secretos (claves, contraseñas, tokens), así que las herramientas de archivos solo lo abren en el modo Acceso total, que elige el usuario. Si hace falta un valor de él, pídele que lo pegue.",
     )
 }
 
@@ -1420,7 +1430,11 @@ mod tests {
         }
 
         fn root(&self) -> Root {
-            Root::open(&self.0).unwrap()
+            Root::open(&self.0, false).unwrap()
+        }
+
+        fn full_access(&self) -> Root {
+            Root::open(&self.0, true).unwrap()
         }
 
         fn text(&self, path: &str) -> String {
@@ -1447,11 +1461,11 @@ mod tests {
     }
 
     fn edit(dir: &TempDir, path: &str, old: &str, new: &str) -> Result<(Change, String), String> {
-        propose_edit(&dir.0, &EditArgs { path: path.into(), old_text: old.into(), new_text: new.into() })
+        propose_edit(&dir.0, &EditArgs { path: path.into(), old_text: old.into(), new_text: new.into() }, false)
     }
 
     fn write(dir: &TempDir, path: &str, content: &str) -> Result<(Change, String), String> {
-        propose_write(&dir.0, &WriteArgs { path: path.into(), content: content.into() })
+        propose_write(&dir.0, &WriteArgs { path: path.into(), content: content.into() }, false)
     }
 
     // --- What Auto mode asks about ---------------------------------------------------
@@ -1471,46 +1485,55 @@ mod tests {
     }
 
     #[test]
-    fn replacing_a_file_or_removing_many_lines_is_risky() {
+    fn removing_many_lines_is_risky() {
         let dir = TempDir::new();
         let long: String = (0..60).map(|n| format!("line {n}\n")).collect();
         dir.file("src/long.py", &long);
         let replaced = write(&dir, "src/long.py", "nothing left\n").unwrap().0.risk;
-        assert_eq!(replaced, Some(Risk::Replaces));
+        assert_eq!(replaced, Some(Risk::Removes(59)));
+        // Written again, as models do with a file of theirs: nothing much is lost.
+        assert_eq!(write(&dir, "src/long.py", &long.replace("line", "row")).unwrap().0.risk, None);
         assert_eq!(edit(&dir, "src/long.py", &long, "").unwrap().0.risk, Some(Risk::Removes(60)));
         assert!(Risk::Removes(60).reason().contains("60"));
     }
 
     #[test]
-    fn files_that_run_or_set_up_the_project_are_risky() {
+    fn files_that_run_by_themselves_are_risky() {
         for path in [
             ".github/workflows/release.yml",
             ".vscode/tasks.json",
+            ".husky/pre-commit",
             "web/.npmrc",
+            ".envrc",
             ".gitlab-ci.yml",
             "deploy.sh",
             "scripts/Install.PS1",
-            "Makefile",
-            "Dockerfile.dev",
-            "docker-compose.yml",
+            "Jenkinsfile",
+        ] {
+            assert!(runs_by_itself(path), "{path}");
+        }
+        for path in [
+            "src/main.rs",
+            "README.md",
             "package.json",
             "web/package-lock.json",
-            "crates/core/Cargo.toml",
-            "Cargo.lock",
-            "build.rs",
             "vite.config.ts",
+            "Dockerfile.dev",
             "requirements-dev.txt",
+            ".gitignore",
+            "web/.eslintrc.cjs",
+            ".prettierrc",
+            ".env",
+            ".env.example",
+            "",
         ] {
-            assert!(runs_or_sets_up(path), "{path}");
-        }
-        for path in ["src/main.rs", "README.md", "src/config.py", "data/packages.json", "src/composer.tsx", "make/file.txt", ""] {
-            assert!(!runs_or_sets_up(path), "{path}");
+            assert!(!runs_by_itself(path), "{path}");
         }
         // Even a new one, or a single word in an old one.
         let dir = TempDir::new();
-        dir.file("package.json", "{ \"name\": \"demo\" }\n");
+        dir.file("deploy.sh", "echo demo\n");
         assert_eq!(write(&dir, "run.bat", "echo hi\n").unwrap().0.risk, Some(Risk::Runs));
-        assert_eq!(edit(&dir, "package.json", "demo", "app").unwrap().0.risk, Some(Risk::Runs));
+        assert_eq!(edit(&dir, "deploy.sh", "demo", "app").unwrap().0.risk, Some(Risk::Runs));
     }
 
     #[cfg(unix)]
@@ -1580,6 +1603,7 @@ mod tests {
     #[test]
     fn names_windows_reads_differently_are_refused() {
         let dir = TempDir::new();
+        dir.file(".env", "TOKEN=1");
         let root = dir.root();
         for path in [".env.", ".env ", "a.txt:stream", ".env::$DATA", "CON", "nul.txt", "src/com1.rs", "lpt9", "a\u{1}b"] {
             assert!(root.resolve(path, Access::Read).is_err(), "{path}");
@@ -1593,7 +1617,7 @@ mod tests {
     fn secret_files_are_refused_for_reading_and_writing() {
         let dir = TempDir::new();
         dir.file(".env", "TOKEN=1").file("config/.env.local", "TOKEN=2");
-        let root = dir.root();
+        let (root, open) = (dir.root(), dir.full_access());
         for path in [
             ".env",
             ".ENV",
@@ -1643,9 +1667,15 @@ mod tests {
             "service_account_prod.json",
             "client_secret_123.json",
         ] {
+            // One that exists. A new one may be made, but never in a folder that keeps keys.
+            let kept = [".ssh/", ".aws/", ".envs/", ".kube/", ".docker/"].iter().any(|folder| path.contains(folder));
+            let missing = !dir.0.join(path).exists();
+            assert_eq!(root.resolve(path, Access::Write).is_ok(), missing && !kept, "{path}, new");
+            dir.file(path, "x");
             for access in [Access::Read, Access::Write] {
                 let error = root.resolve(path, access).unwrap_err();
                 assert!(error.contains("protected"), "{path}: {error}");
+                assert!(open.resolve(path, access).is_ok(), "{path}: open with Full access");
             }
         }
         for path in [
@@ -1676,7 +1706,8 @@ mod tests {
             "config.json",
             "variables.tf",
         ] {
-            assert!(root.resolve(path, Access::Write).is_ok(), "{path}");
+            // Read: the rules for a file that doesn't exist yet are looser.
+            assert!(root.resolve(path, Access::Read).is_ok(), "{path}");
         }
         // Listing a folder that holds secrets is fine: their names show, never their content.
         assert!(root.resolve(".ssh", Access::Folder).is_ok());
@@ -1811,6 +1842,7 @@ mod tests {
             "{text}"
         );
         assert_eq!((facts.count, facts.more), (6, false));
+        assert!(list_of(&dir.full_access(), None, None).0.starts_with(".env  (7 B)\n"));
 
         let (rust, facts) = list_of(&root, None, Some("*.rs"));
         assert_eq!(rust, "src/main.rs  (13 B)\nsrc/tools/web.rs  (0 B)");
@@ -1942,6 +1974,7 @@ mod tests {
         assert_eq!(text, "Matches for /fn main/ in the project:\n\nsrc/lib.rs:1: pub fn main_loop() {}\nsrc/main.rs:2: fn main() {");
         assert_eq!((facts.count, facts.paths.as_slice(), facts.more), (2, ["src/lib.rs".to_owned(), "src/main.rs".to_owned()].as_slice(), false));
 
+        assert!(search_of(&dir.full_access(), "fn main", None, None).unwrap().0.contains(".env:1: fn main = secret"));
         let (only_main, _) = search_of(&root, r"fn main\(", Some("src"), Some("main.*")).unwrap();
         assert!(only_main.ends_with("src/main.rs:2: fn main() {"), "{only_main}");
         assert!(search_of(&root, "(?i)PRINTLN", None, Some("*.rs")).unwrap().0.contains("src/main.rs:3:"));
@@ -2014,7 +2047,9 @@ mod tests {
         assert_eq!(dir.text("src/new/mod.rs"), "pub mod a;\npub mod b;\n");
         assert!(write(&dir, "src/new/mod.rs", "pub mod a;\npub mod b;\n").unwrap_err().contains("would not change"));
         assert!(write(&dir, "src", "x").unwrap_err().contains("folder"));
-        assert!(write(&dir, ".env", "TOKEN=1").unwrap_err().contains("protected"));
+        let (secrets, _) = write(&dir, ".env", "TOKEN=1").unwrap();
+        assert!(apply_now(&secrets).is_ok());
+        assert!(write(&dir, ".env", "TOKEN=2").unwrap_err().contains("protected"), "never written over");
         assert!(write(&dir, "big.txt", &"a".repeat(MAX_WRITE_BYTES + 1)).unwrap_err().contains("too large"));
     }
 

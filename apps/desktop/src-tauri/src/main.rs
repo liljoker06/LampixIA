@@ -73,6 +73,7 @@ fn main() {
             commands::repo_info,
             commands::open_in_editor,
             approvals::tool_decide,
+            approvals::set_mode,
             models::hardware_info,
             models::hub_search,
             models::hub_catalog,

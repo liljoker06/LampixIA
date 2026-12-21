@@ -5,6 +5,7 @@ import { duration } from "../lib/format";
 import { makesPictures } from "../lib/picture";
 import { useApp } from "../lib/store";
 import type { Message, PictureOptions, Thread } from "../lib/types";
+import { waitingAt } from "./AgentDecision";
 import { CompactionMark } from "./Compaction";
 import { Button } from "./controls";
 import { Markdown } from "./Markdown";
@@ -21,6 +22,13 @@ export function MessageList({ thread }: { thread: Thread }) {
   // While `/compact` runs, the last answer is over: only one without a duration is being written.
   const running = thread.status === "working" && last?.durationMs === undefined;
   const compactions = thread.compactions ?? [];
+  // What its sub-agents ask shows in the answer: `2,-1` when the first one waits at its third step.
+  const asked = useApp((s) =>
+    last?.steps
+      ?.flatMap((step) => step.agents ?? [])
+      .map((agent) => waitingAt(s, agent.threadId))
+      .join(),
+  );
 
   // Follow the answer as it streams, unless the user scrolled up to read.
   useLayoutEffect(() => {
@@ -41,6 +49,7 @@ export function MessageList({ thread }: { thread: Thread }) {
     last?.drawing,
     last?.pictures?.length,
     last?.durationMs,
+    asked,
     running, // the pictures to come take their place, or leave it
     compactions.length,
   ]);
