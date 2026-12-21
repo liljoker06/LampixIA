@@ -1,9 +1,11 @@
 # Code signing policy
 
-> **Status: not in effect yet.** The Windows installers are not code-signed today. The
-> project plans to sign them for free through [SignPath.io](https://about.signpath.io),
-> with a certificate from [SignPath Foundation](https://signpath.org). This page describes
-> how that will work, and will say from which version on it applies.
+> **Status: not in effect yet.** The Windows installers are not code-signed today: the
+> project is applying for the program below. This page describes how signing will work, and
+> will say from which version on it applies.
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org).
 
 ## What will be signed
 
