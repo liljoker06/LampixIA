@@ -235,6 +235,7 @@ pub fn sample_summary() -> ModelSummary {
         context_length: Some(8192),
         license: None,
         task: None,
+        kind: Default::default(),
         base_model: None,
         gated: false,
     }

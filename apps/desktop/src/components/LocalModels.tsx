@@ -171,7 +171,12 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
 
   const loaded = server?.modelId === model.id;
   const loading = loadingId === model.id;
-  const noEngine = llama && !llama.installed ? t("local.noEngine") : null;
+  const blocked =
+    model.kind !== "text"
+      ? t(model.kind === "image" ? "model.makesPictures" : "model.notForChat")
+      : llama && !llama.installed
+        ? t("local.noEngine")
+        : null;
 
   async function remove() {
     const name = `${shortRepo(model.repo)} ${model.quant}`;
@@ -205,6 +210,7 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
               .filter(Boolean)
               .join(" · ")}
           </div>
+          {model.kind !== "text" && <p className="mt-0.5 text-[11px] text-amber-300/90">{blocked}</p>}
         </div>
         {loading ? (
           <span className="flex items-center gap-1.5 text-[11.5px] text-muted">
@@ -214,8 +220,8 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
           !loaded && (
             <Button
               icon={<Play size={12} />}
-              disabled={!!noEngine || !!loadingId}
-              title={noEngine ?? t("local.loadHint")}
+              disabled={!!blocked || !!loadingId}
+              title={blocked ?? t("local.loadHint")}
               onClick={() => setForm((v) => !v)}
             >
               {t("local.load")}

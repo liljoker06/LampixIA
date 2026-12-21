@@ -44,6 +44,8 @@ pub enum Error {
     UnknownVariant(String),
     NotInstalled,
     ServerExited { status: String, log: String },
+    /// llama.cpp doesn't know this kind of model.
+    UnknownArchitecture(String),
     ServerTimeout { seconds: u64, log: String },
     Invalid(String),
     Cancelled,
@@ -99,6 +101,15 @@ impl fmt::Display for Error {
                 "the llama.cpp server stopped while starting ({status}):\n{log}",
                 "le serveur llama.cpp s'est arrêté au démarrage ({status}) :\n{log}",
                 "el servidor de llama.cpp se detuvo al iniciarse ({status}):\n{log}",
+            ),
+            Self::UnknownArchitecture(name) => tr!(
+                "llama.cpp can't run this model: it doesn't know its type, “{name}”. Either it isn't a model that writes \
+                 text, or it is newer than your llama.cpp: update it in Runtimes, or choose another model.",
+                "llama.cpp ne peut pas lancer ce modèle : il ne connaît pas son type, « {name} ». Soit ce n'est pas un \
+                 modèle qui écrit du texte, soit il est plus récent que votre llama.cpp : mettez-le à jour dans Moteurs, \
+                 ou choisissez un autre modèle.",
+                "llama.cpp no puede ejecutar este modelo: no conoce su tipo, «{name}». O no es un modelo que escribe \
+                 texto, o es más reciente que tu llama.cpp: actualízalo en Motores o elige otro modelo.",
             ),
             Self::ServerTimeout { seconds, log } => tr!(
                 "the llama.cpp server still does not answer after {seconds} s:\n{log}",

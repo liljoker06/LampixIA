@@ -117,12 +117,19 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
     djinio: installedQuants(model, "djinio", local),
     ollama: installedQuants(model, "ollama", local),
   };
-  const recommended = recommendedIndex(variants, model.fits);
+  // The search leaves these models out, but one may still be opened from a link or an older list.
+  const runnable = summary.kind === "text";
+  const recommended = runnable ? recommendedIndex(variants, model.fits) : -1;
   const effectiveTarget: Target = target === "ollama" && ollamaReason ? "djinio" : target;
 
   return (
     <div className="space-y-5 p-4">
-      {summary.gated && <GatedNotice repoId={summary.id} target={effectiveTarget} />}
+      {!runnable && (
+        <Notice icon={<TriangleAlert size={14} />} tone="warn">
+          {t(summary.kind === "image" ? "model.makesPictures" : "model.notForChat")}
+        </Notice>
+      )}
+      {runnable && summary.gated && <GatedNotice repoId={summary.id} target={effectiveTarget} />}
       {model.catalog && <CatalogNote info={model.catalog} />}
 
       <Facts
@@ -217,6 +224,7 @@ function DetailBody({ model, context }: { model: HubModel; context: number }) {
                 installedDjinio={installed.djinio.has(variant.quant.toLowerCase())}
                 installedOllama={installed.ollama.has(variant.quant.toLowerCase())}
                 gated={summary.gated}
+                runnable={runnable}
                 running={
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "djinio")) ??
                   runningFor(tasks, modelSubject(summary.id, variant.quant, "ollama"))
@@ -241,6 +249,7 @@ function VariantRow({
   installedDjinio,
   installedOllama,
   gated,
+  runnable,
   running,
   onInstall,
 }: {
@@ -252,6 +261,7 @@ function VariantRow({
   installedDjinio: boolean;
   installedOllama: boolean;
   gated: boolean;
+  runnable: boolean;
   running: ReturnType<typeof runningFor>;
   onInstall: () => void;
 }) {
@@ -282,7 +292,7 @@ function VariantRow({
             <span className="flex items-center gap-1 text-[11.5px] text-emerald-300">
               <Check size={13} /> {t("model.installed")}
             </span>
-          ) : (
+          ) : !runnable ? null : (
             <Button
               variant={recommended ? "primary" : "secondary"}
               icon={<Download size={12} />}
@@ -301,7 +311,7 @@ function VariantRow({
         </div>
       </div>
       {running && <TaskProgress task={running} className="mt-2" />}
-      {!running && fit?.verdict === "tooBig" && !installedHere && (
+      {!running && runnable && fit?.verdict === "tooBig" && !installedHere && (
         <p className="mt-1 flex items-center gap-1 text-[10.5px] text-red-300/80">
           <TriangleAlert size={11} /> {t("model.wontFit")}
         </p>
@@ -310,7 +320,6 @@ function VariantRow({
   );
 }
 
-/** What a gated repository needs before its files can be downloaded. */
 /** What the project's catalog says about the model: why it is recommended and what it can do. */
 function CatalogNote({ info }: { info: NonNullable<HubModel["catalog"]> }) {
   const { t } = useT();
@@ -328,6 +337,7 @@ function CatalogNote({ info }: { info: NonNullable<HubModel["catalog"]> }) {
   );
 }
 
+/** What a gated repository needs before its files can be downloaded. */
 function GatedNotice({ repoId, target }: { repoId: string; target: Target }) {
   const { t } = useT();
   const hf = useSettings((s) => s.hf);

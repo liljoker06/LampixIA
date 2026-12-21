@@ -5,6 +5,7 @@ mod auth;
 mod detail;
 mod fit;
 mod gguf;
+mod kind;
 mod naming;
 mod search;
 
@@ -14,8 +15,9 @@ pub use auth::{HfUser, authorize, is_hugging_face, token_for, whoami};
 pub use detail::{ModelDetail, RemoteFile, Variant, file_url, model_detail};
 pub use fit::{Fit, FitInput, Verdict, estimate, estimated_q4_size};
 pub use gguf::{GgufMeta, parse_metadata};
+pub use kind::ModelKind;
 pub use naming::{params_from_name, quant_label};
-pub use search::{ModelSummary, SearchQuery, SortBy, search};
+pub use search::{ModelSummary, SearchQuery, SearchResults, SortBy, search};
 
 pub const HF_BASE: &str = "https://huggingface.co";
 

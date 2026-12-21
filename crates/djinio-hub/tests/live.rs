@@ -8,9 +8,10 @@ use djinio_hub::{Error, FitInput, SearchQuery, SortBy, authorize, check_access, 
 #[ignore = "needs network"]
 async fn trending_models_have_variants_and_a_readable_header() {
     let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
-    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5 }, None)
+    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5, ..Default::default() }, None)
         .await
-        .unwrap();
+        .unwrap()
+        .models;
     assert!(!results.is_empty());
     for r in &results {
         println!("{} · {:?} params · {} downloads", r.id, r.params, r.downloads);
@@ -37,7 +38,10 @@ async fn trending_models_have_variants_and_a_readable_header() {
 async fn text_search_finds_models() {
     let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
     let results =
-        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3 }, None).await.unwrap();
+        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3, ..Default::default() }, None)
+            .await
+            .unwrap()
+            .models;
     assert!(results.iter().all(|r| r.id.to_lowercase().contains("coder")), "{results:?}");
 }
 

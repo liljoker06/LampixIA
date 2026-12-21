@@ -180,7 +180,11 @@ impl LlamaServer {
         let mut answered = false;
         loop {
             if let Ok(Some(status)) = self.child.try_wait() {
-                return Err(Error::ServerExited { status: status.to_string(), log: log_tail(&self.log_path) });
+                let log = log_tail(&self.log_path);
+                return Err(match unknown_architecture(&log) {
+                    Some(name) => Error::UnknownArchitecture(name.to_owned()),
+                    None => Error::ServerExited { status: status.to_string(), log },
+                });
             }
             match client.get(&url).send().await {
                 Ok(r) if r.status().is_success() => return Ok(()),
@@ -278,6 +282,12 @@ async fn caps(server: &Path) -> Caps {
     caps
 }
 
+/// `error loading model: unknown model architecture: 'qwen_image21'`
+fn unknown_architecture(log: &str) -> Option<&str> {
+    let (_, rest) = log.split_once("unknown model architecture: '")?;
+    rest.split_once('\'').map(|(name, _)| name)
+}
+
 /// The last lines of the server log, for error messages.
 fn log_tail(path: &Path) -> String {
     let bytes = std::fs::read(path).unwrap_or_default();
@@ -362,6 +372,14 @@ mod tests {
                     -lv,   --verbosity, --log-verbosity N";
         assert_eq!(Caps::from_help(help), CAPS);
         assert_eq!(Caps::from_help("usage: llama-server"), Caps::default());
+    }
+
+    #[test]
+    fn an_architecture_llama_cpp_does_not_know_is_named() {
+        let log = "0.00.196.260 E llama_model_load: error loading model: unknown model architecture: 'qwen_image21'\n\
+                   0.00.196.260 E llama_model_load_from_file_impl: failed to load model";
+        assert_eq!(unknown_architecture(log), Some("qwen_image21"));
+        assert_eq!(unknown_architecture("failed to load model"), None);
     }
 
     #[test]

@@ -7,7 +7,7 @@ use anyhow::{Context, anyhow, bail};
 use djinio_core::{RuntimeId, RuntimeStatus};
 use djinio_hardware::{Device, Gpu, Hardware};
 use djinio_hub::{
-    Fit, FitInput, ModelDetail, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
+    Fit, FitInput, ModelDetail, ModelKind, ModelSummary, SearchQuery, SortBy, Verdict, estimate,
     estimated_q4_size,
 };
 use djinio_i18n::{pick, tr};
@@ -65,6 +65,13 @@ pub struct HubHit {
     fit: Option<Fit>,
 }
 
+#[derive(Serialize)]
+pub struct HubHits {
+    hits: Vec<HubHit>,
+    /// How many models matched that Djinio can't run: video, voice…
+    hidden: usize,
+}
+
 #[tauri::command]
 pub async fn hub_search(
     state: State<'_, AppState>,
@@ -72,13 +79,14 @@ pub async fn hub_search(
     sort: SortBy,
     context: u64,
     device: Device,
-) -> CmdResult<Vec<HubHit>> {
-    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT };
+) -> CmdResult<HubHits> {
+    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT, kind: ModelKind::Text };
     let token = state.hf_token().await;
-    let (models, hardware) =
+    let (found, hardware) =
         tokio::join!(djinio_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
-    let (models, hardware) = (models?, hardware?);
-    Ok(models
+    let (found, hardware) = (found?, hardware?);
+    let hits = found
+        .models
         .into_iter()
         .map(|model| {
             let estimated_size = model.params.map(estimated_q4_size);
@@ -87,7 +95,8 @@ pub async fn hub_search(
             });
             HubHit { model, estimated_size, fit }
         })
-        .collect())
+        .collect();
+    Ok(HubHits { hits, hidden: found.hidden })
 }
 
 #[derive(Serialize)]
@@ -464,6 +473,7 @@ pub async fn model_install(
     let task = match target {
         Target::Djinio => {
             let detail = state.model_detail(&repo_id).await?;
+            refuse_other_kinds(detail.summary.kind)?;
             let variant = detail
                 .variants
                 .iter()
@@ -511,6 +521,23 @@ pub async fn model_install(
         }
     };
     Ok(task)
+}
+
+/// Said before gigabytes are downloaded, or read, for nothing.
+fn refuse_other_kinds(kind: ModelKind) -> anyhow::Result<()> {
+    match kind {
+        ModelKind::Text => Ok(()),
+        ModelKind::Image => bail!(pick(
+            "This model makes pictures: Djinio only runs models that write text for now.",
+            "Ce modèle crée des images : Djinio ne lance pour l'instant que des modèles qui écrivent du texte.",
+            "Este modelo crea imágenes: por ahora Djinio solo ejecuta modelos que escriben texto.",
+        )),
+        ModelKind::Other => bail!(pick(
+            "This model doesn't write text (it is for video, voice, search…): Djinio can't run it.",
+            "Ce modèle n'écrit pas de texte (il sert à la vidéo, à la voix, à la recherche…) : Djinio ne peut pas le lancer.",
+            "Este modelo no escribe texto (sirve para vídeo, voz, búsqueda…): Djinio no puede ejecutarlo.",
+        )),
+    }
 }
 
 #[derive(Serialize)]
@@ -595,6 +622,7 @@ async fn load(state: &AppState, model_id: String, device: Device, context: u32) 
     let model = state.library.get(&model_id)?.ok_or_else(|| {
         anyhow!(tr!("Model not found: {model_id}", "Modèle introuvable : {model_id}", "Modelo no encontrado: {model_id}"))
     })?;
+    refuse_other_kinds(model.kind)?;
     let context = match model.meta.as_ref().and_then(|m| m.context_length) {
         Some(max) if max > 0 => context.min(u32::try_from(max).unwrap_or(u32::MAX)),
         _ => context,

@@ -7,7 +7,7 @@ import type {
   EndpointStatus,
   HardwareInfo,
   HfTokenStatus,
-  HubHit,
+  HubHits,
   HubModel,
   LlamaVariants,
   LocalModels,
@@ -87,7 +87,7 @@ export const api = {
   // Hardware and model hub
   hardwareInfo: (refresh = false) => invoke<HardwareInfo>("hardware_info", { refresh }),
   hubSearch: (text: string, sort: SortBy, context: number, device: Device) =>
-    invoke<HubHit[]>("hub_search", { text, sort, context, device }),
+    invoke<HubHits>("hub_search", { text, sort, context, device }),
   hubModel: (repoId: string, context: number, device: Device) =>
     invoke<HubModel>("hub_model", { repoId, context, device }),
 

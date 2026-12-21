@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{HF_BASE, Result, authorize, check_with, detail::is_drafter_file, naming::params_from_name, token_for};
+use crate::{
+    HF_BASE, ModelKind, Result, authorize, check_with, detail::is_drafter_file, naming::params_from_name, token_for,
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +33,15 @@ pub struct SearchQuery {
     pub text: String,
     pub sort: SortBy,
     pub limit: u32,
+    /// Only these models are answered.
+    pub kind: ModelKind,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchResults {
+    pub models: Vec<ModelSummary>,
+    /// How many others matched, of another kind.
+    pub hidden: usize,
 }
 
 /// A model as listed by the hub (GGUF repositories only: what local runtimes load).
@@ -58,6 +69,8 @@ pub struct ModelSummary {
     pub license: Option<String>,
     /// `text-generation`, `image-text-to-text`…
     pub task: Option<String>,
+    #[serde(default)]
+    pub kind: ModelKind,
     pub base_model: Option<String>,
     /// Access must be requested on Hugging Face before downloading.
     #[serde(default)]
@@ -67,10 +80,12 @@ pub struct ModelSummary {
 const EXPAND: [&str; 9] =
     ["gguf", "downloads", "likes", "lastModified", "createdAt", "cardData", "pipeline_tag", "gated", "siblings"];
 
-/// Searches GGUF models. `token` (optional) is sent to huggingface.co only; it adds
-/// the user's private repositories to the results.
-pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option<&str>) -> Result<Vec<ModelSummary>> {
-    let limit = query.limit.clamp(1, 100).to_string();
+/// Searches GGUF models of one kind. `token` (optional) is sent to huggingface.co only; it
+/// adds the user's private repositories to the results.
+pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option<&str>) -> Result<SearchResults> {
+    let wanted = query.limit.clamp(1, 100);
+    // Hugging Face can't leave kinds out: ask for some more than shown.
+    let limit = (wanted * 3 / 2).min(100).to_string();
     let mut params: Vec<(&str, &str)> = vec![
         ("filter", "gguf"),
         ("sort", query.sort.api_field()),
@@ -87,7 +102,15 @@ pub async fn search(client: &reqwest::Client, query: &SearchQuery, token: Option
     let response = authorize(client.get(&url), &url, token).query(&params).send().await?;
     let with_token = token_for(&url, token).is_some();
     let models: Vec<ApiModel> = check_with(response, None, with_token).await?.json().await?;
-    Ok(models.into_iter().map(ApiModel::into_summary).collect())
+    Ok(only(query.kind, models.into_iter().map(ApiModel::into_summary).collect(), wanted as usize))
+}
+
+fn only(kind: ModelKind, mut models: Vec<ModelSummary>, limit: usize) -> SearchResults {
+    let found = models.len();
+    models.retain(|model| model.kind == kind);
+    let hidden = found - models.len();
+    models.truncate(limit);
+    SearchResults { models, hidden }
 }
 
 /// The fields we read from `/api/models`. Hugging Face is lenient with types
@@ -150,7 +173,9 @@ impl ApiModel {
             .and_then(Value::as_u64)
             .filter(|&t| t > 100_000_000)
             .filter(|_| !self.siblings.iter().any(|s| is_drafter_file(&s.rfilename)));
+        let architecture = gguf.and_then(|g| g.get("architecture")).and_then(Value::as_str).map(str::to_owned);
         ModelSummary {
+            kind: ModelKind::of(self.pipeline_tag.as_deref(), architecture.as_deref()),
             id: self.id,
             author,
             name,
@@ -160,7 +185,7 @@ impl ApiModel {
             created_at: self.created_at,
             params: named.or(from_gguf),
             active_params,
-            architecture: gguf.and_then(|g| g.get("architecture")).and_then(Value::as_str).map(str::to_owned),
+            architecture,
             context_length: gguf.and_then(|g| g.get("context_length")).and_then(Value::as_u64),
             license: first_string(card.and_then(|c| c.get("license"))),
             task: self.pipeline_tag,
@@ -173,6 +198,23 @@ impl ApiModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_models_of_the_kind_asked_are_answered() {
+        let models: Vec<ApiModel> = serde_json::from_str(
+            r#"[{"id": "org/Chat", "pipeline_tag": "text-generation"},
+                {"id": "org/Pictures", "pipeline_tag": "text-to-image", "gguf": {"architecture": "qwen_image21"}},
+                {"id": "org/Voice", "pipeline_tag": "text-to-speech"},
+                {"id": "org/Untold"}, {"id": "org/Third", "pipeline_tag": "image-text-to-text"}]"#,
+        )
+        .unwrap();
+        let all: Vec<ModelSummary> = models.into_iter().map(ApiModel::into_summary).collect();
+        let ids = |found: &SearchResults| found.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+        let text = only(ModelKind::Text, all.clone(), 2);
+        assert_eq!((ids(&text), text.hidden), (vec!["org/Chat".to_owned(), "org/Untold".to_owned()], 2));
+        let image = only(ModelKind::Image, all, 10);
+        assert_eq!((ids(&image), image.hidden), (vec!["org/Pictures".to_owned()], 4));
+    }
 
     #[test]
     fn ignores_the_gguf_total_when_the_repo_ships_a_drafter() {

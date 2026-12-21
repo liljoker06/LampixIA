@@ -189,6 +189,9 @@ export interface HardwareInfo {
   mainGpu: Gpu | null;
 }
 
+/** `other`: video, voice, embeddings… */
+export type ModelKind = "text" | "image" | "other";
+
 export interface ModelSummary {
   id: string;
   author: string;
@@ -204,6 +207,8 @@ export interface ModelSummary {
   contextLength: number | null;
   license: string | null;
   task: string | null;
+  /** What it makes: Djinio only runs some kinds. */
+  kind: ModelKind;
   baseModel: string | null;
   gated: boolean;
 }
@@ -263,6 +268,12 @@ export interface HubHit {
   fit: Fit | null;
 }
 
+export interface HubHits {
+  hits: HubHit[];
+  /** How many models matched that Djinio can't run. */
+  hidden: number;
+}
+
 export interface HubModel {
   detail: ModelDetail;
   /** Same order as `detail.variants`. */
@@ -317,6 +328,7 @@ export interface LocalModel {
   path: string;
   files: string[];
   meta: GgufMeta | null;
+  kind: ModelKind;
   params: number | null;
   installedAt: number;
 }

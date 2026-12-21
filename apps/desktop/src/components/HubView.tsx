@@ -131,8 +131,9 @@ export function HubView() {
 }
 
 function Results() {
-  const { t } = useT();
+  const { t, tn } = useT();
   const hits = useHub((s) => s.hits);
+  const hidden = useHub((s) => s.hidden);
   const searching = useHub((s) => s.searching);
   const searched = useHub((s) => s.searched);
   const error = useHub((s) => s.searchError);
@@ -170,6 +171,7 @@ function Results() {
     return (
       <EmptyState icon={<SearchX size={26} />} title={t("hub.noResults")}>
         {text.trim() ? t("hub.noMatch", { text: text.trim() }) : t("hub.noModels")}
+        {hidden > 0 && <span className="mt-2 block text-[11.5px] text-faint">{tn("hub.hidden", hidden)}</span>}
       </EmptyState>
     );
   }
@@ -181,6 +183,7 @@ function Results() {
           <ModelCard key={hit.model.id} hit={hit} now={now} />
         ))}
       </div>
+      {hidden > 0 && <p className="mt-4 text-center text-[11.5px] text-faint">{tn("hub.hidden", hidden)}</p>}
     </div>
   );
 }

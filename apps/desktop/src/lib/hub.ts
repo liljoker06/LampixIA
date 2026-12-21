@@ -52,6 +52,8 @@ interface HubState extends Settings {
 
   text: string;
   hits: HubHit[];
+  /** How many models matched that Djinio can't run. */
+  hidden: number;
   searching: boolean;
   searchError: string | null;
   /** At least one search has answered, so an empty list means "no result". */
@@ -104,6 +106,7 @@ export const useHub = create<HubState>((set, get) => ({
   hardwareError: null,
   text: "",
   hits: [],
+  hidden: 0,
   searching: false,
   searchError: null,
   searched: false,
@@ -197,10 +200,10 @@ export const useHub = create<HubState>((set, get) => ({
     liveStale = false;
     set({ searching: true, searchError: null });
     try {
-      const hits = await api.hubSearch(text.trim(), sort, context, device);
-      if (seq === searchSeq) set({ hits, searched: true });
+      const { hits, hidden } = await api.hubSearch(text.trim(), sort, context, device);
+      if (seq === searchSeq) set({ hits, hidden, searched: true });
     } catch (error) {
-      if (seq === searchSeq) set({ hits: [], searched: true, searchError: errorText(error) });
+      if (seq === searchSeq) set({ hits: [], hidden: 0, searched: true, searchError: errorText(error) });
     } finally {
       if (seq === searchSeq) set({ searching: false });
     }

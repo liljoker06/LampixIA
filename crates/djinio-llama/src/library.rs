@@ -6,12 +6,13 @@
 //! of the user's, left alone (`is_ours` in `storage.rs`).
 
 use std::{
+    io::Read,
     path::{Component, Path, PathBuf},
     sync::{Arc, PoisonError, RwLock},
 };
 
 use djinio_core::{Cancel, Progress};
-use djinio_hub::{GgufMeta, ModelSummary, Variant, file_url};
+use djinio_hub::{GgufMeta, ModelKind, ModelSummary, Variant, file_url, parse_metadata};
 use djinio_i18n::tr;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +42,8 @@ pub struct LocalModel {
     /// Repository paths of the files, first part first.
     pub files: Vec<String>,
     pub meta: Option<GgufMeta>,
+    /// What it makes.
+    pub kind: ModelKind,
     pub params: Option<u64>,
     /// Milliseconds since the Unix epoch.
     pub installed_at: u64,
@@ -56,6 +59,9 @@ struct Manifest {
     size: u64,
     files: Vec<ManifestFile>,
     meta: Option<Meta>,
+    /// Absent from the models installed before version 0.1.7.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<ModelKind>,
     params: Option<u64>,
     installed_at: u64,
 }
@@ -288,6 +294,7 @@ impl Library {
                 .map(|f| ManifestFile { path: f.path.clone(), size: f.size, sha256: f.sha256.clone() })
                 .collect(),
             meta: meta.map(Meta::from),
+            kind: Some(summary.kind),
             params: summary.params,
             installed_at: djinio_core::now_ms(),
         };
@@ -342,18 +349,32 @@ impl Library {
         if !path.is_file() {
             return None;
         }
+        let meta = manifest.meta.map(GgufMeta::from);
+        let kind = manifest.kind.unwrap_or_else(|| {
+            let read = |path| header(path).and_then(|header| header.architecture);
+            let known = meta.as_ref().and_then(|meta| meta.architecture.clone());
+            ModelKind::of(None, known.or_else(|| read(&path)).as_deref())
+        });
         Some(LocalModel {
+            kind,
             id: dir.file_name()?.to_string_lossy().into_owned(),
             repo: manifest.repo,
             quant: manifest.quant,
             size: manifest.size,
             path,
             files: manifest.files.into_iter().map(|f| f.path).collect(),
-            meta: manifest.meta.map(GgufMeta::from),
+            meta,
             params: manifest.params,
             installed_at: manifest.installed_at,
         })
     }
+}
+
+/// The beginning of a model file, where its type is written.
+fn header(path: &Path) -> Option<GgufMeta> {
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).ok()?.take(64 * 1024).read_to_end(&mut bytes).ok()?;
+    parse_metadata(&bytes).ok()
 }
 
 /// Where a model folder's manifest is. One with the old name gets the new one; if it can't
@@ -444,6 +465,7 @@ mod tests {
                 .map(|p| ManifestFile { path: p.into(), size: 4, sha256: None })
                 .into(),
             meta: Some(Meta::from(&meta)),
+            kind: None,
             params: Some(135_000_000),
             installed_at: 42,
         };
@@ -456,6 +478,7 @@ mod tests {
         assert_eq!(model.path, dir.join("Q4_K_M").join("tiny-00001-of-00002.gguf"));
         assert_eq!(model.files.len(), 2);
         assert_eq!(model.meta.as_ref(), Some(&meta));
+        assert_eq!(model.kind, ModelKind::Text, "installed before 0.1.7: told by its architecture");
         assert_eq!(library.get(&id).unwrap().as_ref(), Some(model));
 
         // A model installed when the app was called LampixIA: found, under the new name.
