@@ -1,0 +1,286 @@
+/* The opening screen (index.html): a gleam runs over the magic lamp as if someone rubbed it, it
+   lights up, pixels come out of its spout, then the name appears. src/lib/splash.ts takes it
+   away once the app is ready.
+   A file of its own: an inline <style> would make Tauri tighten the CSP for every style. */
+html {
+  --splash-bg: #0b0b0c;
+  --splash-text: #e8e8ec;
+  --splash-off: #222227;
+  background: var(--splash-bg);
+}
+html[data-theme="genie"] {
+  --splash-bg: #080d1c;
+  --splash-text: #e4eafc;
+  --splash-off: #1b2648;
+}
+html[data-theme="day"] {
+  --splash-bg: #fbfaf8;
+  --splash-text: #1f1c18;
+  --splash-off: #d9d4ca;
+}
+html[data-theme="desert"] {
+  --splash-bg: #f5ecdb;
+  --splash-text: #33261a;
+  --splash-off: #d9c7a3;
+}
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow: hidden;
+  background: var(--splash-bg);
+  transition: opacity 0.45s ease;
+  user-select: none;
+  cursor: default;
+}
+#splash .halo {
+  position: absolute;
+  width: 720px;
+  height: 720px;
+  margin-top: -40px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(249 115 22 / 0.32), rgb(245 158 11 / 0.1) 38%, transparent 66%);
+  opacity: 0;
+  animation:
+    splash-halo 1.1s 0.55s ease-out forwards,
+    splash-breathe 2.4s 1.9s ease-in-out infinite alternate;
+}
+#splash svg {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  overflow: visible;
+  transition: transform 0.45s ease;
+}
+#splash .off {
+  fill: var(--splash-off);
+  stroke: var(--splash-off);
+  animation: splash-appear 0.4s ease-out both;
+}
+#splash .on {
+  opacity: 0;
+  animation: splash-lamp 0.65s 0.55s linear forwards;
+}
+#splash .gleam {
+  transform: skewX(-18deg);
+  animation: splash-gleam 0.75s 0.2s cubic-bezier(0.45, 0, 0.4, 1) forwards;
+}
+#splash .pixels rect {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: splash-pixel 0.7s cubic-bezier(0.2, 0.85, 0.3, 1.15) forwards;
+}
+#splash .pixels rect:nth-child(1) {
+  --from: -18px, 98px;
+  --lit: 1;
+  animation-delay: 0.85s;
+}
+#splash .pixels rect:nth-child(2) {
+  --from: -97px, 203px;
+  --lit: 0.9;
+  animation-delay: 0.98s;
+}
+#splash .pixels rect:nth-child(3) {
+  --from: -226px, 284px;
+  --lit: 0.75;
+  animation-delay: 1.12s;
+}
+#splash .pixels rect:nth-child(4) {
+  --from: -354px, 252px;
+  --lit: 0.5;
+  animation-delay: 1.26s;
+}
+#splash .dust rect {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: splash-dust 1.5s ease-out infinite;
+}
+#splash .dust rect:nth-child(1) {
+  --mid: -46px, -150px;
+  --end: 210px, -420px;
+  animation-delay: 0.95s;
+}
+#splash .dust rect:nth-child(2) {
+  --mid: -20px, -190px;
+  --end: 330px, -380px;
+  animation-delay: 1.12s;
+}
+#splash .dust rect:nth-child(3) {
+  --mid: -60px, -120px;
+  --end: 120px, -440px;
+  animation-delay: 1.29s;
+}
+#splash .dust rect:nth-child(4) {
+  --mid: 10px, -160px;
+  --end: 420px, -350px;
+  animation-delay: 1.46s;
+}
+#splash .dust rect:nth-child(5) {
+  --mid: -34px, -210px;
+  --end: 280px, -460px;
+  animation-delay: 1.63s;
+}
+#splash .dust rect:nth-child(6) {
+  --mid: -52px, -170px;
+  --end: 390px, -430px;
+  animation-delay: 1.80s;
+}
+#splash .dust rect:nth-child(7) {
+  --mid: 24px, -140px;
+  --end: 170px, -360px;
+  animation-delay: 1.97s;
+}
+#splash .dust rect:nth-child(8) {
+  --mid: -14px, -230px;
+  --end: 500px, -400px;
+  animation-delay: 2.14s;
+}
+#splash .word {
+  position: relative;
+  display: flex;
+  color: var(--splash-text);
+  font:
+    600 28px/1 Inter,
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.01em;
+}
+#splash .word span {
+  opacity: 0;
+  animation: splash-letter 0.45s ease-out forwards;
+}
+#splash .word span:nth-child(1) {
+  animation-delay: 1.200s;
+}
+#splash .word span:nth-child(2) {
+  animation-delay: 1.245s;
+}
+#splash .word span:nth-child(3) {
+  animation-delay: 1.290s;
+}
+#splash .word span:nth-child(4) {
+  animation-delay: 1.335s;
+}
+#splash .word span:nth-child(5) {
+  animation-delay: 1.380s;
+}
+#splash .word span:nth-child(6) {
+  animation-delay: 1.425s;
+}
+#splash.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+#splash.leaving svg {
+  transform: scale(1.15);
+}
+html.revealing #root {
+  animation: splash-reveal 0.5s ease-out;
+}
+@keyframes splash-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes splash-gleam {
+  to {
+    transform: translateX(1420px) skewX(-18deg);
+  }
+}
+/* The lamp catches: two flickers, then steady. */
+@keyframes splash-lamp {
+  20% {
+    opacity: 0.75;
+  }
+  32% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.95;
+  }
+  60% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes splash-pixel {
+  from {
+    opacity: 0;
+    transform: translate(var(--from)) rotate(-120deg) scale(0.1);
+  }
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: var(--lit);
+    transform: none;
+  }
+}
+@keyframes splash-dust {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  15% {
+    opacity: 0.9;
+  }
+  45% {
+    opacity: 0.6;
+    transform: translate(var(--mid)) rotate(60deg) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--end)) rotate(180deg) scale(1.1);
+  }
+}
+@keyframes splash-halo {
+  to {
+    opacity: 0.75;
+  }
+}
+@keyframes splash-breathe {
+  to {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+@keyframes splash-letter {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+@keyframes splash-reveal {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #splash .dust {
+    display: none;
+  }
+  #splash *,
+  html.revealing #root {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

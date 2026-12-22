@@ -1,0 +1,63 @@
+/* The sidebar, which can be put away, and the header of each view beside it. */
+.sidebar-slot {
+  --sidebar-width: 232px;
+  flex-shrink: 0;
+  width: var(--sidebar-width);
+  overflow: hidden;
+  transition: width 160ms ease-out;
+}
+/* Keeps its width while the slot closes on it, so that nothing in it wraps. */
+.sidebar-slot > aside {
+  width: var(--sidebar-width);
+  height: 100%;
+}
+[data-sidebar="hidden"] .sidebar-slot {
+  width: 0;
+  /* Out of reach of the keyboard and of screen readers, once closed. */
+  visibility: hidden;
+  transition:
+    width 160ms ease-out,
+    visibility 0s 160ms;
+}
+
+/* Settings has its header in `.view-slot`; the other views carry the class themselves. */
+.view-header,
+.view-slot > main > header {
+  transition: padding-left 160ms ease-out;
+}
+/* Room for the button that brings the sidebar back. */
+[data-sidebar="hidden"] .view-header,
+[data-sidebar="hidden"] .view-slot > main > header {
+  padding-left: 48px;
+}
+
+/* A thread: the messages, the message box below them, the right panel beside both. */
+.thread-area {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+}
+/* Placed by hand: with the panel closed, it would otherwise slip into the empty column. */
+.thread-composer {
+  grid-area: 2 / 1;
+}
+.thread-panel {
+  grid-area: 1 / 2 / -1;
+}
+/* No room for both side panels and the tools of the message box: it goes under the panel. */
+@media (max-width: 1099px) {
+  [data-sidebar="shown"] .thread-composer {
+    grid-column: 1 / -1;
+  }
+  [data-sidebar="shown"] .thread-panel {
+    grid-row-end: 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slot,
+  [data-sidebar="hidden"] .sidebar-slot,
+  .view-header,
+  .view-slot > main > header {
+    transition: none;
+  }
+}

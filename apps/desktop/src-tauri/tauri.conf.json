@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Djinio",
+  "version": "0.1.9",
+  "identifier": "com.djinio.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Djinio",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 600,
+        "theme": "Dark",
+        "backgroundColor": "#0b0b0c",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' data: asset: http://asset.localhost picture: http://picture.localhost; style-src 'self' 'unsafe-inline'; frame-src http://artifact.localhost artifact:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../../LICENSE",
+    "category": "DeveloperTool",
+    "publisher": "liljoker06",
+    "homepage": "https://github.com/liljoker06/djinio",
+    "shortDescription": "Run open-weight AI models on your own computer",
+    "macOS": {
+      "signingIdentity": "-",
+      "entitlements": "Entitlements.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      },
+      "wix": {
+        "upgradeCode": "18077de4-19bf-5fbf-a445-196ae4190825"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": ["libasound2t64 | libasound2"],
+        "provides": ["lampix-ia"],
+        "conflicts": ["lampix-ia"],
+        "replaces": ["lampix-ia"]
+      },
+      "rpm": {
+        "depends": ["libasound.so.2()(64bit)"],
+        "provides": ["lampix-ia"],
+        "obsoletes": ["lampix-ia"]
+      }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFBNzU0ODA0QURGQzZGNzAKUldSd2IveXRCRWgxR2xTYVB2bSs2aVVWWGQ2am1XaHF4UWIyQkRrbWkzZGdXN0orYTh1ZmwxN0EK",
+      "endpoints": [
+        "https://github.com/liljoker06/djinio/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

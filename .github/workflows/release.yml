@@ -1,0 +1,369 @@
+# Builds the installers when a version tag (v0.1.0…) is pushed, and puts them in a
+# draft GitHub release: nothing is public until the owner reviews it and clicks Publish.
+#
+# Locked down like ci.yml, since the repository is public:
+# - it only runs on tags pushed to this repository, for the owner, never in a fork;
+# - the build jobs can only read; only the final job may write, to create the release;
+# - builds start clean (no cache), so nothing from earlier runs ends up in an installer;
+# - third-party actions are pinned to a full commit SHA.
+#
+# Windows installers are code-signed through SignPath Foundation (free for open source)
+# once the repository variables below are set; until then they ship unsigned, and the
+# release notes tell users what to expect. macOS builds are not code-signed.
+# The updates are signed separately (minisign, free key): the app installs only those.
+#
+# Windows signing needs, in the repository settings:
+# - variables SIGNPATH_ORGANIZATION_ID, SIGNPATH_PROJECT_SLUG, SIGNPATH_SIGNING_POLICY_SLUG;
+# - an environment "signpath" limited to v* tags, with the secret SIGNPATH_API_TOKEN.
+# SignPath then waits for the owner to approve each signing request.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  version:
+    name: Check the version
+    if: ${{ !github.event.repository.fork && github.actor == github.repository_owner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tag, the app, the npm package and the Rust workspace must agree, or the
+      # installers would carry a different version than the release.
+      - name: Tag matches the version in the code
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#v}"
+          app=$(jq -r .version apps/desktop/src-tauri/tauri.conf.json)
+          npm=$(jq -r .version apps/desktop/package.json)
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          echo "tag $want, tauri.conf.json $app, package.json $npm, Cargo.toml $cargo"
+          [ "$want" = "$app" ] && [ "$want" = "$npm" ] && [ "$want" = "$cargo" ]
+
+      # Without it the app could never install the updates of this release: stop
+      # before the long builds.
+      - name: The updater's public key is set
+        run: |
+          jq -r .plugins.updater.pubkey apps/desktop/src-tauri/tauri.conf.json | base64 -d 2>/dev/null \
+            | grep -q "minisign public key" \
+            || { echo "::error::Put the updater's public key in tauri.conf.json (plugins.updater.pubkey)"; exit 1; }
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            args: --bundles nsis,msi
+            files: |
+              target/release/bundle/nsis/*.exe
+              target/release/bundle/msi/*.msi
+          - name: macos
+            os: macos-latest
+            # One app for Apple silicon and Intel Macs.
+            args: --target universal-apple-darwin --bundles app,dmg
+            files: |
+              target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              target/universal-apple-darwin/release/bundle/macos/Djinio.app.tar.gz
+          - name: linux
+            # The oldest supported Ubuntu: the AppImage then runs on more distributions.
+            os: ubuntu-22.04
+            args: --bundles appimage,deb,rpm
+            files: |
+              target/release/bundle/appimage/*.AppImage
+              target/release/bundle/deb/*.deb
+              target/release/bundle/rpm/*.rpm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: System libraries for Tauri (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libasound2-dev
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Rust targets (macOS universal app)
+        if: runner.os == 'macOS'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Installers
+        working-directory: apps/desktop
+        env:
+          # linuxdeploy is itself an AppImage: run it without FUSE.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          npm ci
+          npm run tauri -- build --ci ${{ matrix.args }}
+
+      # What the in-app updater downloads on macOS: it replaces the whole app with it.
+      - name: Updater archive (macOS)
+        if: runner.os == 'macOS'
+        working-directory: target/universal-apple-darwin/release/bundle/macos
+        run: COPYFILE_DISABLE=1 tar -czf Djinio.app.tar.gz Djinio.app
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 7
+
+      # What SignPath signs: the two installers side by side, under the names the
+      # release uses, so its artifact configuration never changes between versions.
+      - name: Installers to sign (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p to-sign
+          cp target/release/bundle/nsis/*-setup.exe to-sign/Djinio-windows-x64-setup.exe
+          cp target/release/bundle/msi/*.msi to-sign/Djinio-windows-x64.msi
+
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: to-sign/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Authenticode signing of the Windows installers by SignPath Foundation. Skipped
+  # until SignPath is set up. SignPath only signs what this workflow built on
+  # GitHub-hosted runners (it checks the artifact's origin), and only after the
+  # owner approves the request on signpath.io: this job waits up to an hour.
+  sign-windows:
+    name: Sign the Windows installers
+    needs: build
+    if: ${{ vars.SIGNPATH_PROJECT_SLUG != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    environment: signpath
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Find the installers to sign
+        id: unsigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          id=$(gh api "repos/$REPO/actions/runs/$RUN/artifacts" \
+            --jq '.artifacts[] | select(.name == "windows-unsigned") | .id')
+          [ -n "$id" ] || { echo "::error::no windows-unsigned artifact in this run"; exit 1; }
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      - name: Sign with SignPath (approve the request on signpath.io)
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          github-artifact-id: ${{ steps.unsigned.outputs.id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job that sees the updater's signing key: it lives in the "release"
+  # environment, which only accepts v* tags. Nothing here builds code or runs
+  # install scripts.
+  release:
+    name: Draft the release
+    needs: [build, sign-windows]
+    # Also when signing is skipped (not set up), never when it failed.
+    if: ${{ !cancelled() && needs.build.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.sign-windows.result) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+
+      - name: Stable names
+        working-directory: dist
+        run: |
+          # Artifacts keep their bundle folders (nsis/, msi/, deb/…): put every file side by side.
+          find . -mindepth 2 -type f -exec mv -t . {} +
+          find . -mindepth 1 -type d -empty -delete
+          # Names without the version, so the README can link to
+          # releases/latest/download/<name> and the links never change.
+          for f in *; do
+            case "$f" in
+              *-setup.exe) to=Djinio-windows-x64-setup.exe ;;
+              *.msi) to=Djinio-windows-x64.msi ;;
+              *.dmg) to=Djinio-macos-universal.dmg ;;
+              *.app.tar.gz) to=Djinio-macos-universal.app.tar.gz ;;
+              *.AppImage) to=Djinio-linux-x86_64.AppImage ;;
+              *.deb) to=Djinio-linux-amd64.deb ;;
+              *.rpm) to=Djinio-linux-x86_64.rpm ;;
+              *) echo "unexpected file: $f" >&2; exit 1 ;;
+            esac
+            mv -- "$f" "$to"
+          done
+          count=$(ls | wc -l)
+          [ "$count" -eq 7 ] || { echo "expected 7 files, got $count" >&2; exit 1; }
+
+      - if: needs.sign-windows.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-signed
+          path: signed
+
+      # The signed installers replace the unsigned ones before the update signatures
+      # and checksums are made, so those cover the files users actually get.
+      - name: Signed Windows installers
+        if: needs.sign-windows.result == 'success'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends osslsigncode
+          for f in Djinio-windows-x64-setup.exe Djinio-windows-x64.msi; do
+            signed=$(find signed -type f -name "$f" | head -n1)
+            [ -n "$signed" ] || { echo "::error::$f missing from the signed files"; exit 1; }
+            osslsigncode verify -in "$signed" | tee verify.txt
+            grep -q "SignPath Foundation" verify.txt || { echo "::error::$f is not signed by SignPath Foundation"; exit 1; }
+            mv -f -- "$signed" "dist/$f"
+          done
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      # For the Tauri CLI only. --ignore-scripts: no package runs anything on install.
+      - name: Tauri CLI
+        working-directory: apps/desktop
+        run: npm ci --ignore-scripts
+
+      # Each signature also records the version, which the app checks
+      # (requireSignedVersion): an older release cannot pass for a newer one.
+      - name: Sign the updates
+        working-directory: apps/desktop
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] \
+            || { echo "::error::The release environment has no TAURI_SIGNING_PRIVATE_KEY secret"; exit 1; }
+          for f in Djinio-windows-x64-setup.exe Djinio-windows-x64.msi \
+                   Djinio-macos-universal.app.tar.gz Djinio-linux-x86_64.AppImage \
+                   Djinio-linux-amd64.deb Djinio-linux-x86_64.rpm; do
+            npx tauri signer sign --app-version "${TAG#v}" "$GITHUB_WORKSPACE/dist/$f" > /dev/null
+          done
+
+      # What the app reads to find an update: for each system and kind of install,
+      # the file and its signature. Keys follow the updater's {os}-{arch}[-{installer}].
+      - name: Update manifest
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          entry() { jq -n --arg url "$base/$1" --arg sig "$(cat "$1.sig")" '{url: $url, signature: $sig}'; }
+          jq -n \
+            --arg version "${TAG#v}" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --argjson nsis "$(entry Djinio-windows-x64-setup.exe)" \
+            --argjson msi "$(entry Djinio-windows-x64.msi)" \
+            --argjson app "$(entry Djinio-macos-universal.app.tar.gz)" \
+            --argjson appimage "$(entry Djinio-linux-x86_64.AppImage)" \
+            --argjson deb "$(entry Djinio-linux-amd64.deb)" \
+            --argjson rpm "$(entry Djinio-linux-x86_64.rpm)" \
+            '{version: $version, pub_date: $date, platforms: {
+                "windows-x86_64": $nsis, "windows-x86_64-nsis": $nsis, "windows-x86_64-msi": $msi,
+                "darwin-aarch64": $app, "darwin-x86_64": $app,
+                "linux-x86_64": $appimage, "linux-x86_64-appimage": $appimage,
+                "linux-x86_64-deb": $deb, "linux-x86_64-rpm": $rpm
+              }}' > latest.json
+          cat latest.json
+
+      # The same check the app makes, with an independent tool: every signature matches
+      # the public key in tauri.conf.json and carries this version.
+      - name: Check the signatures
+        working-directory: dist
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+          check="$RUNNER_TEMP/check"
+          mkdir -p "$check"
+          jq -r .plugins.updater.pubkey ../apps/desktop/src-tauri/tauri.conf.json | base64 -d > "$check/key.pub"
+          for sig in *.sig; do
+            f="${sig%.sig}"
+            base64 -d < "$sig" > "$check/$f.minisig"
+            minisign -V -p "$check/key.pub" -m "$f" -x "$check/$f.minisig" | tee "$check/out"
+            grep -q "version:${TAG#v}" "$check/out" || { echo "::error::$f is not signed for ${TAG#v}"; exit 1; }
+          done
+          # The signatures are in latest.json: the release does not need the .sig files.
+          rm -- *.sig
+
+      - name: Checksums
+        working-directory: dist
+        run: |
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      # A draft: the owner checks the files and the notes, then publishes it by hand.
+      # Not a pre-release, even for 0.x: releases/latest, which the README's download
+      # links use, skips pre-releases.
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft --verify-tag \
+            --title "Djinio $TAG" \
+            --notes-file .github/release-notes.md

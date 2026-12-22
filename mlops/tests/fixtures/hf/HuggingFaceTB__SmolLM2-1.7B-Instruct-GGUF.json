@@ -1,0 +1,54 @@
+{
+ "_id": "6723e9fa554de9192a3a8094",
+ "id": "HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF",
+ "gguf": {
+  "total": 1711376384,
+  "architecture": "llama",
+  "context_length": 8192,
+  "chat_template": "{% for message in messages %}{% if loop.first and messages[0]['role'] != 'system' %}{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}{% endif %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}",
+  "bos_token": "<|im_start|>",
+  "eos_token": "<|im_end|>",
+  "totalFileSize": 1055609536
+ },
+ "downloads": 23537,
+ "likes": 58,
+ "lastModified": "2024-11-05T14:19:42.000Z",
+ "cardData": {
+  "library_name": "transformers",
+  "license": "apache-2.0",
+  "language": [
+   "en"
+  ],
+  "tags": [
+   "llama-cpp",
+   "gguf-my-repo"
+  ],
+  "base_model": "HuggingFaceTB/SmolLM2-1.7B-Instruct",
+  "pipeline_tag": "text-generation"
+ },
+ "pipeline_tag": "text-generation",
+ "gated": false,
+ "siblings": [
+  {
+   "rfilename": ".gitattributes",
+   "blobId": "7858a2525d9b19b7aaae8ac37a82b87803cdbba4",
+   "size": 1589
+  },
+  {
+   "rfilename": "README.md",
+   "blobId": "719eb3f9960412f5022a42a3df6b1616c82ba79b",
+   "size": 1894
+  },
+  {
+   "rfilename": "smollm2-1.7b-instruct-q4_k_m.gguf",
+   "blobId": "aabb5a0820f6d3591cf42ba1732c43de785c9f82",
+   "size": 1055609536,
+   "lfs": {
+    "sha256": "decd2598bc2c8ed08c19adc3c8fdd461ee19ed5708679d1c54ef54a5a30d4f33",
+    "size": 1055609536,
+    "pointerSize": 135
+   }
+  }
+ ],
+ "createdAt": "2024-10-31T20:35:06.000Z"
+}

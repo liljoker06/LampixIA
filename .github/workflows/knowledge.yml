@@ -1,0 +1,104 @@
+# Builds Djinio's data feed every day and publishes it on GitHub Pages:
+#   https://liljoker06.github.io/djinio/data/v1/manifest.json
+# The Dagster pipelines live in mlops/ (see mlops/README.md): software versions from
+# endoflife.date and the curated model catalog from Hugging Face.
+#
+# The repository is public, so this workflow is locked down like ci.yml and release.yml:
+# - it runs on a schedule and by hand only: no push or pull_request trigger, so a
+#   fork or an outside contribution never starts it, and it never runs in a fork;
+# - the build job reads the code and public APIs, with a read-only token and no
+#   secret; only the deploy job may write, and only to GitHub Pages;
+# - Python packages come from mlops/requirements.lock, pinned with their hashes,
+#   as wheels only (no install script runs), and without a cache;
+# - third-party actions are pinned to a full commit SHA.
+#
+# The tests and the asset checks run before anything is uploaded: if one fails, the
+# job fails and the site keeps the previous feed.
+name: Data feed
+
+on:
+  schedule:
+    # Daily at 03:41 UTC: an odd minute, away from the top-of-the-hour rush.
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a run that starts while another deploys waits for it.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and check the feed
+    # The schedule runs as the last person who edited it (the owner); by hand, only
+    # the owner may start it.
+    if: ${{ github.repository == 'liljoker06/djinio' && (github.event_name == 'schedule' || github.actor == github.repository_owner) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Python packages (pinned, hashed, wheels only)
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir \
+            --require-hashes --only-binary=:all: -r mlops/requirements.lock
+          python -m pip check
+
+      - name: Tests (offline)
+        working-directory: mlops
+        run: python -m pytest
+
+      # Every source is asked again (no HTTP cache); the asset checks run inside the
+      # Dagster job, and a failed one fails this step before the manifest is written.
+      - name: Build the feed
+        working-directory: mlops
+        env:
+          PYTHONPATH: src
+          DJINIO_HTTP_CACHE: "off"
+          DJINIO_FEED_STORAGE: ${{ runner.temp }}/storage
+        run: python -m djinio_mlops build --out "$RUNNER_TEMP/site"
+
+      # An independent pass over the exact files that will be uploaded.
+      - name: Verify the site against the data contract
+        working-directory: mlops
+        env:
+          PYTHONPATH: src
+        run: python -m djinio_mlops verify "$RUNNER_TEMP/site"
+
+      - name: Build report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-report
+          path: ${{ runner.temp }}/storage/build-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+          retention-days: 3
+
+  deploy:
+    name: Publish on GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

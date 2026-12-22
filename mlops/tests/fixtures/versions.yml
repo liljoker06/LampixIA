@@ -1,0 +1,9 @@
+# versions.yml for the tests: the recorded endoflife.date answer holds 9 products.
+endoflife:
+  url: https://endoflife.date/api/v1/products/full
+aliases:
+  python: [py, cpython]
+  nodejs: [node, node.js]
+checks:
+  min_products: 5
+  fresh_cycles: {python: 400, nodejs: 400, rust: 60}

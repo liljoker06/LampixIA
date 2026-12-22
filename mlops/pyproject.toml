@@ -1,0 +1,42 @@
+[project]
+name = "djinio-mlops"
+version = "0.1.0"
+description = "Dagster pipelines that build Djinio's data feed: software versions and a curated model catalog."
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12,<3.15"
+# Exact pins. CI installs requirements.lock (every transitive package, with hashes);
+# regenerate it with scripts/lock.py after changing a pin here.
+dependencies = [
+    "dagster==1.13.35",
+    "pydantic==2.14.4",
+    "PyYAML==6.0.5",
+    "requests==2.34.2",
+]
+
+[project.optional-dependencies]
+test = ["pytest==9.2.0"]
+# The web UI of `dagster dev`: local use only, CI does not install it.
+ui = ["dagster-webserver==1.13.35"]
+
+[project.scripts]
+djinio-mlops = "djinio_mlops.cli:main"
+
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+# `dagster dev` (run from mlops/) loads this module.
+[tool.dagster]
+module_name = "djinio_mlops.definitions"
+code_location_name = "djinio_mlops"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+# Dagster's own deprecations, raised inside Dagster: nothing to change on our side.
+filterwarnings = ["ignore::DeprecationWarning:dagster.*"]

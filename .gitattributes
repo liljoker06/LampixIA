@@ -1,0 +1,12 @@
+# Same line endings on every OS: LF in the repository and in the working tree.
+* text=auto eol=lf
+
+# Binary files: never touch them.
+*.png binary
+*.ico binary
+*.icns binary
+*.gguf binary
+*.webp binary
+*.gif binary
+*.jpg binary
+*.mp4 binary

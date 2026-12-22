@@ -1,0 +1,278 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --color-bg: #0b0b0c;
+  --color-panel: #111113;
+  --color-elev: #19191c;
+  --color-hover: #1f1f23;
+  --color-line: #25252a;
+  --color-text: #e8e8ec;
+  --color-muted: #8e8e97;
+  --color-faint: #5d5d66;
+  --color-accent: #f59e0b;
+  /* On the accent: the main buttons. */
+  --color-on-accent: #000000;
+  --color-accent-hover: #fbbf24;
+  /* Around what is being typed in. */
+  --color-line-strong: #35353c;
+  --color-code: #0e0e10;
+  --color-shade: rgb(0 0 0 / 0.55);
+  /* How much of its own colour a project badge keeps for its letters. */
+  --badge-ink: 100%;
+}
+
+/* The other themes (src/lib/theme.ts). `night` is the one above, repeated for the previews
+   in Settings, which show each theme inside another. */
+[data-theme] {
+  color-scheme: dark;
+}
+[data-theme="night"] {
+  --color-bg: #0b0b0c;
+  --color-panel: #111113;
+  --color-elev: #19191c;
+  --color-hover: #1f1f23;
+  --color-line: #25252a;
+  --color-text: #e8e8ec;
+  --color-muted: #8e8e97;
+  --color-faint: #5d5d66;
+  --color-accent: #f59e0b;
+}
+[data-theme="genie"] {
+  --color-bg: #080d1c;
+  --color-panel: #0d1428;
+  --color-elev: #151e39;
+  --color-hover: #1b2648;
+  --color-line: #232f56;
+  --color-text: #e4eafc;
+  --color-muted: #94a2cd;
+  --color-faint: #6675a6;
+  --color-accent: #5eb1ff;
+  --color-on-accent: #04101f;
+  --color-accent-hover: #8cc8ff;
+  --color-line-strong: #34447a;
+  --color-code: #0a1022;
+}
+[data-theme="day"] {
+  --color-bg: #fbfaf8;
+  --color-panel: #ffffff;
+  --color-elev: #f3f1ed;
+  --color-hover: #ebe8e2;
+  --color-line: #e2ded6;
+  --color-text: #1f1c18;
+  --color-muted: #625c53;
+  --color-faint: #7d766b;
+  --color-accent: #ad4e06;
+  --color-code: #f6f4f0;
+}
+[data-theme="desert"] {
+  --color-bg: #f5ecdb;
+  --color-panel: #fbf5e9;
+  --color-elev: #eee2cb;
+  --color-hover: #e6d7ba;
+  --color-line: #dccba9;
+  --color-text: #33261a;
+  --color-muted: #6d5a43;
+  --color-faint: #857055;
+  --color-accent: #a8480c;
+  --color-code: #f0e5d0;
+}
+/* On a light background, the pale colours of messages and states need their dark versions. */
+[data-theme="day"],
+[data-theme="desert"] {
+  color-scheme: light;
+  --color-on-accent: #ffffff;
+  --color-accent-hover: #913f04;
+  --color-line-strong: #b9b0a0;
+  --color-shade: rgb(60 45 25 / 0.18);
+  --badge-ink: 55%;
+  --color-red-200: #7f1d1d;
+  --color-red-300: #b01c1c;
+  --color-red-400: #c42525;
+  --color-amber-100: #6b3410;
+  --color-amber-200: #7c3a0c;
+  --color-amber-300: #96480a;
+  --color-amber-400: #a8560a;
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #046c4e;
+  --color-emerald-400: #04795a;
+  --color-sky-300: #0b628f;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  /* A desktop app: nothing is selectable unless meant to be. */
+  user-select: none;
+}
+
+textarea,
+input,
+.selectable {
+  user-select: text;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 30%, transparent);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-muted) 32%, transparent) content-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Markdown answers */
+.md {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md > :last-child {
+  margin-bottom: 0;
+}
+.md :where(p, ul, ol, pre, blockquote, table) {
+  margin: 0.65em 0;
+}
+.md ul {
+  padding-left: 1.4em;
+  list-style: disc;
+}
+.md ol {
+  padding-left: 1.4em;
+  list-style: decimal;
+}
+.md li {
+  margin: 0.2em 0;
+}
+.md :where(h1, h2, h3, h4) {
+  margin: 1.1em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.md h1 {
+  font-size: 1.35em;
+}
+.md h2 {
+  font-size: 1.2em;
+}
+.md h3 {
+  font-size: 1.05em;
+}
+.md a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.md code {
+  padding: 0.1em 0.35em;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-elev);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.md pre {
+  overflow-x: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+  background: var(--color-code);
+}
+.md pre code {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.md blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--color-line);
+  color: var(--color-muted);
+}
+.md table {
+  display: block;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.md :where(th, td) {
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+}
+.md th {
+  background: var(--color-elev);
+  font-weight: 600;
+}
+.md hr {
+  margin: 1em 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+
+/* Indeterminate progress bar (unknown total) */
+@keyframes djinio-slide {
+  from {
+    left: -33%;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+/* Voice dictation: the words fade in as they are understood (Voice.tsx). */
+@keyframes djinio-word {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+@keyframes djinio-cursor {
+  50% {
+    opacity: 0.25;
+  }
+}
+.voice-word {
+  animation: djinio-word 260ms ease-out backwards;
+  transition: color 400ms;
+}
+.voice-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin: 0 1px -0.2em;
+  border-radius: 1px;
+  background: var(--color-accent);
+  animation: djinio-cursor 1.1s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-word,
+  .voice-cursor {
+    animation: none;
+    transition: none;
+  }
+}

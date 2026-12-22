@@ -1,0 +1,43 @@
+# catalog.yml for the tests: four recorded repositories and one that no longer exists.
+families:
+  - name: Qwen3.5
+    models:
+      - repo: unsloth/Qwen3.5-0.8B-GGUF
+        uses: [general]
+        note: A very small model with vision and tool calling.
+  - name: gpt-oss
+    models:
+      - repo: ggml-org/gpt-oss-20b-GGUF
+        uses: [general, reasoning, agents]
+        note: OpenAI's open-weight 20B model in MXFP4.
+  - name: Llama 3
+    models:
+      - repo: lmstudio-community/Llama-3.2-1B-Instruct-GGUF
+        uses: [general]
+        note: Meta's 1B Llama, tiny and fast.
+  - name: SmolLM
+    models:
+      - repo: HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF
+        uses: [general]
+        note: A tiny model from Hugging Face.
+        capabilities: {tools: false}
+      - repo: example/Deleted-Model-GGUF
+        uses: [general]
+        note: Gone from the hub.
+discovery:
+  enabled: true
+  look_at: 100
+  max_models: 1
+  min_downloads: 100000
+  trusted_authors: [unsloth, ggml-org, nvidia, huihui-ai]
+  tasks: [text-generation, image-text-to-text]
+  exclude_words: [abliterated, uncensored]
+licenses:
+  open: [apache-2.0, mit, openmdw-1.1]
+  known:
+    apache-2.0: {name: Apache 2.0, url: "https://www.apache.org/licenses/LICENSE-2.0"}
+    llama3.2: {name: Llama 3.2 Community License, url: "https://www.llama.com/llama3_2/license/"}
+checks:
+  min_curated_ratio: 0.8
+  min_meta_ratio: 0.8
+  max_file_mb: 10
