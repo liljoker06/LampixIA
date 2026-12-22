@@ -207,6 +207,7 @@ pub fn setup(
         sub_agent,
         worktree: worktree.as_ref(),
         versions: versions.as_deref().filter(|_| tools.versions),
+        language: pick("English", "French", "Spanish"),
     };
     Ok(Setup {
         tools,

@@ -12,7 +12,7 @@ use std::{
 };
 
 use djinio_core::{Mode, Project, PromptContext, local_now, new_id, now_ms, system_prompt};
-use djinio_i18n::{Lang, lang, tr};
+use djinio_i18n::{Lang, lang, pick, tr};
 use djinio_inference::{ChatEvent, ChatMessage, ChatOptions, Endpoint, Error, Thinking, ToolCall};
 use djinio_knowledge::Knowledge;
 use djinio_web::{SearchSource, Web};
@@ -233,6 +233,7 @@ fn system(project: Option<&Project>) -> String {
         sub_agent: false,
         worktree: None,
         versions: None,
+        language: pick("English", "French", "Spanish"),
     });
     // A server that remembers the instructions of an earlier test would make the wait look short.
     format!("Session {}.\n\n{prompt}", new_id())

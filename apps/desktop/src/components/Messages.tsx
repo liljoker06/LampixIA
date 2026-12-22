@@ -1,6 +1,7 @@
-import { Brain, Check, ChevronDown, ChevronRight, Copy, FileDown, LoaderCircle, RefreshCw } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronRight, Copy, FileDown, FileText, LoaderCircle, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
+import { api } from "../lib/api";
 import { asSent, fromThread } from "../lib/draft";
 import { duration } from "../lib/format";
 import { isPdf, savePdf } from "../lib/pdf";
@@ -205,6 +206,7 @@ function AssistantMessage({
       {message.notice && <WebNotice text={message.notice} />}
 
       {message.content && <Markdown text={message.content} />}
+      {!running && <MadePdfs threadId={threadId} message={message} />}
       {drawn && <Pictures threadId={threadId} message={message} prompt={request?.content ?? ""} running={running} />}
 
       {message.error && (
@@ -219,6 +221,28 @@ function AssistantMessage({
       )}
       {!running && message.content && !message.error && wantsPdf(request, message) && <SavePdf text={message.content} />}
       {!running && <MessageMeta message={message} />}
+    </div>
+  );
+}
+
+/** The PDFs this answer made in the project, to open them in the user's reader. */
+function MadePdfs({ threadId, message }: { threadId: string; message: Message }) {
+  const { t } = useT();
+  const notify = useApp((s) => s.notify);
+  const made = message.steps?.filter((step) => step.tool === "write_file" && step.status === "done" && isPdf(step.input));
+  if (!made?.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {[...new Set(made.map((step) => step.input))].map((path) => (
+        <Button
+          key={path}
+          icon={<FileText size={12} />}
+          title={path}
+          onClick={() => void api.pdfOpen(threadId, path).catch(notify)}
+        >
+          {t("pdf.open", { name: path.split(/[\\/]/).at(-1) ?? path })}
+        </Button>
+      ))}
     </div>
   );
 }

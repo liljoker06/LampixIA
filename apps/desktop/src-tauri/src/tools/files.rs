@@ -348,6 +348,54 @@ fn runs_by_itself(shown: &str) -> bool {
         || name.rsplit_once('.').is_some_and(|(_, extension)| EXTENSIONS.contains(&extension))
 }
 
+/// For a model about to make a PDF without having read any file: what it could read.
+pub fn read_first(toolbox: &Toolbox<'_>) -> String {
+    let root = toolbox.files_root.as_deref().and_then(|root| Root::open(root, toolbox.open_secrets).ok());
+    let names = root.and_then(|root| root.names()).unwrap_or_else(|| "none".into());
+    format!(
+        "Not made yet, because you have read no file. Files at the root of the project: {names}. If the document is about \
+         some of them, call `read_file` on each of those now, without asking the user, then `write_file` with their real \
+         content, never with placeholders. If it needs none of them, call `write_file` again now."
+    )
+}
+
+/// Whether a call makes a PDF.
+pub fn makes_pdf(call: &ToolCall) -> bool {
+    call.name == WRITE_FILE && input(call).is_some_and(|path| path.to_lowercase().ends_with(".pdf"))
+}
+
+/// For a model that left holes in a PDF, such as `{{content_of_crepes.md}}`: nothing fills them.
+pub fn hollow_pdf(call: &ToolCall) -> Option<String> {
+    if !makes_pdf(call) {
+        return None;
+    }
+    let args: WriteArgs = parse(&call.arguments).ok()?;
+    let hole = placeholder(&args.content)?;
+    Some(format!(
+        "Not made: `{hole}` would stand as it is in the PDF, nothing replaces it. Call `write_file` again with the \
+         whole text written out in its place, from what you have read."
+    ))
+}
+
+/// The first line that only announces a text: anything between double braces, or a file named
+/// between brackets. A block of code may show such lines.
+fn placeholder(content: &str) -> Option<&str> {
+    let mut code = false;
+    content.lines().map(str::trim).find(|line| {
+        if line.starts_with("```") || line.starts_with("~~~") {
+            code = !code;
+        }
+        let between = |open: &str, close: &str| line.strip_prefix(open).and_then(|rest| rest.strip_suffix(close));
+        let names_a_file = |inner: &str| {
+            let inner = inner.to_lowercase();
+            [".md", ".txt", ".csv", ".pdf"].iter().any(|extension| inner.contains(extension))
+        };
+        !code
+            && (between("{{", "}}").is_some()
+                || [("[", "]"), ("{", "}"), ("<", ">")].iter().any(|(a, b)| between(a, b).is_some_and(names_a_file)))
+    })
+}
+
 /// Prepares an `edit_file` or `write_file` call without writing anything, and puts the
 /// diff in the step for the user to decide on.
 pub async fn propose(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) -> Result<Change, String> {
@@ -486,9 +534,7 @@ impl Root {
             }
         }
 
-        if self.starts_with_own_name(&parts) {
-            parts.remove(0);
-        }
+        parts.drain(..self.own_names(&parts));
 
         // Then on disk: the deepest part that exists, links resolved, must still be inside.
         let requested = parts.iter().fold(self.dir.clone(), |path, name| path.join(name));
@@ -515,17 +561,35 @@ impl Root {
         Ok(Resolved { full, shown: parts.join("/"), real: real_parts.join("/"), exists: missing.is_empty() })
     }
 
-    /// Whether the path starts with the project folder's own name, as small models often write it
-    /// (`recipes/omelette.md` from inside `recipes`). Only when nothing in the project bears that
-    /// name and the rest does exist: a new `app/__init__.py` in `app` is a folder to create.
-    fn starts_with_own_name(&self, parts: &[String]) -> bool {
-        let Some((first, rest)) = parts.split_first() else { return false };
-        let own = [&self.given, &self.dir].into_iter().filter_map(|dir| dir.file_name()).any(|name| {
-            let name = name.to_string_lossy();
-            if cfg!(windows) { name.eq_ignore_ascii_case(first) } else { name == first.as_str() }
-        });
-        own && fs::symlink_metadata(self.dir.join(first)).is_err()
-            && fs::symlink_metadata(rest.iter().fold(self.dir.clone(), |path, name| path.join(name))).is_ok()
+    /// How many names at the start of the path are those of the project folder itself, as small
+    /// models often write them (`recipes/omelette.md` from inside `recipes`, or
+    /// `cooking/recipes/omelette.md`). Only when nothing in the project bears the first one. A
+    /// single name counts only if the rest exists: a new `app/__init__.py` in `app` is a folder to
+    /// create, while two names in a row are never a coincidence.
+    fn own_names(&self, parts: &[String]) -> usize {
+        let Some(first) = parts.first() else { return 0 };
+        if fs::symlink_metadata(self.dir.join(first)).is_ok() {
+            return 0;
+        }
+        let same = |a: &str, b: &str| if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b };
+        [&self.given, &self.dir]
+            .into_iter()
+            .filter_map(|dir| {
+                let own: Vec<String> = dir
+                    .components()
+                    .filter_map(|c| if let Component::Normal(name) = c { name.to_str().map(str::to_owned) } else { None })
+                    .collect();
+                (1..=own.len().min(parts.len())).rev().find(|&count| {
+                    own[own.len() - count..].iter().zip(parts).all(|(a, b)| same(a, b))
+                        && (count > 1
+                            || fs::symlink_metadata(
+                                parts[count..].iter().fold(self.dir.clone(), |path, name| path.join(name)),
+                            )
+                            .is_ok())
+                })
+            })
+            .max()
+            .unwrap_or(0)
     }
 
     /// What stands at the root, for a model that looks for something where there is nothing:
@@ -536,6 +600,16 @@ impl Root {
         if self.resolve(path, Access::Folder).is_ok_and(|place| place.exists) {
             return None;
         }
+        let names = self.names()?;
+        Some(tr!(
+            "At the root of the project: {names}",
+            "À la racine du projet : {names}",
+            "En la raíz del proyecto: {names}",
+        ))
+    }
+
+    /// The names of the files and folders at the root; `None` when there are none.
+    fn names(&self) -> Option<String> {
         let mut names: Vec<String> = walk(&self.dir)
             .flatten()
             .take(MAX_WALKED)
@@ -554,12 +628,7 @@ impl Root {
             names.truncate(MAX_WAY_BACK);
             names.push("…".into());
         }
-        let names = names.join(", ");
-        Some(tr!(
-            "At the root of the project: {names}",
-            "À la racine du projet : {names}",
-            "En la raíz del proyecto: {names}",
-        ))
+        Some(names.join(", "))
     }
 
     fn check_rules(&self, names: &[String], access: Access, exists: bool, input: &str) -> Result<(), String> {
@@ -724,27 +793,31 @@ fn inner_shown(inner: &Path) -> String {
 // --- Listing and searching -----------------------------------------------------------
 
 /// A glob as the tools take it: with a `/`, matched against the path below the folder
-/// searched; without, against file names at any depth (as in .gitignore).
-struct Pattern {
-    matcher: GlobMatcher,
-    by_name: bool,
-}
+/// searched; without, against file names at any depth (as in .gitignore). Small models also ask
+/// for several at once, `a.md|b.md`, which no glob means.
+struct Pattern(Vec<(GlobMatcher, bool)>);
 
 impl Pattern {
     fn new(glob: &str) -> Result<Self, String> {
         let glob = glob.trim().replace('\\', "/");
-        let glob = glob.trim_start_matches("./").trim_start_matches('/');
-        let matcher = GlobBuilder::new(glob)
-            .literal_separator(true)
-            .case_insensitive(cfg!(windows))
-            .build()
-            .map_err(|error| invalid_glob(glob, &error))?
-            .compile_matcher();
-        Ok(Self { matcher, by_name: !glob.contains('/') })
+        let several = !glob.contains(['{', '[']);
+        let one = |glob: &str| {
+            let glob = glob.trim().trim_start_matches("./").trim_start_matches('/');
+            let matcher = GlobBuilder::new(glob)
+                .literal_separator(true)
+                .case_insensitive(cfg!(windows))
+                .build()
+                .map_err(|error| invalid_glob(glob, &error))?
+                .compile_matcher();
+            Ok((matcher, !glob.contains('/')))
+        };
+        glob.split(|c| several && c == '|').filter(|part| !part.trim().is_empty()).map(one).collect::<Result<_, _>>().map(Self)
     }
 
     fn matches(&self, below: &Path) -> bool {
-        if self.by_name { below.file_name().is_some_and(|name| self.matcher.is_match(name)) } else { self.matcher.is_match(below) }
+        self.0.iter().any(|(matcher, by_name)| {
+            if *by_name { below.file_name().is_some_and(|name| matcher.is_match(name)) } else { matcher.is_match(below) }
+        })
     }
 }
 
@@ -849,6 +922,9 @@ fn list(root: &Root, args: &ListArgs, budget: usize) -> Result<(String, FileFact
         match &args.pattern {
             Some(pattern) if !pattern.trim().is_empty() => {
                 let _ = write!(text, "No file matches \"{}\" in {place}.", pattern.trim());
+                if let Some(names) = root.names() {
+                    let _ = write!(text, " At the root of the project: {names}.");
+                }
             }
             _ => {
                 let _ = write!(text, "{place} is empty (or everything in it is ignored by .gitignore).");
@@ -1221,7 +1297,7 @@ fn propose_pdf(dir: &Root, args: &WriteArgs, file: Resolved) -> Result<(Change, 
     let name = file.shown.rsplit('/').next().unwrap_or(&file.shown);
     let title = name.rsplit_once('.').map_or(name, |(title, _)| title);
     let after = djinio_pdf::write(&args.content, title).map_err(|_| pdf_failed())?;
-    let mut diff = unified(&file.shown, None, &args.content);
+    let mut diff = unified(&file.shown, None, &format!("{}\n", args.content.trim_end()));
     let mut risk = Risk::of(&file, 0, 0);
     if before.is_some() {
         diff = with_note(&diff.replacen("/dev/null", &format!("a/{}", file.shown), 1), &pdf_replaced());
@@ -1630,6 +1706,28 @@ mod tests {
         propose_write(&dir.0, &WriteArgs { path: path.into(), content: content.into() }, false)
     }
 
+    #[test]
+    fn a_pdf_with_holes_is_sent_back() {
+        let call = |path: &str, content: &str| ToolCall {
+            id: "1".into(),
+            name: WRITE_FILE.into(),
+            arguments: serde_json::json!({ "path": path, "content": content }).to_string(),
+        };
+        for hole in [
+            "{{content_of_crepes.md}}",
+            "{{< read_file \"recipes/crepes.md\" >}}",
+            "[Contenu de crepes.md]",
+            "<content of crepes.md>",
+        ] {
+            let text = format!("# Menu\n\n## Crepes\n\n  {hole}\n");
+            assert!(hollow_pdf(&call("menu.pdf", &text)).unwrap().contains(hole), "{hole}");
+            assert_eq!(hollow_pdf(&call("menu.md", &text)), None, "a template has its place elsewhere");
+        }
+        for fine in ["[crepes.md](crepes.md)", "- [ ] Read crepes.md", "[1]", "```\n{{ title }}\n```", "Dear {{name}},"] {
+            assert_eq!(hollow_pdf(&call("menu.pdf", fine)), None, "{fine}");
+        }
+    }
+
     // --- What Auto mode asks about ---------------------------------------------------
 
     #[test]
@@ -1743,6 +1841,14 @@ mod tests {
         assert!(root.resolve("recipes/../../x", Access::Read).is_err());
         // Something new keeps the path as written: a package often bears its project's name.
         assert_eq!(root.resolve("recipes/new.md", Access::Write).unwrap().shown, "recipes/new.md");
+        // Two folders in a row are the project's place on the disk, even for something new.
+        let above = dir.0.file_name().unwrap().to_str().unwrap();
+        for (path, shown) in [("recipes/menu.pdf", "menu.pdf"), ("recipes/omelette.md", "omelette.md"), ("recipes", "")] {
+            assert_eq!(root.resolve(&format!("{above}/{path}"), Access::Folder).unwrap().shown, shown);
+        }
+        assert!(root.resolve(&format!("{above}/recipes/.env"), Access::Read).unwrap_err().contains("protected"));
+        assert!(root.resolve(&format!("{above}/recipes/../../../x"), Access::Read).is_err());
+        assert_eq!(root.resolve(&format!("{above}/menu.pdf"), Access::Write).unwrap().shown, format!("{above}/menu.pdf"));
         // And so does everything once such a folder exists.
         dir.file("recipes/recipes/crepes.md", "flour");
         assert_eq!(root.resolve("recipes/crepes.md", Access::Read).unwrap().shown, "recipes/crepes.md");
@@ -2333,6 +2439,22 @@ mod tests {
         assert!(write(&dir, "empty.pdf", " \n").is_err());
         dir.file("fake.pdf", "not one");
         assert!(read_of(&dir.root(), "fake.pdf", None, None, 100).is_err());
+    }
+
+    #[test]
+    fn several_names_may_be_asked_for_at_once() {
+        let dir = TempDir::new();
+        dir.file("crepes.md", "flour").file("omelette.md", "eggs").file("notes/plan.md", "x").file("a.txt", "x");
+        let root = dir.root();
+        let listed = |pattern| list_of(&root, None, Some(pattern)).0;
+        for pattern in ["./crepes.md|omelette.md", "crepes.md | omelette.md|", "{crepes,omelette}.md"] {
+            let text = listed(pattern);
+            assert!(text.contains("crepes.md") && text.contains("omelette.md") && !text.contains("plan"), "{text}");
+        }
+        assert!(listed("notes/*.md|a.txt").contains("notes/plan.md"));
+        // Nothing found: the model is told what there is, instead of giving up.
+        let none = listed("tart.md");
+        assert!(none.starts_with("No file matches \"tart.md\"") && none.contains("omelette.md"), "{none}");
     }
 
     #[test]

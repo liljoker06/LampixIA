@@ -59,6 +59,8 @@ pub struct PromptContext<'a> {
     pub worktree: Option<&'a Worktree>,
     /// The date of the software versions table, when the model gets `software_versions`.
     pub versions: Option<&'a str>,
+    /// The language of the app, in English: most often the user's.
+    pub language: &'a str,
 }
 
 /// Current local time with its UTC offset.
@@ -92,7 +94,8 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
     }
     if !ctx.sub_agent {
         prompt.push_str(if ctx.files && ctx.mode != Mode::Plan {
-            "- To make a PDF document, use `write_file` with a path that ends in .pdf and the content in Markdown.\n"
+            "- To make a PDF document, use `write_file` with a path that ends in .pdf and the content in \
+             Markdown. Read the files it is made from first.\n"
         } else {
             "- You can make PDF documents: write the document itself as your answer, in Markdown, without a code block \
              around it and without a word before or after. A button under your answer saves it as a PDF: don't explain \
@@ -203,6 +206,13 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
             worktree.base_branch,
         );
     }
+    // Last, where small models still have it in mind: they slip into the language of these lines.
+    let _ = writeln!(
+        prompt,
+        "\n# Language\nThe user's app is in {0}: write your answers and your documents in {0}, unless the user writes \
+         in another language or asks for one.",
+        ctx.language,
+    );
     prompt
 }
 
@@ -280,7 +290,14 @@ mod tests {
             sub_agent: false,
             worktree: None,
             versions: None,
+            language: "French",
         }
+    }
+
+    #[test]
+    fn ends_with_the_language_of_the_user() {
+        let prompt = system_prompt(&base());
+        assert!(prompt.trim_end().ends_with("asks for one.") && prompt.contains("documents in French"), "{prompt}");
     }
 
     #[test]

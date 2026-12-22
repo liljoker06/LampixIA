@@ -241,6 +241,8 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
     let mut last_round = false;
     let mut told_to_answer = false;
     let mut shortened = false;
+    let mut asked_to_read = false;
+    let mut holes = 0;
 
     loop {
         if round > 0 && !last_round && let Some(limit) = window.map(compact::limit) {
@@ -345,6 +347,21 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
             let mut step = answer.steps.last().cloned().expect("just pushed");
             toolbox.open_secrets = consent.mode() == Mode::FullAccess;
             let change = tools::changes_project(run.tools, call);
+            // Small models write a document about files they never opened, with "[content of a.md]"
+            // in it. Asked once, before the user sees anything: the step goes, it did nothing.
+            let read = answer.steps.iter().any(|step| step.tool == files::READ_FILE) || !run.documents.is_empty();
+            if change && !read && files::makes_pdf(call) && !std::mem::replace(&mut asked_to_read, true) {
+                answer.steps.pop();
+                messages.push(ChatMessage::tool(call.id.clone(), files::read_first(&toolbox)));
+                continue;
+            }
+            // Or with the holes of a template. Past two tries, the user decides.
+            if holes < 2 && let Some(error) = files::hollow_pdf(call) {
+                holes += 1;
+                answer.steps.pop();
+                messages.push(ChatMessage::tool(call.id.clone(), error));
+                continue;
+            }
             let result = if change {
                 match tools::propose(&toolbox, call, &mut step).await {
                     Ok(proposed) => {
