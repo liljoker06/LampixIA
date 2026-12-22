@@ -80,6 +80,12 @@ pub fn get_thread(state: State<'_, AppState>, thread_id: String) -> CmdResult<Th
     Ok(state.store().thread(&thread_id)?.clone())
 }
 
+/// Puts threads away, or back; returns those that changed.
+#[tauri::command]
+pub fn archive_threads(state: State<'_, AppState>, thread_ids: Vec<String>, archived: bool) -> CmdResult<Vec<String>> {
+    Ok(state.store().archive_threads(&thread_ids, archived)?)
+}
+
 /// `remove_worktree`: when the thread has a worktree, whether it goes with the thread
 /// (the UI asks; absent or `false` keeps it, folder and branch).
 #[tauri::command]
@@ -312,9 +318,9 @@ pub fn background_report(
 pub fn refuse_sub_agent(state: &AppState, thread_id: &str) -> anyhow::Result<()> {
     if state.store().thread(thread_id)?.parent.is_some() {
         return Err(anyhow!(pick(
-            "This is a sub-agent's conversation: go on in the thread it works for.",
-            "C'est la conversation d'un sous-agent : continuez dans le fil pour lequel il travaille.",
-            "Esta es la conversación de un subagente: continúa en el hilo para el que trabaja.",
+            "This is a sub-agent's conversation: go on in the conversation it works for.",
+            "C'est la conversation d'un sous-agent : continuez dans la conversation pour laquelle il travaille.",
+            "Esta es la conversación de un subagente: continúa en la conversación para el que trabaja.",
         )));
     }
     Ok(())

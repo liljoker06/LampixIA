@@ -4,6 +4,7 @@ import { api, onTaskEvent } from "./api";
 import { errorText } from "./format";
 import { useHub } from "./hub";
 import { IMAGE_ENDPOINT } from "./picture";
+import { chatWith, engineReady, engineSubject, useStart } from "./start";
 import { useStorage } from "./storage";
 import { useApp } from "./store";
 import { libraryCandidate, useTrials } from "./trials";
@@ -94,6 +95,8 @@ interface EnginesState {
 let started = false;
 let runtimesSeq = 0;
 let localSeq = 0;
+let runtimesRequest: Promise<void> | undefined;
+let localRequest: Promise<void> | undefined;
 const variantsSeq: Partial<Record<RuntimeId, number>> = {};
 
 function sortTasks(tasks: Task[]): Task[] {
@@ -125,8 +128,12 @@ function handleTask(task: Task) {
 function finished(task: Task) {
   const app = useApp.getState();
   const { t } = i18n();
-  // A downloaded model may be tested right away: the offer takes the place of the plain word.
-  if (task.state === "done" && task.kind !== "model-install") app.inform(t("tasks.done", { title: task.title }));
+  // What was just prepared for the first conversation needs no word of its own.
+  const preparing = useStart.getState().preparing !== null;
+  void useStart.getState().follow(task);
+  const engine = task.kind === "runtime-install" && task.subject === engineSubject();
+  if (task.state === "done" && !engine && task.kind !== "model-install") app.inform(t("tasks.done", { title: task.title }));
+  if (task.state === "done" && engine && !preparing) engineReady(task.title);
   if (task.state === "error") app.notify(t("tasks.error", { title: task.title, error: task.error ?? t("tasks.failed") }));
 
   // The versions table changes no runtime or model: Settings reads it again on the backend's event.
@@ -141,7 +148,7 @@ function finished(task: Task) {
     void engines.refreshServer(); // the tested model stays loaded
     void app.discover();
   } else if (task.kind === "model-install") {
-    void engines.refreshLocal().then(() => task.state === "done" && offerTest(task));
+    void engines.refreshLocal().then(() => task.state === "done" && !preparing && offerModel(task));
     void engines.refreshServer(); // loaded again with what it reads pictures with
     void app.discover(); // a model pulled into Ollama shows up in the picker
     const brought = engines.runtimes.filter((r) => BROUGHT.includes(r.id) && !r.installed);
@@ -159,23 +166,35 @@ function finished(task: Task) {
   }
 }
 
-/** Says that a model is there, and offers to test it when it is one that writes. */
-function offerTest(task: Task) {
+/** Says that a model is there, and what can be done with it at once: talk to it, or test it. */
+function offerModel(task: Task) {
   const { inform } = useApp.getState();
   const { t } = i18n();
   const { local, runtimes } = useEngines.getState();
   const model = local?.djinio.find((m) => modelSubject(m.repo, m.quant, "djinio") === task.subject);
-  const engine = runtimes.find((r) => r.id === "llama-cpp")?.installed !== false;
-  const tested = useTrials.getState().trials.some((trial) => trial.modelId === model?.id);
-  if (model?.kind !== "text" || !engine || tested) return inform(t("tasks.done", { title: task.title }));
-  const name = model.repo.split("/").pop() ?? model.repo;
-  inform(t("trial.offer", { name }), {
-    label: t("trial.test"),
-    run: () => {
-      useApp.getState().setView("runtimes");
-      void useTrials.getState().start(libraryCandidate(model), name);
+  if (!model || (model.kind !== "text" && model.kind !== "image") || (model.image && !model.image.family)) {
+    return inform(t("tasks.done", { title: task.title }));
+  }
+  const name = (model.repo.split("/").pop() ?? model.repo).replace(/[-_.]gguf$/i, "");
+  if (model.kind === "image") {
+    return inform(t("chat.picturesReady", { name }), [{ label: t("chat.startPictures"), run: () => void chatWith(model) }]);
+  }
+  // It can't run yet: the start screen has the button for that.
+  if (runtimes.find((r) => r.id === "llama-cpp")?.installed === false) {
+    return inform(t("chat.modelNeedsEngine", { name }), [
+      { label: t("chat.installRuntime"), run: () => void useEngines.getState().install("llama-cpp") },
+    ]);
+  }
+  inform(t("chat.modelReady", { name }), [
+    { label: t("chat.startChatting"), run: () => void chatWith(model) },
+    {
+      label: t("trial.test"),
+      run: () => {
+        useApp.getState().setView("runtimes");
+        void useTrials.getState().start(libraryCandidate(model), name);
+      },
     },
-  });
+  ]);
 }
 
 /** The image model shown in the hub says which of its pieces are here: read it again when they change. */
@@ -209,8 +228,8 @@ export async function startTask(kind: TaskKind, subject: string, title: string, 
   }
 }
 
-/** The message box goes to the image model just loaded. */
-function pickImages() {
+/** The message box goes to the image model that is loaded. */
+export function pickImages() {
   const { endpoints, setModel } = useApp.getState();
   const model = endpoints.find((e) => e.online && e.endpoint.id === IMAGE_ENDPOINT)?.models[0];
   if (model) setModel({ endpointId: IMAGE_ENDPOINT, model });
@@ -256,17 +275,23 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     void useTrials.getState().load();
   },
 
-  async refreshRuntimes() {
+  refreshRuntimes() {
     const seq = ++runtimesSeq;
     set({ runtimesLoading: true, runtimesError: null });
-    try {
-      const runtimes = await api.runtimesStatus();
-      if (seq === runtimesSeq) set({ runtimes });
-    } catch (error) {
-      if (seq === runtimesSeq) set({ runtimesError: errorText(error) });
-    } finally {
-      if (seq === runtimesSeq) set({ runtimesLoading: false });
-    }
+    const request = (async () => {
+      try {
+        const runtimes = await api.runtimesStatus();
+        if (seq === runtimesSeq) set({ runtimes });
+      } catch (error) {
+        if (seq === runtimesSeq) set({ runtimesError: errorText(error) });
+      } finally {
+        if (seq === runtimesSeq) set({ runtimesLoading: false });
+      }
+      // A newer request took over: who waits for this one wants the list it brings.
+      if (seq !== runtimesSeq) await runtimesRequest;
+    })();
+    runtimesRequest = request;
+    return request;
   },
 
   async loadVariants(id) {
@@ -287,17 +312,23 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     }
   },
 
-  async refreshLocal() {
+  refreshLocal() {
     const seq = ++localSeq;
     set({ localLoading: true, localError: null });
-    try {
-      const local = await api.localModels();
-      if (seq === localSeq) set({ local });
-    } catch (error) {
-      if (seq === localSeq) set({ localError: errorText(error) });
-    } finally {
-      if (seq === localSeq) set({ localLoading: false });
-    }
+    const request = (async () => {
+      try {
+        const local = await api.localModels();
+        if (seq === localSeq) set({ local });
+      } catch (error) {
+        if (seq === localSeq) set({ localError: errorText(error) });
+      } finally {
+        if (seq === localSeq) set({ localLoading: false });
+      }
+      // A newer request took over: who waits for this one wants the list it brings.
+      if (seq !== localSeq) await localRequest;
+    })();
+    localRequest = request;
+    return request;
   },
 
   async refreshServer() {
@@ -386,7 +417,16 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     try {
       const server = await api.serverLoad(modelId, device, context);
       set({ server });
-      useApp.getState().inform(i18n().t("runtimes.modelLoaded", { name: server.alias }));
+      const { inform, view } = useApp.getState();
+      const { t } = i18n();
+      const model = get().local?.djinio.find((m) => m.id === modelId);
+      // From another page, the way to the message box is not obvious: a button leads there.
+      if (view === "threads" || !model) inform(t("runtimes.modelLoaded", { name: server.alias }));
+      else if (server.kind === "image") {
+        inform(t("chat.picturesReady", { name: server.alias }), [{ label: t("chat.startPictures"), run: () => void chatWith(model) }]);
+      } else {
+        inform(t("chat.modelReady", { name: server.alias }), [{ label: t("chat.startChatting"), run: () => void chatWith(model) }]);
+      }
     } catch (error) {
       useApp.getState().notify(error);
       void get().refreshServer();

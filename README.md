@@ -62,8 +62,8 @@ The installers are not code-signed yet (Windows signing is planned: see the
 - **Linux (AppImage):** `chmod +x Djinio-linux-x86_64.AppImage`, then run it.
 
 On the first launch, a screen asks what may go online and which drive your models go to.
-Then install the built-in llama.cpp from **Runtimes** (one click), pick a model in
-**Models**, and start a thread.
+Then click **Get everything ready**: Djinio downloads its engine and a model that suits your
+computer. Or pick another one in **Models**.
 
 You only install Djinio once: when a new version is out, the app offers it and updates
 itself in one click (you can turn the check off in **Settings**).
@@ -108,14 +108,18 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   from there. You can do it yourself with the gauge or by typing `/compact`, and say what to
   keep: `/compact keep the SQL schema`. You still have every message; only the model reads
   the summary.
-- **Your projects on the left, the work on the right.** The sidebar lists each project's
-  threads and folds away with one click or `Ctrl+B`. The right panel shows the project's
-  branch and changes, or the preview of what the model wrote.
+- **Your projects on the left, the work on the right.** Each project is a folder of
+  conversations, and those without a project have their own list. Archive what is over, or
+  delete a project with its conversations: its folder on your computer is never touched. The
+  sidebar folds away with one click or `Ctrl+B`. The right panel shows the project's branch
+  and changes, or the preview of what the model wrote.
+- **Ready in one click.** The first screen offers a model that suits your computer, says how
+  much it downloads, and tells you when you can write.
 - **A map of your agents.** Send a message in one thread, then another elsewhere: they work
   side by side. The **Agents** tab of the right panel shows them all under their project, and
   what each is doing right now, with its sub-agents under it. Click one to see its request, its
   latest steps and words, then answer what it asks, open it or stop it. The ones that need you
-  come first.
+  come first, and the finished ones leave the list with a click.
 
 ### 🛠️ Work on your code, with the say you want
 
@@ -197,7 +201,9 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 <img src="docs/media/hub.webp" alt="The model hub: a live Hugging Face search for coder models, with a fit verdict on each card" width="100%" />
 
 - A live search of open-weight GGUF models on Hugging Face: trending, most downloaded,
-  most recent or most liked.
+  most recent or most liked. The results go on as you scroll, each with its maker's logo.
+- **Your favorites.** Click the heart of a model to find it again later: nothing is
+  downloaded, so it takes no room.
 - A **Recommended** list of about 50 models by use, with their license and whether they
   support tools, images and reasoning.
 - For each quantization, Djinio reads the GGUF header (layers, attention heads, context
@@ -357,6 +363,8 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Change a picture** with a sentence.
 - [x] **Voice.** Dictate your messages, with Whisper on your machine.
 - [x] **Test a model** on your computer: how fast it writes, and whether it can work on files.
+- [x] **Projects as folders** in the sidebar, archives, and a guided first conversation.
+- [x] **A richer model hub**: makers' logos, favorites, and results that go on as you scroll.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
 
 ## Build from source

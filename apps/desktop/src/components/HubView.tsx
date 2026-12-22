@@ -1,10 +1,11 @@
-import { Download, Heart, Lock, RefreshCw, Search, SearchX, Sparkles, WifiOff } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { Download, Heart, Lock, RefreshCw, Search, SearchX, Sparkles, ThumbsUp, WifiOff } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { type Key, useT } from "../i18n";
 import { useEngines } from "../lib/engines";
+import { useFavorites } from "../lib/favorites";
 import { activeParams, bytes, contextLabel, count, params, since } from "../lib/format";
 import { CONTEXTS, type HubMode, showsRecommended, useHub } from "../lib/hub";
-import type { CatalogHit, HubHit, HubKind, SortBy } from "../lib/types";
+import type { CatalogHit, HubHit, HubKind, ModelSummary, SortBy } from "../lib/types";
 import {
   Button,
   EmptyState,
@@ -18,8 +19,10 @@ import {
   deviceOptions,
 } from "./controls";
 import { CatalogBadges, UseTags, labelOfUse, sortUses } from "./CatalogBadges";
+import { FavoriteButton } from "./Favorites";
 import { HardwareChip } from "./Hardware";
 import { ModelDrawer } from "./ModelDrawer";
+import { MakerLogo } from "./panel";
 import { cx, useNow } from "./ui";
 
 const SORTS: { value: SortBy; label: Key }[] = [
@@ -42,7 +45,10 @@ const answered = (error: string) => /Hugging Face(?:\s+[^\s\d:]+){1,3}\s+\d{3}\b
  */
 export function HubView() {
   const { t } = useT();
-  const pictures = useHub((s) => s.kind === "image");
+  const favorites = useHub((s) => s.favorites);
+  const showFavorites = useHub((s) => s.showFavorites);
+  const liked = useFavorites((s) => s.models.length);
+  const pictures = useHub((s) => s.kind === "image" && !s.favorites);
   const setKind = useHub((s) => s.setKind);
   const text = useHub((s) => s.text);
   const sort = useHub((s) => s.sort);
@@ -57,13 +63,15 @@ export function HubView() {
   const open = useHub((s) => s.open);
   const mode = useHub((s) => s.mode);
   const setMode = useHub((s) => s.setMode);
-  const recommended = useHub(showsRecommended);
+  const recommended = useHub((s) => !s.favorites && showsRecommended(s));
   const catalogKnown = useHub((s) => s.catalogState !== "unavailable");
 
   useEffect(() => {
     // Every time the hub opens: a newer catalog may have been published since.
     void useHub.getState().loadCatalog();
-    if (!showsRecommended(useHub.getState()) && !useHub.getState().searched) void search();
+    const hub = useHub.getState();
+    if (hub.favorites) hub.showFavorites();
+    else if (!showsRecommended(hub) && !hub.searched) void search();
     // Installed marks and the Ollama target depend on these.
     void useEngines.getState().refreshLocal();
     void useEngines.getState().refreshRuntimes();
@@ -88,32 +96,37 @@ export function HubView() {
 
       <div className="shrink-0 space-y-2 px-5 pb-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Segmented<HubKind>
+          <Segmented<HubKind | "favorites">
             label={t("hub.kind")}
-            value={pictures ? "image" : "text"}
+            value={favorites ? "favorites" : pictures ? "image" : "text"}
             options={[
               { value: "text", label: t("hub.kindText"), title: t("hub.kindTextHint") },
               { value: "image", label: t("hub.kindImage"), title: t("hub.kindImageHint") },
+              {
+                value: "favorites",
+                label: liked > 0 ? `${t("hub.favorites")} · ${liked}` : t("hub.favorites"),
+                title: t("hub.favoritesHint"),
+              },
             ]}
-            onChange={setKind}
+            onChange={(kind) => (kind === "favorites" ? showFavorites() : setKind(kind))}
           />
           <label className="flex h-8 min-w-60 flex-1 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-muted focus-within:border-faint">
             <Search size={14} className="shrink-0" />
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !recommended && void search()}
+              onKeyDown={(e) => e.key === "Enter" && !recommended && !favorites && void search()}
               placeholder={t(
                 pictures
                   ? "hub.searchPicturesPlaceholder"
-                  : recommended
+                  : recommended || favorites
                     ? "hub.filterPlaceholder"
                     : "hub.searchPlaceholder",
               )}
               className="min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-faint"
             />
           </label>
-          {catalogKnown && !pictures && (
+          {catalogKnown && !pictures && !favorites && (
             <Segmented<HubMode>
               label={t("hub.show")}
               value={mode}
@@ -124,7 +137,7 @@ export function HubView() {
               onChange={setMode}
             />
           )}
-          {!recommended && (
+          {!recommended && !favorites && (
             <Segmented
               label={t("hub.sortBy")}
               value={sort}
@@ -142,10 +155,47 @@ export function HubView() {
         </p>
       </div>
 
-      {recommended ? <Recommended /> : <Results />}
+      {favorites ? <Favorites /> : recommended ? <Recommended /> : <Results />}
 
       {openId && <ModelDrawer />}
     </main>
+  );
+}
+
+/** The models the user liked: a list to come back to, with nothing downloaded. */
+function Favorites() {
+  const { t } = useT();
+  const models = useFavorites((s) => s.models);
+  const hits = useFavorites((s) => s.hits);
+  const text = useHub((s) => s.text);
+  const now = useNow(60_000);
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = models
+    .filter((model) => words.every((word) => model.id.toLowerCase().includes(word)))
+    .map((model) => hits.find((hit) => hit.model.id === model.id) ?? { model, estimatedSize: null, fit: null });
+
+  if (models.length === 0) {
+    return (
+      <EmptyState icon={<Heart size={26} />} title={t("hub.noFavorites")}>
+        {t("hub.noFavoritesHint")}
+      </EmptyState>
+    );
+  }
+  if (shown.length === 0) {
+    return (
+      <EmptyState icon={<SearchX size={26} />} title={t("hub.noResults")}>
+        {t("hub.noFavoriteMatch", { text: text.trim() })}
+      </EmptyState>
+    );
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-3">
+        {shown.map((hit) => (
+          <ModelCard key={hit.model.id} hit={hit} now={now} />
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -158,6 +208,7 @@ function Results() {
   const error = useHub((s) => s.searchError);
   const text = useHub((s) => s.text);
   const search = useHub((s) => s.search);
+  const more = useHub((s) => s.next !== null);
   const now = useNow(60_000);
 
   if (error) {
@@ -186,7 +237,8 @@ function Results() {
     );
   }
 
-  if (hits.length === 0) {
+  // Nothing yet, but there is more to look through: the end of the list says so.
+  if (hits.length === 0 && !more) {
     return (
       <EmptyState icon={<SearchX size={26} />} title={t("hub.noResults")}>
         {text.trim() ? t(pictures ? "hub.noPictureMatch" : "hub.noMatch", { text: text.trim() }) : t("hub.noModels")}
@@ -202,7 +254,48 @@ function Results() {
           <ModelCard key={hit.model.id} hit={hit} now={now} />
         ))}
       </div>
-      <LeftOut className="mt-4 text-center" />
+      <More />
+      <LeftOut className="mt-3 text-center" />
+    </div>
+  );
+}
+
+/** Pages with nothing Djinio can run, one after the other, before the user is asked. */
+const MAX_BARREN = 3;
+
+/** The end of the results: the next page comes when it gets near, or with the button. */
+function More() {
+  const { t, tn } = useT();
+  const next = useHub((s) => s.next);
+  const loading = useHub((s) => s.loadingMore);
+  const error = useHub((s) => s.moreError);
+  const searching = useHub((s) => s.searching);
+  // Pages with nothing to show could follow one another without end.
+  const auto = useHub((s) => s.barren < MAX_BARREN && s.moreError === null);
+  const shown = useHub((s) => s.hits.length);
+  const loadMore = useHub((s) => s.loadMore);
+  const end = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!next || !auto || searching || !end.current) return;
+    // Watched anew after each page: on a tall window, one may not be enough to fill it.
+    const watch = new IntersectionObserver(([entry]) => entry?.isIntersecting && void loadMore(), {
+      root: end.current.parentElement,
+      rootMargin: "600px",
+    });
+    watch.observe(end.current);
+    return () => watch.disconnect();
+  }, [next, auto, searching, loadMore]);
+
+  return (
+    <div ref={end} className="mt-5 flex flex-col items-center gap-2 text-[11.5px] text-muted">
+      {error && <p className="max-w-lg text-center text-red-300">{error}</p>}
+      {next && (
+        <Button busy={loading} disabled={loading || searching} onClick={() => void loadMore()}>
+          {t(loading ? "hub.loadingMore" : error ? "common.retry" : "hub.loadMore")}
+        </Button>
+      )}
+      <p>{tn(next ? "hub.shownSoFar" : "hub.shownAll", shown)}</p>
     </div>
   );
 }
@@ -222,22 +315,37 @@ function LeftOut({ className }: { className?: string }) {
   );
 }
 
+/** A model's card: it opens its page, and the heart over it keeps it among the favorites. */
+function Card({ model, children }: { model: ModelSummary; children: ReactNode }) {
+  const open = useHub((s) => s.open);
+  const selected = useHub((s) => s.openId === model.id);
+  return (
+    <div className="relative flex min-w-0">
+      <button
+        type="button"
+        onClick={() => open(model.id)}
+        className={cx(
+          "flex min-w-0 flex-1 flex-col rounded-xl border bg-panel p-3.5 text-left transition-colors",
+          selected ? "border-accent/50" : "border-line hover:border-faint/60 hover:bg-elev/50",
+        )}
+      >
+        {children}
+      </button>
+      {/* A button can't hold another one. */}
+      <FavoriteButton model={model} className="absolute top-2 right-2" />
+    </div>
+  );
+}
+
 function ModelCard({ hit, now }: { hit: HubHit; now: number }) {
   const { t, tn } = useT();
-  const open = useHub((s) => s.open);
-  const selected = useHub((s) => s.openId === hit.model.id);
+  const here = useEngines((s) => s.local?.djinio.some((m) => m.repo === hit.model.id) ?? false);
   const { model } = hit;
 
   return (
-    <button
-      type="button"
-      onClick={() => open(model.id)}
-      className={cx(
-        "flex min-w-0 flex-col rounded-xl border bg-panel p-3.5 text-left transition-colors",
-        selected ? "border-accent/50" : "border-line hover:border-faint/60 hover:bg-elev/50",
-      )}
-    >
-      <div className="flex w-full items-start gap-2">
+    <Card model={model}>
+      <div className="flex w-full items-start gap-2.5 pr-6">
+        <MakerLogo model={model} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[11px] text-faint">{model.author}</div>
           <div className="mt-0.5 truncate text-[13.5px] font-medium text-text" title={model.id}>
@@ -275,10 +383,11 @@ function ModelCard({ hit, now }: { hit: HubHit; now: number }) {
           {count(model.downloads)}
         </span>
         <span className="flex items-center gap-1" title={t("hub.likes")}>
-          <Heart size={12} />
+          <ThumbsUp size={12} />
           {count(model.likes)}
         </span>
-        <span className="ml-auto truncate text-faint" title={t("hub.lastUpdated")}>
+        {here && <span className="truncate text-emerald-300">{t("hub.here")}</span>}
+        <span className="ml-auto shrink-0 text-faint" title={t("hub.lastUpdated")}>
           {since(model.lastModified, now)}
         </span>
       </div>
@@ -291,7 +400,7 @@ function ModelCard({ hit, now }: { hit: HubHit; now: number }) {
           </span>
         )}
       </div>
-    </button>
+    </Card>
   );
 }
 
@@ -371,20 +480,12 @@ function Recommended() {
 
 function RecommendedCard({ hit }: { hit: CatalogHit }) {
   const { t } = useT();
-  const open = useHub((s) => s.open);
-  const selected = useHub((s) => s.openId === hit.model.id);
   const { model } = hit;
 
   return (
-    <button
-      type="button"
-      onClick={() => open(model.id)}
-      className={cx(
-        "flex min-w-0 flex-col rounded-xl border bg-panel p-3.5 text-left transition-colors",
-        selected ? "border-accent/50" : "border-line hover:border-faint/60 hover:bg-elev/50",
-      )}
-    >
-      <div className="flex w-full items-start gap-2">
+    <Card model={model}>
+      <div className="flex w-full items-start gap-2.5 pr-6">
+        <MakerLogo model={model} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[11px] text-faint">
             {hit.family ? `${hit.family} · ${model.author}` : model.author}
@@ -431,6 +532,6 @@ function RecommendedCard({ hit }: { hit: CatalogHit }) {
           </span>
         )}
       </div>
-    </button>
+    </Card>
   );
 }

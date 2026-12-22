@@ -33,8 +33,8 @@ export interface Toast {
   id: number;
   text: string;
   kind: "error" | "success";
-  /** What the user may do about it. */
-  action?: ToastAction;
+  /** What the user may do about it: the first one is the obvious one. */
+  actions: ToastAction[];
 }
 
 export interface ToastAction {
@@ -96,7 +96,7 @@ export interface AppState {
   setSearch(search: string): void;
   notify(error: unknown): void;
   /** A success toast (a task finished); one with an action stays longer. */
-  inform(text: string, action?: ToastAction): void;
+  inform(text: string, actions?: ToastAction[]): void;
   dismiss(id: number): void;
 }
 
@@ -681,15 +681,15 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   notify(error) {
-    const toast: Toast = { id: ++toastId, text: errorText(error), kind: "error" };
+    const toast: Toast = { id: ++toastId, text: errorText(error), kind: "error", actions: [] };
     set((s) => ({ toasts: [...s.toasts, toast] }));
     setTimeout(() => get().dismiss(toast.id), 7000);
   },
 
-  inform(text, action) {
-    const toast: Toast = { id: ++toastId, text, kind: "success", action };
+  inform(text, actions = []) {
+    const toast: Toast = { id: ++toastId, text, kind: "success", actions };
     set((s) => ({ toasts: [...s.toasts, toast] }));
-    setTimeout(() => get().dismiss(toast.id), action ? 20_000 : 4000);
+    setTimeout(() => get().dismiss(toast.id), actions.length > 0 ? 30_000 : 4000);
   },
 
   dismiss(id) {

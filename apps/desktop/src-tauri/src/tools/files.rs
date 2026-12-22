@@ -1218,9 +1218,9 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 fn no_project() -> String {
     tr!(
-        "This thread's project folder can't be found.",
-        "Le dossier du projet de ce fil est introuvable.",
-        "No se encuentra la carpeta del proyecto de este hilo.",
+        "This conversation's project folder can't be found.",
+        "Le dossier du projet de cette conversation est introuvable.",
+        "No se encuentra la carpeta del proyecto de esta conversación.",
     )
 }
 

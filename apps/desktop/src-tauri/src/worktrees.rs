@@ -92,17 +92,17 @@ pub async fn worktree_create(
         let thread = store.thread(&thread_id)?;
         if thread.worktree.is_some() {
             return Err(anyhow!(pick(
-                "This thread already has a worktree.",
-                "Ce fil a déjà un worktree.",
-                "Este hilo ya tiene un worktree.",
+                "This conversation already has a worktree.",
+                "Cette conversation a déjà un worktree.",
+                "Esta conversación ya tiene un worktree.",
             ))
             .into());
         }
         let project = thread.project_id.as_deref().and_then(|id| store.project(id)).ok_or_else(|| {
             anyhow!(pick(
-                "A worktree needs a project: this thread is linked to none.",
-                "Un worktree a besoin d'un projet : ce fil n'est lié à aucun.",
-                "Un worktree necesita un proyecto: este hilo no está vinculado a ninguno.",
+                "A worktree needs a project: this conversation is linked to none.",
+                "Un worktree a besoin d'un projet : cette conversation n'est liée à aucun.",
+                "Un worktree necesita un proyecto: esta conversación no está vinculada a ninguno.",
             ))
         })?;
         (project.id.clone(), project.path.clone(), thread.title.clone())
@@ -345,7 +345,7 @@ impl Target {
         let store = state.store();
         let thread = store.thread(thread_id)?;
         let worktree = thread.worktree.clone().ok_or_else(|| {
-            anyhow!(pick("This thread has no worktree.", "Ce fil n'a pas de worktree.", "Este hilo no tiene worktree."))
+            anyhow!(pick("This conversation has no worktree.", "Cette conversation n'a pas de worktree.", "Esta conversación no tiene worktree."))
         })?;
         let project = thread.project_id.as_deref().and_then(|id| store.project(id)).map(|p| p.path.clone());
         Ok(Self { worktree, title: thread.title.clone(), project })
@@ -480,9 +480,9 @@ fn try_claim(thread_id: &str) -> Option<Claim> {
 fn claim(thread_id: &str) -> anyhow::Result<Claim> {
     try_claim(thread_id).ok_or_else(|| {
         anyhow!(pick(
-            "Another worktree action is in progress in this thread.",
-            "Une autre action sur le worktree est en cours dans ce fil.",
-            "Ya hay otra acción sobre el worktree en curso en este hilo.",
+            "Another worktree action is in progress in this conversation.",
+            "Une autre action sur le worktree est en cours dans cette conversation.",
+            "Ya hay otra acción sobre el worktree en curso en esta conversación.",
         ))
     })
 }
@@ -494,9 +494,9 @@ fn claim(thread_id: &str) -> anyhow::Result<Claim> {
 pub(crate) fn claim_for_answer(thread_id: &str) -> anyhow::Result<Claim> {
     try_claim(thread_id).ok_or_else(|| {
         anyhow!(pick(
-            "This thread's worktree is being prepared or changed: send your message once that is done.",
-            "Le worktree de ce fil est en cours de préparation ou de modification : envoyez votre message une fois que c'est terminé.",
-            "El worktree de este hilo se está preparando o modificando: envía tu mensaje cuando termine.",
+            "This conversation's worktree is being prepared or changed: send your message once that is done.",
+            "Le worktree de cette conversation est en cours de préparation ou de modification : envoyez votre message une fois que c'est terminé.",
+            "El worktree de esta conversación se está preparando o modificando: envía tu mensaje cuando termine.",
         ))
     })
 }
@@ -565,9 +565,9 @@ fn unique_branch(repo: &Path, wanted: &str) -> anyhow::Result<String> {
         }
     }
     Err(anyhow!(tr!(
-        "Every branch name tried for this thread is taken ({wanted}…).",
-        "Tous les noms de branche essayés pour ce fil sont pris ({wanted}…).",
-        "Todos los nombres de rama probados para este hilo están ocupados ({wanted}…).",
+        "Every branch name tried for this conversation is taken ({wanted}…).",
+        "Tous les noms de branche essayés pour cette conversation sont pris ({wanted}…).",
+        "Todos los nombres de rama probados para esta conversación están ocupados ({wanted}…).",
     )))
 }
 

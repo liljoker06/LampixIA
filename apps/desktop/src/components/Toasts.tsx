@@ -30,17 +30,21 @@ export function Toasts() {
             )}
             <div className="min-w-0 flex-1">
               <p className="selectable leading-relaxed break-words">{toast.text}</p>
-              {toast.action && (
-                <Button
-                  variant="primary"
-                  className="mt-2"
-                  onClick={() => {
-                    toast.action?.run();
-                    dismiss(toast.id);
-                  }}
-                >
-                  {toast.action.label}
-                </Button>
+              {toast.actions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {toast.actions.map(({ label, run }, i) => (
+                    <Button
+                      key={label}
+                      variant={i === 0 ? "primary" : "secondary"}
+                      onClick={() => {
+                        dismiss(toast.id);
+                        run();
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
               )}
             </div>
             <button

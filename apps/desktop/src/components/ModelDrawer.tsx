@@ -26,6 +26,8 @@ import { useApp } from "../lib/store";
 import type { Fit, GgufMeta, HubModel, ImageNeeds, ImagePart, LocalModels, RuntimeStatus, Target, Variant } from "../lib/types";
 import { CatalogBadges, UseTags } from "./CatalogBadges";
 import { Button, EmptyState, FitBadge, Pill, Segmented, Slotted, Spinner, fitExplanation } from "./controls";
+import { FavoriteButton } from "./Favorites";
+import { MakerLogo } from "./panel";
 import { TaskProgress } from "./Tasks";
 import { IconButton, cx } from "./ui";
 
@@ -58,12 +60,14 @@ export function ModelDrawer() {
     <>
       <div className="absolute inset-0 z-10 bg-black/40" onClick={() => open(null)} />
       <aside className="absolute inset-y-0 right-0 z-20 flex w-[min(560px,100%)] flex-col border-l border-line bg-bg shadow-2xl shadow-shade">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
+        <header className="flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-4">
+          {summary && <MakerLogo model={summary} />}
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13.5px] font-medium">{name}</div>
             <div className="truncate text-[11px] text-faint">{author}</div>
           </div>
           {loading && detail && <Spinner size={13} />}
+          {summary && <FavoriteButton model={summary} />}
           <IconButton title={t("model.openOnHf")} onClick={() => void openUrl(`https://huggingface.co/${openId}`)}>
             <ExternalLink size={14} />
           </IconButton>

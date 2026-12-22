@@ -1,19 +1,11 @@
 import { create } from "zustand";
 import { useApp } from "./store";
-import type { ThreadSummary } from "./types";
 
 /** Whether the sidebar shows, kept between sessions ("on" or "off"). */
 const STORAGE_KEY = "djinio.sidebar";
 
-/** Days without activity after which a thread is settled. */
-export const SETTLED_DAYS = 3;
-
-/**
- * A settled thread has had no activity for 3 days (no message, no change to its worktree): it
- * leaves the list for the "Settled" group, and comes back with its next message.
- */
-export const isSettled = (thread: ThreadSummary, now: number) =>
-  thread.status !== "working" && now - thread.updatedAt >= SETTLED_DAYS * 24 * 60 * 60 * 1000;
+/** The folders closed by the user: their projects' ids. */
+const CLOSED_KEY = "djinio.folders";
 
 const MAC = /mac/i.test(navigator.userAgent);
 export const SIDEBAR_SHORTCUT = MAC ? "⌘B" : "Ctrl+B";
@@ -34,19 +26,28 @@ function savedOpen(): boolean {
   }
 }
 
+function savedClosed(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : [];
+  } catch {
+    return []; // Unreadable: every folder is open, the default.
+  }
+}
+
 interface SidebarState {
   open: boolean;
-  /** The project whose threads are listed; `null`: those without a project; `undefined`: all. */
-  project: string | null | undefined;
+  /** The projects whose folder is closed, kept between sessions. */
+  closed: string[];
   /** Threads whose answer ended while another one was open, until they are opened. */
   fresh: string[];
   toggle(): void;
-  setProject(project: string | null | undefined): void;
+  toggleFolder(projectId: string): void;
 }
 
 export const useSidebar = create<SidebarState>()((set, get) => ({
   open: savedOpen(),
-  project: undefined,
+  closed: savedClosed(),
   fresh: [],
 
   toggle() {
@@ -59,8 +60,18 @@ export const useSidebar = create<SidebarState>()((set, get) => ({
     set({ open });
   },
 
-  setProject(project) {
-    set({ project });
+  toggleFolder(projectId) {
+    const { closed } = get();
+    const projects = useApp.getState().projects.map((project) => project.id);
+    const next = closed.includes(projectId)
+      ? closed.filter((id) => id !== projectId)
+      : [...closed.filter((id) => projects.includes(id)), projectId];
+    try {
+      localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+    } catch {
+      // Not saved: the choice still holds until the app closes.
+    }
+    set({ closed: next });
   },
 }));
 

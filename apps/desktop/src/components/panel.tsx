@@ -1,14 +1,20 @@
 import { ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { useT } from "../i18n";
-import type { ThreadStatus } from "../lib/types";
+import { makerOf, useLogos } from "../lib/logos";
+import type { ModelSummary, ThreadStatus } from "../lib/types";
 import { IconButton, cx } from "./ui";
 
-/** One block of the right panel, with an optional title. */
-export function Section({ title, children }: { title?: string; children: ReactNode }) {
+/** One block of the right panel, with an optional title, and a button at its end (`action`). */
+export function Section({ title, action, children }: { title?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <section className="p-1.5">
-      {title && <h2 className="flex h-[26px] items-center px-2 text-[11px] text-muted">{title}</h2>}
+      {(title || action) && (
+        <div className="flex h-[26px] items-center gap-2 px-2 text-[11px] text-muted">
+          <h2 className="min-w-0 flex-1 truncate">{title}</h2>
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );
@@ -83,12 +89,40 @@ function familyOf(model: string): string {
   return (/\p{L}+/u.exec(name)?.[0] ?? name).toLowerCase();
 }
 
+/** A name's colour, always the same. */
+function colorOf(name: string): string {
+  let hash = 0;
+  for (const char of name) hash = (hash * 33 + char.codePointAt(0)!) >>> 0;
+  return MODEL_COLORS[hash % MODEL_COLORS.length]!;
+}
+
+/** The logo of a model's maker, as Hugging Face shows it today; its initial when it has none. */
+export function MakerLogo({ model }: { model: Pick<ModelSummary, "id" | "author" | "baseModel"> }) {
+  const maker = makerOf(model);
+  const logo = useLogos((s) => s.logos[maker]);
+  useEffect(() => {
+    void useLogos.getState().load(maker);
+  }, [maker]);
+  // White under it, in every theme: many are drawn in black on nothing.
+  if (logo) {
+    return <img src={logo} alt={maker} title={maker} className="size-9 shrink-0 rounded-lg border border-line bg-white object-contain" />;
+  }
+  return (
+    <span
+      role="img"
+      aria-label={maker}
+      title={maker}
+      className={cx("flex size-9 shrink-0 items-center justify-center rounded-lg text-[15px] font-semibold uppercase", colorOf(maker))}
+    >
+      {maker.slice(0, 1)}
+    </span>
+  );
+}
+
 /** A model's icon: its family's initial, in the family's colour; a dot while it answers. */
 export function ModelIcon({ model, status }: { model: string; status?: ThreadStatus }) {
   const { t } = useT();
   const family = familyOf(model);
-  let hash = 0;
-  for (const char of family) hash = (hash * 33 + char.codePointAt(0)!) >>> 0;
   const working = status === "working";
   const label = working ? `${model} · ${t("chat.statusWorking")}` : model;
   return (
@@ -96,7 +130,7 @@ export function ModelIcon({ model, status }: { model: string; status?: ThreadSta
       <span
         className={cx(
           "flex size-3.5 items-center justify-center rounded-full text-[8.5px] leading-none font-bold uppercase",
-          MODEL_COLORS[hash % MODEL_COLORS.length],
+          colorOf(family),
         )}
       >
         {family.slice(0, 1)}

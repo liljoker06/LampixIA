@@ -1,9 +1,10 @@
 import { create } from "zustand";
 import { backendLanguage, useI18n } from "../i18n";
 import { api } from "./api";
+import { useFavorites } from "./favorites";
 import { errorText } from "./format";
 import { onCatalogChange, useKnowledge } from "./knowledge";
-import type { CatalogView, Device, HardwareInfo, HubHit, HubKind, HubModel, SortBy } from "./types";
+import type { CatalogView, Device, HardwareInfo, HubHit, HubKind, HubModel, HubNext, SortBy } from "./types";
 
 /** Context sizes offered in the hub and when loading a model, in tokens. */
 export const CONTEXTS = [4096, 8192, 16384, 32768, 131072];
@@ -52,6 +53,8 @@ interface HubState extends Settings {
 
   /** Models that write, or that make pictures (live search only). */
   kind: HubKind;
+  /** The user's favorites show, of both kinds, instead of the hub. */
+  favorites: boolean;
   text: string;
   hits: HubHit[];
   /** How many models matched that Djinio can't run. */
@@ -60,6 +63,13 @@ interface HubState extends Settings {
   adult: number;
   searching: boolean;
   searchError: string | null;
+  /** Where the next page starts; `null` when everything is shown. */
+  next: HubNext | null;
+  loadingMore: boolean;
+  /** Why the next page didn't come: what is shown stays. */
+  moreError: string | null;
+  /** How many pages in a row had nothing to show: after a few, the next one waits for a click. */
+  barren: number;
   /** At least one search has answered, so an empty list means "no result". */
   searched: boolean;
 
@@ -78,6 +88,7 @@ interface HubState extends Settings {
 
   loadHardware(refresh?: boolean): Promise<void>;
   setKind(kind: HubKind): void;
+  showFavorites(): void;
   setText(text: string): void;
   setSort(sort: SortBy): void;
   setContext(context: number): void;
@@ -86,6 +97,8 @@ interface HubState extends Settings {
   setUse(use: string | null): void;
   loadCatalog(): Promise<void>;
   search(): Promise<void>;
+  /** Adds the next page to the results. */
+  loadMore(): Promise<void>;
   open(repoId: string | null): void;
   loadDetail(): Promise<void>;
 }
@@ -110,10 +123,15 @@ export const useHub = create<HubState>((set, get) => ({
   hardwareLoading: false,
   hardwareError: null,
   kind: "text",
+  favorites: false,
   text: "",
   hits: [],
   hidden: 0,
   adult: 0,
+  next: null,
+  loadingMore: false,
+  moreError: null,
+  barren: 0,
   searching: false,
   searchError: null,
   searched: false,
@@ -142,19 +160,29 @@ export const useHub = create<HubState>((set, get) => ({
   },
 
   setKind(kind) {
-    if (kind === get().kind) return;
+    set({ favorites: false });
+    if (kind === get().kind) {
+      if (!showsRecommended(get()) && liveStale) void get().search();
+      return;
+    }
     clearTimeout(searchTimer);
     searchSeq += 1; // drop the answer still on its way: it is about the other kind
-    set({ kind, hits: [], hidden: 0, adult: 0, searching: false, searched: false, searchError: null });
+    set({ kind, hits: [], hidden: 0, adult: 0, next: null, searching: false, searched: false, searchError: null });
     if (showsRecommended(get())) liveStale = true;
     else void get().search();
+  },
+
+  showFavorites() {
+    clearTimeout(searchTimer);
+    set({ favorites: true });
+    void useFavorites.getState().judge(get().context, get().device);
   },
 
   setText(text) {
     set({ text });
     clearTimeout(searchTimer);
-    // The recommendations are filtered as the user types, without asking Hugging Face.
-    if (showsRecommended(get())) liveStale = true;
+    // The recommendations and the favorites are filtered as the user types, without asking Hugging Face.
+    if (get().favorites || showsRecommended(get())) liveStale = true;
     else searchTimer = setTimeout(() => void get().search(), 350);
   },
 
@@ -206,7 +234,7 @@ export const useHub = create<HubState>((set, get) => ({
       set({ catalogState: get().catalog ? "ready" : "unavailable" });
     }
     const hub = get();
-    if (!showsRecommended(hub) && liveStale) void hub.search();
+    if (!hub.favorites && !showsRecommended(hub) && liveStale) void hub.search();
   },
 
   async search() {
@@ -214,14 +242,43 @@ export const useHub = create<HubState>((set, get) => ({
     const { kind, text, sort, context, device } = get();
     const seq = ++searchSeq;
     liveStale = false;
-    set({ searching: true, searchError: null });
+    set({ searching: true, searchError: null, loadingMore: false, moreError: null });
     try {
-      const { hits, hidden, adult } = await api.hubSearch(kind, text.trim(), sort, context, device);
-      if (seq === searchSeq) set({ hits, hidden, adult, searched: true });
+      const { hits, hidden, adult, next } = await api.hubSearch(kind, text.trim(), sort, context, device);
+      if (seq === searchSeq) set({ hits, hidden, adult, next, barren: hits.length > 0 ? 0 : 1, searched: true });
     } catch (error) {
-      if (seq === searchSeq) set({ hits: [], hidden: 0, adult: 0, searched: true, searchError: errorText(error) });
+      if (seq === searchSeq) {
+        set({ hits: [], hidden: 0, adult: 0, next: null, searched: true, searchError: errorText(error) });
+      }
     } finally {
       if (seq === searchSeq) set({ searching: false });
+    }
+  },
+
+  async loadMore() {
+    const { kind, text, sort, context, device, next, searching, loadingMore } = get();
+    if (!next || searching || loadingMore) return;
+    const seq = searchSeq; // a new search drops this page
+    set({ loadingMore: true, moreError: null });
+    try {
+      const page = await api.hubSearch(kind, text.trim(), sort, context, device, next);
+      if (seq !== searchSeq) return;
+      set((s) => {
+        // The lists move while they are read: a model may come twice.
+        const known = new Set(s.hits.map((hit) => hit.model.id));
+        const more = page.hits.filter((hit) => !known.has(hit.model.id));
+        return {
+          hits: [...s.hits, ...more],
+          hidden: s.hidden + page.hidden,
+          adult: s.adult + page.adult,
+          next: page.next,
+          barren: more.length > 0 ? 0 : s.barren + 1,
+        };
+      });
+    } catch (error) {
+      if (seq === searchSeq) set({ moreError: errorText(error) });
+    } finally {
+      if (seq === searchSeq) set({ loadingMore: false });
     }
   },
 
@@ -243,7 +300,9 @@ export const useHub = create<HubState>((set, get) => ({
     set({ detailLoading: true, detailError: null });
     try {
       const detail = await api.hubModel(openId, context, device);
-      if (seq === detailSeq) set({ detail });
+      if (seq !== detailSeq) return;
+      set({ detail });
+      useFavorites.getState().renew(detail.detail.summary);
     } catch (error) {
       if (seq === detailSeq) set({ detailError: errorText(error) });
     } finally {
@@ -255,7 +314,8 @@ export const useHub = create<HubState>((set, get) => ({
 /** The fit verdicts follow the context and hardware: read again what is shown, the rest when it is. */
 function refresh(hub: HubState) {
   if (hub.catalogState !== "idle") void hub.loadCatalog();
-  if (showsRecommended(hub)) liveStale = true;
+  if (hub.favorites) void useFavorites.getState().judge(hub.context, hub.device);
+  if (hub.favorites || showsRecommended(hub)) liveStale = true;
   else void hub.search();
 }
 

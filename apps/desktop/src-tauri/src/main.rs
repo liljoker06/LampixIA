@@ -12,6 +12,7 @@ mod events;
 mod knowledge;
 mod language;
 mod legacy;
+mod logos;
 mod models;
 mod modes;
 mod pictures;
@@ -70,6 +71,7 @@ fn main() {
             commands::create_thread,
             commands::get_thread,
             commands::delete_thread,
+            commands::archive_threads,
             commands::discover_models,
             commands::send_message,
             commands::stop_thread,
@@ -85,7 +87,9 @@ fn main() {
             approvals::tool_decide,
             approvals::set_mode,
             models::hardware_info,
+            logos::maker_logo,
             models::hub_search,
+            models::hub_known,
             models::hub_catalog,
             models::catalog_capabilities,
             models::hub_model,

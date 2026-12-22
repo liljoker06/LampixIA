@@ -398,6 +398,9 @@ pub struct Thread {
     /// A summary is being written (the status is then `Working`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub compacting: bool,
+    /// Put away by the user, until something happens in it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 impl Thread {
@@ -416,6 +419,7 @@ impl Thread {
             worktree: None,
             compactions: Vec::new(),
             compacting: false,
+            archived: false,
         }
     }
 
@@ -447,6 +451,7 @@ impl Thread {
             updated_at: self.updated_at,
             worktree: self.worktree.clone(),
             compacting: self.compacting,
+            archived: self.archived,
         }
     }
 
@@ -469,9 +474,11 @@ impl Thread {
         }
     }
 
-    /// Bumps `updated_at`, always forward, so the UI can drop stale updates.
+    /// Something happened: bumps `updated_at`, always forward, so the UI can drop stale updates,
+    /// and brings the thread back among the others.
     pub fn touch(&mut self) {
         self.updated_at = now_ms().max(self.updated_at + 1);
+        self.archived = false;
     }
 }
 
@@ -510,6 +517,8 @@ pub struct ThreadSummary {
     pub worktree: Option<Worktree>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub compacting: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
 }
 
 #[cfg(test)]

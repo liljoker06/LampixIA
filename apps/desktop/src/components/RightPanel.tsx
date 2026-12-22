@@ -1,4 +1,3 @@
-import { ask } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   Clock,
@@ -18,6 +17,7 @@ import { useAgents } from "../lib/agents";
 import { api } from "../lib/api";
 import { duration, longDate } from "../lib/format";
 import { rootOf } from "../lib/lineage";
+import { removeProject } from "../lib/projects";
 import { useApp } from "../lib/store";
 import type { Project, RepoInfo, Thread, ThreadStatus } from "../lib/types";
 import { AgentsMap, PanelTabs } from "./AgentsMap";
@@ -126,7 +126,6 @@ function useRepo(projectId: string | undefined, status: ThreadStatus | undefined
 
 /** The project, with its folder one click away, then the editor. */
 function ProjectRows({ project, thread }: { project: Project; thread?: Thread }) {
-  const removeProject = useApp((s) => s.removeProject);
   const notify = useApp((s) => s.notify);
   const [choosing, setChoosing] = useState(false);
   const { t } = useT();
@@ -134,16 +133,6 @@ function ProjectRows({ project, thread }: { project: Project; thread?: Thread })
 
   const openProject = () => api.openInEditor(project.id).catch(notify);
   const openWorktree = () => thread && api.worktreeOpenInEditor(thread.id).catch(notify);
-
-  async function remove() {
-    const confirmed = await ask(t("panel.removeConfirm", { name: project.name }), {
-      title: "Djinio",
-      kind: "warning",
-      okLabel: t("panel.remove"),
-      cancelLabel: t("common.cancel"),
-    });
-    if (confirmed) await removeProject(project.id);
-  }
 
   return (
     <>
@@ -155,7 +144,7 @@ function ProjectRows({ project, thread }: { project: Project; thread?: Thread })
             <IconButton
               className="size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               title={t("panel.removeProject")}
-              onClick={() => void remove()}
+              onClick={() => void removeProject(project)}
             >
               <X size={13} />
             </IconButton>

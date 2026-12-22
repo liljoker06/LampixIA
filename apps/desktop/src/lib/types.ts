@@ -187,6 +187,8 @@ export interface ThreadSummary {
   worktree?: Worktree;
   /** A summary of the conversation is being written. */
   compacting?: boolean;
+  /** Put away by the user, until something happens in it again. */
+  archived?: boolean;
 }
 
 export interface Thread extends Omit<ThreadSummary, "messageCount"> {
@@ -374,7 +376,12 @@ export interface HubHits {
   hidden: number;
   /** Made for adults, and left out when nothing is searched for. */
   adult: number;
+  /** To give back for the next page; `null` when there is nothing more. */
+  next: HubNext | null;
 }
+
+/** Where the backend's lists go on: only it reads this. */
+export type HubNext = (string | null)[];
 
 /** A piece an image model needs besides its own file; models of a family share them. */
 export interface ImagePart {

@@ -50,7 +50,7 @@ impl fmt::Display for StoreError {
             Self::NotFound(Missing::Project) => {
                 tr!("project not found", "projet introuvable", "proyecto no encontrado")
             }
-            Self::NotFound(Missing::Thread) => tr!("thread not found", "fil introuvable", "hilo no encontrado"),
+            Self::NotFound(Missing::Thread) => tr!("conversation not found", "conversation introuvable", "conversación no encontrada"),
             Self::NotAFolder(path) => {
                 let path = path.display();
                 tr!("{path} is not a folder", "{path} n'est pas un dossier", "{path} no es una carpeta")
@@ -236,6 +236,22 @@ impl Store {
         self.data.threads.iter_mut().find(|t| t.id == id).ok_or(StoreError::NotFound(Missing::Thread))
     }
 
+    /// Puts threads away, or back. Those at work stay where the user sees them; one that is gone
+    /// is no reason to leave the others. Returns those that changed.
+    pub fn archive_threads(&mut self, ids: &[String], archived: bool) -> Result<Vec<String>> {
+        let mut changed = Vec::new();
+        for thread in self.data.threads.iter_mut().filter(|t| ids.contains(&t.id)) {
+            if thread.archived != archived && !(archived && thread.status == ThreadStatus::Working) {
+                thread.archived = archived;
+                changed.push(thread.id.clone());
+            }
+        }
+        if !changed.is_empty() {
+            self.save()?;
+        }
+        Ok(changed)
+    }
+
     /// Deletes a thread, with the threads of its sub-agents.
     pub fn delete_thread(&mut self, id: &str) -> Result<()> {
         self.thread(id)?;
@@ -324,6 +340,23 @@ fn same_path(a: &Path, b: &Path) -> bool {
 mod tests {
     use super::*;
     use crate::new_id;
+
+    #[test]
+    fn a_thread_put_away_comes_back_when_something_happens() {
+        let dir = TempDir::new();
+        let path = dir.0.join("state.json");
+        let mut store = Store::open(&path).unwrap();
+        let ids: Vec<_> = (0..3).map(|_| store.create_thread(None, None).unwrap().id).collect();
+        store.thread_mut(&ids[1]).unwrap().status = ThreadStatus::Working;
+        let asked = [ids[0].clone(), ids[1].clone(), "gone".into()];
+        assert_eq!(store.archive_threads(&asked, true).unwrap(), [ids[0].clone()], "not the one at work");
+
+        let mut store = Store::open(&path).unwrap();
+        assert!(store.thread(&ids[0]).unwrap().summary().archived, "kept between sessions");
+        store.thread_mut(&ids[0]).unwrap().touch();
+        assert!(!store.thread(&ids[0]).unwrap().archived);
+        assert!(store.archive_threads(&ids, false).unwrap().is_empty());
+    }
 
     /// A fresh folder in the system temp dir; removed on drop.
     struct TempDir(PathBuf);
@@ -450,9 +483,9 @@ mod tests {
     #[test]
     fn errors_follow_the_language() {
         let error = StoreError::NotFound(Missing::Thread);
-        assert_eq!(error.to_string(), "thread not found");
-        assert_eq!(djinio_i18n::with_lang(djinio_i18n::Lang::Fr, || error.to_string()), "fil introuvable");
-        assert_eq!(djinio_i18n::with_lang(djinio_i18n::Lang::Es, || error.to_string()), "hilo no encontrado");
+        assert_eq!(error.to_string(), "conversation not found");
+        assert_eq!(djinio_i18n::with_lang(djinio_i18n::Lang::Fr, || error.to_string()), "conversation introuvable");
+        assert_eq!(djinio_i18n::with_lang(djinio_i18n::Lang::Es, || error.to_string()), "conversación no encontrada");
     }
 
     #[test]

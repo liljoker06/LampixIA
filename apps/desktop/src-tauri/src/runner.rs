@@ -139,9 +139,9 @@ fn blind_notice() -> String {
 
 pub fn already_running() -> &'static str {
     pick(
-        "An answer is already in progress in this thread.",
-        "Une réponse est déjà en cours dans ce fil.",
-        "Ya hay una respuesta en curso en este hilo.",
+        "An answer is already in progress in this conversation.",
+        "Une réponse est déjà en cours dans cette conversation.",
+        "Ya hay una respuesta en curso en esta conversación.",
     )
 }
 

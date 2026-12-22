@@ -4,14 +4,14 @@ import { defineMessages } from "../define";
 export default defineMessages({
   en: {
     removeConfirm:
-      "Remove “{name}” from Djinio? The folder is left untouched and its threads are kept.",
+      "Remove “{name}” from Djinio? The folder is left untouched and its conversations are kept.",
     remove: "Remove",
     removeProject: "Remove the project from Djinio",
     showFolder: "Show the project folder",
     openInEditor: "Open in editor",
     chooseFolder: "Choose what to open",
     projectFolder: "Project folder",
-    commitNeedsWorktree: "Commits are made in the worktree of a thread: create one first.",
+    commitNeedsWorktree: "Commits are made in the worktree of a conversation: create one first.",
     aboutWorktree: "What is a worktree?",
     noProject: "No project linked",
     notRepo: "Not a git repository",
@@ -31,14 +31,14 @@ export default defineMessages({
   },
   fr: {
     removeConfirm:
-      "Retirer « {name} » de Djinio ? Le dossier n'est pas touché et ses fils sont conservés.",
+      "Retirer « {name} » de Djinio ? Le dossier n'est pas touché et ses conversations sont conservées.",
     remove: "Retirer",
     removeProject: "Retirer le projet de Djinio",
     showFolder: "Afficher le dossier du projet",
     openInEditor: "Ouvrir dans l'éditeur",
     chooseFolder: "Choisir quoi ouvrir",
     projectFolder: "Dossier du projet",
-    commitNeedsWorktree: "Les commits se font dans le worktree d'un fil : créez-en un d'abord.",
+    commitNeedsWorktree: "Les commits se font dans le worktree d'une conversation : créez-en un d'abord.",
     aboutWorktree: "Qu'est-ce qu'un worktree ?",
     noProject: "Aucun projet associé",
     notRepo: "Pas un dépôt git",
@@ -58,14 +58,14 @@ export default defineMessages({
   },
   es: {
     removeConfirm:
-      "¿Quitar «{name}» de Djinio? La carpeta no se modifica y sus hilos se conservan.",
+      "¿Quitar «{name}» de Djinio? La carpeta no se modifica y sus conversaciones se conservan.",
     remove: "Quitar",
     removeProject: "Quitar el proyecto de Djinio",
     showFolder: "Mostrar la carpeta del proyecto",
     openInEditor: "Abrir en el editor",
     chooseFolder: "Elegir qué abrir",
     projectFolder: "Carpeta del proyecto",
-    commitNeedsWorktree: "Los commits se hacen en el worktree de un hilo: crea uno primero.",
+    commitNeedsWorktree: "Los commits se hacen en el worktree de una conversación: crea uno primero.",
     aboutWorktree: "¿Qué es un worktree?",
     noProject: "Ningún proyecto asociado",
     notRepo: "No es un repositorio git",

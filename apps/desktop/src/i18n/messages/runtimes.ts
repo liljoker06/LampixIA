@@ -37,7 +37,7 @@ export default defineMessages({
     variantInstalled: "Installed",
     installVariant: "Install this variant",
     installNamed: "Install {name}",
-    modelLoaded: "{name} is loaded and ready in the thread.",
+    modelLoaded: "{name} is ready: write your message.",
   },
   fr: {
     title: "Moteurs",
@@ -75,7 +75,7 @@ export default defineMessages({
     variantInstalled: "Installée",
     installVariant: "Installer cette variante",
     installNamed: "Installer {name}",
-    modelLoaded: "{name} est chargé et prêt dans le fil.",
+    modelLoaded: "{name} est prêt : écrivez votre message.",
   },
   es: {
     title: "Motores",
@@ -113,6 +113,6 @@ export default defineMessages({
     variantInstalled: "Instalada",
     installVariant: "Instalar esta variante",
     installNamed: "Instalar {name}",
-    modelLoaded: "{name} está cargado y listo en el hilo.",
+    modelLoaded: "{name} está listo: escribe tu mensaje.",
   },
 });

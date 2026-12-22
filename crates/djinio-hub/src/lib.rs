@@ -6,6 +6,7 @@ mod detail;
 mod fit;
 mod gguf;
 mod kind;
+mod logo;
 mod naming;
 mod picture;
 mod search;
@@ -17,9 +18,10 @@ pub use detail::{ModelDetail, RemoteFile, Variant, file_url, file_url_at, model_
 pub use fit::{Fit, FitInput, Verdict, estimate, estimated_q4_size};
 pub use gguf::{GgufMeta, parse_metadata};
 pub use kind::ModelKind;
+pub use logo::{Logo, fetch_logo, is_maker, logo_url};
 pub use naming::{params_from_name, quant_label};
 pub use picture::{Eyes, Family, Part, PartRole, estimate_picture, is_encoder};
-pub use search::{ModelSummary, SearchQuery, SearchResults, SortBy, search};
+pub use search::{ModelSummary, Next, SearchQuery, SearchResults, SortBy, search};
 
 pub const HF_BASE: &str = "https://huggingface.co";
 

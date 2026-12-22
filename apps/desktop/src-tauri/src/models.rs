@@ -8,7 +8,7 @@ use anyhow::{Context, anyhow, bail};
 use djinio_core::{Cancel, ModelRef, Progress, RuntimeId, RuntimeStatus};
 use djinio_hardware::{Device, Gpu, Hardware};
 use djinio_hub::{
-    Family, Fit, FitInput, ModelDetail, ModelKind, ModelSummary, PartRole, SearchQuery, SortBy, Verdict, estimate,
+    Family, Fit, FitInput, ModelDetail, ModelKind, ModelSummary, Next, PartRole, SearchQuery, SortBy, Verdict, estimate,
     estimate_picture, estimated_q4_size, is_encoder,
 };
 use djinio_i18n::{pick, tr};
@@ -42,7 +42,6 @@ const SD: &str = "stable-diffusion.cpp";
 /// whisper.cpp publishes no server for macOS: Homebrew has one.
 pub const HOMEBREW_WHISPER: bool = cfg!(target_os = "macos");
 
-const SEARCH_LIMIT: u32 = 40;
 /// What reading a picture takes, besides the file that does it.
 const SIGHT_MEMORY: u64 = 512 << 20;
 /// The time a driver needs to give back the memory of a server that ended.
@@ -88,6 +87,8 @@ pub struct HubHits {
     hidden: usize,
     /// Made for adults: left out when nothing is searched for.
     adult: usize,
+    /// To give back for the next page; `None` when there is nothing more.
+    next: Option<Next>,
 }
 
 #[tauri::command]
@@ -98,25 +99,37 @@ pub async fn hub_search(
     sort: SortBy,
     context: u64,
     device: Device,
+    after: Option<Next>,
 ) -> CmdResult<HubHits> {
-    let query = SearchQuery { text: text.trim().to_owned(), sort, limit: SEARCH_LIMIT, kind };
+    let query = SearchQuery { text: text.trim().to_owned(), sort, kind, after };
     let token = state.hf_token().await;
     let (found, hardware) =
         tokio::join!(djinio_hub::search(&state.http, &query, token.as_deref()), state.hardware(false));
     let (found, hardware) = (found?, hardware?);
-    let hits = found
-        .models
-        .into_iter()
-        .map(|model| {
-            let estimated_size = model.params.map(estimated_q4_size);
-            let fit = estimated_size.map(|weights| match Family::of_model(&model) {
-                Some(family) => estimate_picture(&hardware, weights, family, device),
-                None => estimate(&hardware, &FitInput { weights, meta: None, params: model.params, context, device }),
-            });
-            HubHit { model, estimated_size, fit }
-        })
-        .collect();
-    Ok(HubHits { hits, hidden: found.hidden, adult: found.adult })
+    let hits = found.models.into_iter().map(|model| hub_hit(&hardware, model, context, device)).collect();
+    Ok(HubHits { hits, hidden: found.hidden, adult: found.adult, next: found.next })
+}
+
+/// Models the app already knows (the user's favorites), with what runs here today: nothing is
+/// asked of Hugging Face.
+#[tauri::command]
+pub async fn hub_known(
+    state: State<'_, AppState>,
+    models: Vec<ModelSummary>,
+    context: u64,
+    device: Device,
+) -> CmdResult<Vec<HubHit>> {
+    let hardware = state.hardware(false).await?;
+    Ok(models.into_iter().map(|model| hub_hit(&hardware, model, context, device)).collect())
+}
+
+fn hub_hit(hardware: &Hardware, model: ModelSummary, context: u64, device: Device) -> HubHit {
+    let estimated_size = model.params.map(estimated_q4_size);
+    let fit = estimated_size.map(|weights| match Family::of_model(&model) {
+        Some(family) => estimate_picture(hardware, weights, family, device),
+        None => estimate(hardware, &FitInput { weights, meta: None, params: model.params, context, device }),
+    });
+    HubHit { model, estimated_size, fit }
 }
 
 #[derive(Serialize)]

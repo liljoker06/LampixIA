@@ -1,5 +1,5 @@
 import { CircleAlert, CircleCheck, CircleStop, LoaderCircle } from "lucide-react";
-import { type ButtonHTMLAttributes, useEffect, useState } from "react";
+import { type ButtonHTMLAttributes, type Ref, useEffect, useState } from "react";
 import { useT } from "../i18n";
 import { duration } from "../lib/format";
 import type { ThreadStatus } from "../lib/types";
@@ -11,7 +11,7 @@ export function IconButton({
   className,
   type = "button",
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type={type}

@@ -2,18 +2,18 @@
 //! `cargo test -p djinio-hub --test live -- --ignored --nocapture`
 
 use djinio_hardware::{Device, Hardware};
-use djinio_hub::{Error, FitInput, SearchQuery, SortBy, authorize, check_access, estimate, file_url, model_detail, search};
+use djinio_hub::{Error, FitInput, ModelKind, SearchQuery, SortBy, authorize, check_access, estimate, fetch_logo, file_url, logo_url, model_detail, search};
 
 #[tokio::test]
 #[ignore = "needs network"]
 async fn trending_models_have_variants_and_a_readable_header() {
     let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
-    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, limit: 5, ..Default::default() }, None)
+    let results = search(&client, &SearchQuery { text: String::new(), sort: SortBy::Trending, ..Default::default() }, None)
         .await
         .unwrap()
         .models;
     assert!(!results.is_empty());
-    for r in &results {
+    for r in results.iter().take(5) {
         println!("{} · {:?} params · {} downloads", r.id, r.params, r.downloads);
     }
 
@@ -35,10 +35,33 @@ async fn trending_models_have_variants_and_a_readable_header() {
 
 #[tokio::test]
 #[ignore = "needs network"]
+async fn pages_follow_one_another() {
+    let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
+    for kind in [ModelKind::Text, ModelKind::Image] {
+        let first = search(&client, &SearchQuery { kind, ..Default::default() }, None).await.unwrap();
+        assert!(first.next.is_some());
+        let second = search(&client, &SearchQuery { kind, after: first.next, ..Default::default() }, None).await.unwrap();
+        println!("{kind:?}: {} then {}", first.models.len(), second.models.len());
+        let again = second.models.iter().filter(|m| first.models.iter().any(|f| f.id == m.id)).count();
+        assert!(!second.models.is_empty() && again * 10 <= second.models.len(), "{again} came twice");
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs network"]
+async fn makers_have_logos() {
+    let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
+    let url = logo_url(&client, "Qwen").await.unwrap().expect("Qwen has a logo");
+    assert!(!fetch_logo(&client, &url).await.unwrap().expect("a picture").bytes.is_empty());
+    assert_eq!(logo_url(&client, "bartowski").await.unwrap(), None, "a person, not an organization");
+}
+
+#[tokio::test]
+#[ignore = "needs network"]
 async fn text_search_finds_models() {
     let client = reqwest::Client::builder().user_agent("Djinio-tests").build().unwrap();
     let results =
-        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, limit: 3, ..Default::default() }, None)
+        search(&client, &SearchQuery { text: "coder".into(), sort: SortBy::Downloads, ..Default::default() }, None)
             .await
             .unwrap()
             .models;

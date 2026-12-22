@@ -1,7 +1,7 @@
 import { ArrowRight, Check, CircleAlert, CornerDownRight, FolderGit2, Network, Square, SquareDashed, X } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
 import { useT } from "../i18n";
-import { type Agent, type Branch, agentsOf, branchesOf, threadsOf, useAgents } from "../lib/agents";
+import { type Agent, type Branch, agentsOf, branchesOf, finishedOf, threadsOf, useAgents } from "../lib/agents";
 import { api } from "../lib/api";
 import { ago } from "../lib/format";
 import { parentOf } from "../lib/lineage";
@@ -12,7 +12,7 @@ import { AgentLine, activity, stepLabel } from "./AgentLine";
 import { hadProblem } from "./CommandSteps";
 import { Button } from "./controls";
 import { ModelIcon, Section } from "./panel";
-import { ProjectBadge, StatusIcon, cx, useNow } from "./ui";
+import { IconButton, ProjectBadge, StatusIcon, cx, useNow } from "./ui";
 
 /** Steps the details show: the latest ones. */
 const SHOWN_STEPS = 5;
@@ -71,7 +71,10 @@ export function AgentsMap() {
   const projects = useApp((s) => s.projects);
   const now = useNow(1000);
 
-  const agents = agentsOf(threads, now);
+  const hidden = useAgents((s) => s.hidden);
+  const dismiss = useAgents((s) => s.dismiss);
+  const agents = agentsOf(threads, now, hidden);
+  const finished = finishedOf(agents);
   const everyone = threadsOf(agents);
   const waiting = everyone.filter((thread) => thread.waiting).length;
   const working = everyone.filter((thread) => thread.status === "working").length - waiting;
@@ -94,7 +97,21 @@ export function AgentsMap() {
     );
   }
   return (
-    <Section title={summary.join(" · ")}>
+    <Section
+      title={summary.join(" · ")}
+      action={
+        finished.length > 0 && (
+          <button
+            type="button"
+            title={t("agents.dismissAllHint")}
+            onClick={() => dismiss(finished)}
+            className="shrink-0 rounded px-1 underline-offset-2 hover:text-text hover:underline"
+          >
+            {t("agents.dismissAll")}
+          </button>
+        )
+      }
+    >
       <div className="space-y-2 pb-1">
         {branchesOf(agents, projects).map((branch) => (
           <ProjectBranch key={branch.project?.id ?? ""} branch={branch} now={now} />
@@ -138,6 +155,7 @@ function AgentBranch({ agent, now, last, sub = false }: { agent: Agent; now: num
   const { thread, needsUser, subAgents } = agent;
   const open = useAgents((s) => s.open === thread.id);
   const toggle = useAgents((s) => s.toggle);
+  const dismiss = useAgents((s) => s.dismiss);
   const current = useApp((s) => s.selectedId === thread.id);
   const working = thread.status === "working";
   // Under the project's badge, or under the dot of the agent that started this one.
@@ -156,7 +174,7 @@ function AgentBranch({ agent, now, last, sub = false }: { agent: Agent; now: num
           working && !needsUser && "animate-pulse",
         )}
       />
-      <div className="relative">
+      <div className="group/agent relative">
         {/* From its dot down to its sub-agents, past its details. */}
         {subAgents.length > 0 && <span aria-hidden className="absolute top-[24px] bottom-0 left-[12px] w-px bg-line-strong" />}
         <button
@@ -171,6 +189,16 @@ function AgentBranch({ agent, now, last, sub = false }: { agent: Agent; now: num
         >
           <AgentLine agent={thread} needsUser={needsUser} ended={ago(thread.updatedAt, now)} />
         </button>
+        {/* Sub-agents go with the agent that started them. */}
+        {!sub && !working && !needsUser && (
+          <IconButton
+            title={t("agents.dismiss")}
+            onClick={() => dismiss([thread])}
+            className="absolute top-0.5 right-0.5 size-5 bg-elev opacity-0 group-hover/agent:opacity-100 focus-visible:opacity-100"
+          >
+            <X size={12} />
+          </IconButton>
+        )}
         {open && (
           <div className={subAgents.length > 0 ? "pl-[22px]" : undefined}>
             <Details agent={thread} current={current} />

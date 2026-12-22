@@ -9,14 +9,17 @@ import type {
   EndpointStatus,
   HardwareInfo,
   HfTokenStatus,
+  HubHit,
   HubHits,
   HubKind,
   HubModel,
+  HubNext,
   JoinedPicture,
   LocalModels,
   Microphone,
   Mode,
   ModelRef,
+  ModelSummary,
   PictureOptions,
   Project,
   RepoInfo,
@@ -65,6 +68,9 @@ export const api = {
   /** `removeWorktree`: for a thread with a worktree, whether it goes too (else its folder and branch stay). */
   deleteThread: (threadId: string, removeWorktree = false) =>
     invoke<void>("delete_thread", { threadId, removeWorktree }),
+  /** Puts threads away, or back; answers with those that changed. */
+  archiveThreads: (threadIds: string[], archived: boolean) =>
+    invoke<string[]>("archive_threads", { threadIds, archived }),
   discoverModels: () => invoke<EndpointStatus[]>("discover_models"),
   /** `web`: whether the model may search the web and read pages for this answer (the 🌐 toggle);
    *  `files`: whether it may read the project's files and propose changes (the Files toggle);
@@ -131,9 +137,15 @@ export const api = {
   pictureBytes: (threadId: string, file: string) => invoke<ArrayBuffer>("picture_bytes", { threadId, file }),
 
   // Hardware and model hub
+  /** The logo of a model's maker, as a `data:` URL; `null` when it has none. */
+  makerLogo: (maker: string) => invoke<string | null>("maker_logo", { maker }),
   hardwareInfo: (refresh = false) => invoke<HardwareInfo>("hardware_info", { refresh }),
-  hubSearch: (kind: HubKind, text: string, sort: SortBy, context: number, device: Device) =>
-    invoke<HubHits>("hub_search", { kind, text, sort, context, device }),
+  /** `after`: the `next` of the page before. */
+  hubSearch: (kind: HubKind, text: string, sort: SortBy, context: number, device: Device, after: HubNext | null = null) =>
+    invoke<HubHits>("hub_search", { kind, text, sort, context, device, after }),
+  /** Models already known, judged for this computer without the network. */
+  hubKnown: (models: ModelSummary[], context: number, device: Device) =>
+    invoke<HubHit[]>("hub_known", { models, context, device }),
   hubModel: (repoId: string, context: number, device: Device) =>
     invoke<HubModel>("hub_model", { repoId, context, device }),
 

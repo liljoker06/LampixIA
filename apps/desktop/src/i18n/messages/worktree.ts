@@ -29,7 +29,7 @@ export default defineMessages({
     merge: "Merge into {base}",
     remove: "Remove",
     commitFirst: "Commit the changes first: only commits are merged.",
-    busy: "Another worktree action is in progress in this thread.",
+    busy: "Another worktree action is in progress in this conversation.",
 
     commitTitle: "Commit the changes",
     commitBody_one: "{count} file will be committed on {branch}.",
@@ -70,26 +70,26 @@ export default defineMessages({
     settingsTitle: "Worktrees",
     settingsIntro:
       "A worktree is a second checkout of a repository, in a folder of its own, on a branch of its own: the model's changes stay apart until you merge them.",
-    autoLabel: "New threads in a git project start in a worktree",
+    autoLabel: "New conversations in a git project start in a worktree",
     autoHint:
-      "Applied when you send the first message: the branch is named after it. Threads without a project, or in a folder that isn't a git repository, work as usual.",
+      "Applied when you send the first message: the branch is named after it. Conversations without a project, or in a folder that isn't a git repository, work as usual.",
     on: "On",
     off: "Off",
     where: "Worktrees are kept in Djinio's data folder, never inside your repository.",
     mergeSafe: "Merging happens in your checkout only when it is clean, and a conflict undoes the merge.",
     settingsError: "Couldn't read the setting: {error}",
-    autoFailed: "Couldn't start the thread in a worktree: {error} Send again to work in the project folder.",
+    autoFailed: "Couldn't start the conversation in a worktree: {error} Send again to work in the project folder.",
 
     deleteAlso:
-      "This thread works in a worktree, on the branch {branch}. Remove the worktree too?\n\nIts folder is deleted; the branch is kept if it has commits not merged yet. Keep the worktree to come back to it with git (git worktree list).",
+      "This conversation works in a worktree, on the branch {branch}. Remove the worktree too?\n\nIts folder is deleted; the branch is kept if it has commits not merged yet. Keep the worktree to come back to it with git (git worktree list).",
     removeToo: "Remove the worktree",
     keepIt: "Keep it",
     deleteDiscard_one:
-      "{count} file of the worktree has changes that aren't committed: deleting the thread with its worktree loses them.",
+      "{count} file of the worktree has changes that aren't committed: deleting the conversation with its worktree loses them.",
     deleteDiscard_other:
-      "{count} files of the worktree have changes that aren't committed: deleting the thread with its worktree loses them.",
+      "{count} files of the worktree have changes that aren't committed: deleting the conversation with its worktree loses them.",
     deleteUnknown:
-      "The worktree's state couldn't be read: deleting the thread with its worktree loses anything in it that isn't committed.\n\n{error}",
+      "The worktree's state couldn't be read: deleting the conversation with its worktree loses anything in it that isn't committed.\n\n{error}",
     discardAndDelete: "Discard and delete",
   },
   fr: {
@@ -119,7 +119,7 @@ export default defineMessages({
     merge: "Fusionner dans {base}",
     remove: "Supprimer",
     commitFirst: "Committez d'abord les modifications : seuls les commits sont fusionnés.",
-    busy: "Une autre action sur le worktree est en cours dans ce fil.",
+    busy: "Une autre action sur le worktree est en cours dans cette conversation.",
 
     commitTitle: "Committer les modifications",
     commitBody_one: "{count} fichier sera committé sur {branch}.",
@@ -162,9 +162,9 @@ export default defineMessages({
     settingsTitle: "Worktrees",
     settingsIntro:
       "Un worktree est une seconde copie de travail d'un dépôt, dans son propre dossier, sur sa propre branche : les modifications du modèle restent séparées jusqu'à ce que vous les fusionniez.",
-    autoLabel: "Les nouveaux fils d'un projet git démarrent dans un worktree",
+    autoLabel: "Les nouvelles conversations d'un projet git démarrent dans un worktree",
     autoHint:
-      "Appliqué à l'envoi du premier message : la branche porte son nom. Les fils sans projet, ou dans un dossier qui n'est pas un dépôt git, fonctionnent comme d'habitude.",
+      "Appliqué à l'envoi du premier message : la branche porte son nom. Les conversations sans projet, ou dans un dossier qui n'est pas un dépôt git, fonctionnent comme d'habitude.",
     on: "Activé",
     off: "Désactivé",
     where: "Les worktrees sont rangés dans le dossier de données de Djinio, jamais dans votre dépôt.",
@@ -172,18 +172,18 @@ export default defineMessages({
       "La fusion se fait dans votre copie de travail seulement si elle est propre, et un conflit annule la fusion.",
     settingsError: "Impossible de lire le réglage : {error}",
     autoFailed:
-      "Impossible de démarrer le fil dans un worktree : {error} Envoyez de nouveau pour travailler dans le dossier du projet.",
+      "Impossible de démarrer la conversation dans un worktree : {error} Envoyez de nouveau pour travailler dans le dossier du projet.",
 
     deleteAlso:
-      "Ce fil travaille dans un worktree, sur la branche {branch}. Supprimer aussi le worktree ?\n\nSon dossier est supprimé ; la branche est conservée si elle a des commits pas encore fusionnés. Gardez le worktree pour y revenir avec git (git worktree list).",
+      "Cette conversation travaille dans un worktree, sur la branche {branch}. Supprimer aussi le worktree ?\n\nSon dossier est supprimé ; la branche est conservée si elle a des commits pas encore fusionnés. Gardez le worktree pour y revenir avec git (git worktree list).",
     removeToo: "Supprimer le worktree",
     keepIt: "Le garder",
     deleteDiscard_one:
-      "{count} fichier du worktree a des modifications non committées : supprimer le fil avec son worktree les fait perdre.",
+      "{count} fichier du worktree a des modifications non committées : supprimer la conversation avec son worktree les fait perdre.",
     deleteDiscard_other:
-      "{count} fichiers du worktree ont des modifications non committées : supprimer le fil avec son worktree les fait perdre.",
+      "{count} fichiers du worktree ont des modifications non committées : supprimer la conversation avec son worktree les fait perdre.",
     deleteUnknown:
-      "L'état du worktree n'a pas pu être lu : supprimer le fil avec son worktree fait perdre tout ce qui n'y est pas committé.\n\n{error}",
+      "L'état du worktree n'a pas pu être lu : supprimer la conversation avec son worktree fait perdre tout ce qui n'y est pas committé.\n\n{error}",
     discardAndDelete: "Abandonner et supprimer",
   },
   es: {
@@ -213,7 +213,7 @@ export default defineMessages({
     merge: "Fusionar en {base}",
     remove: "Eliminar",
     commitFirst: "Haz commit de los cambios primero: solo se fusionan los commits.",
-    busy: "Ya hay otra acción sobre el worktree en curso en este hilo.",
+    busy: "Ya hay otra acción sobre el worktree en curso en esta conversación.",
 
     commitTitle: "Hacer commit de los cambios",
     commitBody_one: "Se hará commit de {count} archivo en {branch}.",
@@ -255,27 +255,27 @@ export default defineMessages({
     settingsTitle: "Worktrees",
     settingsIntro:
       "Un worktree es una segunda copia de trabajo de un repositorio, en su propia carpeta y en su propia rama: los cambios del modelo quedan separados hasta que los fusiones.",
-    autoLabel: "Los hilos nuevos de un proyecto git empiezan en un worktree",
+    autoLabel: "Las conversaciones nuevas de un proyecto git empiezan en un worktree",
     autoHint:
-      "Se aplica al enviar el primer mensaje: la rama lleva su nombre. Los hilos sin proyecto, o en una carpeta que no es un repositorio git, funcionan como siempre.",
+      "Se aplica al enviar el primer mensaje: la rama lleva su nombre. Las conversaciones sin proyecto, o en una carpeta que no es un repositorio git, funcionan como siempre.",
     on: "Activado",
     off: "Desactivado",
     where: "Los worktrees se guardan en la carpeta de datos de Djinio, nunca dentro de tu repositorio.",
     mergeSafe: "La fusión se hace en tu copia de trabajo solo si está limpia, y un conflicto deshace la fusión.",
     settingsError: "No se pudo leer el ajuste: {error}",
     autoFailed:
-      "No se pudo empezar el hilo en un worktree: {error} Vuelve a enviar para trabajar en la carpeta del proyecto.",
+      "No se pudo empezar la conversación en un worktree: {error} Vuelve a enviar para trabajar en la carpeta del proyecto.",
 
     deleteAlso:
-      "Este hilo trabaja en un worktree, en la rama {branch}. ¿Eliminar también el worktree?\n\nSu carpeta se elimina; la rama se conserva si tiene commits sin fusionar. Conserva el worktree para volver a él con git (git worktree list).",
+      "Esta conversación trabaja en un worktree, en la rama {branch}. ¿Eliminar también el worktree?\n\nSu carpeta se elimina; la rama se conserva si tiene commits sin fusionar. Conserva el worktree para volver a él con git (git worktree list).",
     removeToo: "Eliminar el worktree",
     keepIt: "Conservarlo",
     deleteDiscard_one:
-      "{count} archivo del worktree tiene cambios sin commit: eliminar el hilo con su worktree los pierde.",
+      "{count} archivo del worktree tiene cambios sin commit: eliminar la conversación con su worktree los pierde.",
     deleteDiscard_other:
-      "{count} archivos del worktree tienen cambios sin commit: eliminar el hilo con su worktree los pierde.",
+      "{count} archivos del worktree tienen cambios sin commit: eliminar la conversación con su worktree los pierde.",
     deleteUnknown:
-      "No se pudo leer el estado del worktree: eliminar el hilo con su worktree pierde todo lo que no tenga commit.\n\n{error}",
+      "No se pudo leer el estado del worktree: eliminar la conversación con su worktree pierde todo lo que no tenga commit.\n\n{error}",
     discardAndDelete: "Descartar y eliminar",
   },
 });

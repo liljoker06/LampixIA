@@ -1,16 +1,20 @@
-import { Boxes, Check, CircleDashed, CornerLeftUp, Download, FolderPlus, PanelRight, Play } from "lucide-react";
+import { Boxes, CircleDashed, CornerDownLeft, CornerLeftUp, Download, FolderPlus, PanelRight, Play } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
-import { useT } from "../i18n";
+import { type Key, useT } from "../i18n";
 import { useArtifacts } from "../lib/artifacts";
-import { useEngines } from "../lib/engines";
-import { CONTEXTS, useHub } from "../lib/hub";
+import { useDraft } from "../lib/draft";
+import { runningFor, useEngines } from "../lib/engines";
+import { bytes } from "../lib/format";
+import { useHub } from "../lib/hub";
 import { idleKey, parentOf, rootOf } from "../lib/lineage";
 import { makesPictures } from "../lib/picture";
+import { chatWith, engineSubject, starterFor, starterSubject, useStart } from "../lib/start";
 import { threadTitle, useApp } from "../lib/store";
 import type { LocalModel } from "../lib/types";
 import { Composer } from "./Composer";
-import { Button, progressText } from "./controls";
+import { Button } from "./controls";
 import { MessageList } from "./Messages";
+import { TaskProgress } from "./Tasks";
 import { IconButton, ProjectBadge, cx } from "./ui";
 import { BranchBadge } from "./Worktree";
 
@@ -158,32 +162,71 @@ function DraftIntro() {
           </button>
         </div>
 
-        {!hasModels && !discovering && <GetStarted />}
+        {hasModels ? <Ideas project={draftProjectId !== null} draws={draws} /> : !discovering && <GetStarted />}
       </div>
     </div>
   );
 }
 
+/** A few first messages: a click writes one in the message box, where it can be changed. */
+function Ideas({ project, draws }: { project: boolean; draws: boolean }) {
+  const { t } = useT();
+  const ideas: Key[] = draws
+    ? ["chat.ideaPicture1", "chat.ideaPicture2"]
+    : project
+      ? ["chat.ideaProject1", "chat.ideaProject2"]
+      : ["chat.idea1", "chat.idea2", "chat.idea3"];
+
+  function write(text: string) {
+    useDraft.getState().setText(text);
+    document.querySelector<HTMLTextAreaElement>(".thread-composer textarea")?.focus();
+  }
+
+  return (
+    <div className="mx-auto mt-8 max-w-md text-left">
+      <p className="px-3 text-[11.5px] text-muted">{t("chat.ideas")}</p>
+      <ul className="mt-1.5 divide-y divide-line rounded-xl border border-line">
+        {ideas.map((idea) => (
+          <li key={idea}>
+            <button
+              type="button"
+              onClick={() => write(t(idea))}
+              className="flex w-full items-center gap-3 px-3 py-2 text-left text-[12.5px] text-text hover:bg-hover"
+            >
+              <span className="min-w-0 flex-1">{t(idea)}</span>
+              <CornerDownLeft size={12} className="shrink-0 text-faint" />
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
- * Shown while no model can answer: two steps anyone can follow without a terminal.
- * 1. install the built-in llama.cpp (the backend picks the right build for the machine);
- * 2. choose a model in the hub, or load the one already downloaded.
+ * Shown while no model can answer. One button does it all: it brings the runtime and a model that
+ * suits this computer, then loads it. A model that is already here only has to be started.
  */
 function GetStarted() {
   const setView = useApp((s) => s.setView);
   const llama = useEngines((s) => s.runtimes.find((r) => r.id === "llama-cpp"));
   // Select the list itself: a `?? []` fallback here would be a new array on every call.
   const library = useEngines((s) => s.local?.djinio);
-  const task = useEngines((s) =>
-    s.tasks.find((t) => t.subject === "runtime:llama-cpp" && t.state === "running"),
-  );
+  const tasks = useEngines((s) => s.tasks);
   const loadingId = useEngines((s) => s.loading);
+  const preparing = useStart((s) => s.preparing);
+  const hardware = useHub((s) => s.hardware);
+  // What could not be read counts as missing, rather than leaving the page empty.
+  const unread = useEngines((s) => (s.runtimesError ?? s.localError) !== null);
+  const unknown = useHub((s) => s.hardwareError !== null);
   const { t } = useT();
 
   useEffect(() => {
     const engines = useEngines.getState();
     void engines.refreshRuntimes();
     void engines.refreshLocal();
+    // Read on this computer: nothing is asked of the network before the click.
+    void useHub.getState().loadHardware();
   }, []);
 
   // A model that writes first, rather than one that is only here to read for an image model.
@@ -193,100 +236,95 @@ function GetStarted() {
     library?.find((m) => m.kind === "text");
   const draws = model?.kind === "image"; // its own runtime came with it
   const installed = draws || (llama?.installed ?? false);
-  const installing = task !== undefined;
-  const status = task?.progress
-    ? [task.progress.message, progressText(task.progress)].filter(Boolean).join(" · ")
-    : null;
+  const engineTask = runningFor(tasks, engineSubject());
+  const starter = preparing ?? (hardware || unknown ? starterFor(hardware ?? { usableGpu: 0, usableRam: 0 }) : null);
+  const running = [engineTask, preparing && runningFor(tasks, starterSubject(preparing))].filter((task) => !!task);
 
-  return (
-    <div className="mx-auto mt-8 max-w-md rounded-xl border border-line bg-panel p-4 text-left text-[12.5px] leading-relaxed text-muted">
-      <p className="font-medium text-text">{t("chat.startTitle")}</p>
-      <p className="mt-0.5">{t("chat.startBody")}</p>
+  // Nothing before both are read: the offer would change under the mouse.
+  if (((!llama || !library) && !unread) || (!model && !starter)) return null;
+  const card = "mx-auto mt-8 max-w-md rounded-xl border border-line bg-panel p-4 text-left text-[12.5px] leading-relaxed text-muted";
 
-      <ol className="mt-3 space-y-3">
-        <Step number={1} done={installed} title={installed ? t("chat.runtimeReady") : t("chat.runtimeStep")}>
-          {!installed && (
-            <>
-              <p>{t("chat.runtimeHint")}</p>
-              <Button
-                variant="primary"
-                className="mt-2"
-                icon={<Download size={12} />}
-                busy={installing}
-                disabled={installing || !llama?.canInstall}
-                onClick={() => void useEngines.getState().install("llama-cpp")}
-              >
-                {installing ? t("chat.installingRuntime") : t("chat.installRuntime")}
-              </Button>
-              {status && <p className="mt-1.5 truncate text-[11.5px] text-faint">{status}</p>}
-            </>
-          )}
-        </Step>
+  if (preparing || engineTask) {
+    return (
+      <div className={card}>
+        <p className="font-medium text-text">{t("chat.startTitle")}</p>
+        <p className="mt-0.5">{t("chat.preparing")}</p>
+        <div className="mt-3 space-y-3">
+          {running.map((task) => (
+            <div key={task.id}>
+              <p className="truncate text-text">{task.title}</p>
+              <TaskProgress task={task} className="mt-0.5" />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
-        <Step number={2} done={false} title={model ? t("chat.loadStep") : t("chat.modelStep")}>
-          <p>
-            {model
-              ? t(draws ? "chat.loadPicturesHint" : "chat.loadHint", { name: shortName(model) })
-              : t("chat.modelHint")}
-          </p>
-          {model ? (
-            <LoadButton model={model} disabled={!installed || loadingId !== null} busy={loadingId === model.id} />
+  if (model) {
+    const name = shortName(model);
+    const busy = loadingId === model.id;
+    return (
+      <div className={card}>
+        <p className="font-medium text-text">{t("chat.readyTitle", { name })}</p>
+        <p className="mt-0.5">
+          {busy
+            ? t("chat.preparingLoad", { name })
+            : installed
+              ? t(draws ? "chat.readyPicturesBody" : "chat.readyBody")
+              : t("chat.modelNeedsEngine", { name })}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {installed ? (
+            <Button
+              variant="primary"
+              icon={<Play size={12} />}
+              busy={busy}
+              disabled={loadingId !== null}
+              onClick={() => void chatWith(model)}
+            >
+              {busy ? t("chat.loadingModel") : t("chat.startModel")}
+            </Button>
           ) : (
             <Button
-              variant={installed ? "primary" : "secondary"}
-              className="mt-2"
-              icon={<Boxes size={12} />}
-              onClick={() => setView("hub")}
+              variant="primary"
+              icon={<Download size={12} />}
+              disabled={!llama?.canInstall}
+              onClick={() => void useEngines.getState().install("llama-cpp")}
             >
-              {t("chat.browseModels")}
+              {t("chat.installRuntime")}
             </Button>
           )}
-        </Step>
-      </ol>
-
-      <p className="mt-4 border-t border-line pt-3 text-[11.5px] text-faint">{t("chat.otherRuntimes")}</p>
-    </div>
-  );
-}
-
-function Step({ number, done, title, children }: { number: number; done: boolean; title: string; children: ReactNode }) {
-  return (
-    <li className="flex gap-3">
-      <span
-        className={cx(
-          "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-medium",
-          done ? "border-emerald-400/40 bg-emerald-400/10 text-emerald-300" : "border-line text-text",
-        )}
-      >
-        {done ? <Check size={11} /> : number}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className={cx("font-medium", done ? "text-muted" : "text-text")}>{title}</p>
-        {children}
+          <Button icon={<Boxes size={12} />} onClick={() => setView("hub")}>
+            {t("chat.otherModel")}
+          </Button>
+        </div>
       </div>
-    </li>
-  );
-}
+    );
+  }
 
-/** Loads the downloaded model with the hub's device and a context the model supports. */
-function LoadButton({ model, disabled, busy }: { model: LocalModel; disabled: boolean; busy: boolean }) {
-  const device = useHub((s) => s.device);
-  const preferred = useHub((s) => s.context);
-  const { t } = useT();
-  const max = model.meta?.contextLength ?? null;
-  const fitting = CONTEXTS.filter((c) => max === null || c <= max);
-  const context = fitting.includes(preferred) ? preferred : (fitting.at(-1) ?? 4096);
   return (
-    <Button
-      variant="primary"
-      className="mt-2"
-      icon={<Play size={12} />}
-      busy={busy}
-      disabled={disabled}
-      onClick={() => void useEngines.getState().load(model.id, device, context)}
-    >
-      {busy ? t("chat.loadingModel") : t("chat.loadModel")}
-    </Button>
+    starter && (
+      <div className={card}>
+        <p className="font-medium text-text">{t("chat.prepareTitle")}</p>
+        <p className="mt-0.5">{t("chat.prepareBody", { name: starter.name })}</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            icon={<Download size={12} />}
+            disabled={!llama?.installed && !llama?.canInstall}
+            onClick={() => void useStart.getState().prepare(starter)}
+          >
+            {t("chat.prepare")}
+          </Button>
+          <Button icon={<Boxes size={12} />} onClick={() => setView("hub")}>
+            {t("chat.otherModel")}
+          </Button>
+        </div>
+        <p className="mt-2 text-[11.5px]">{t("chat.prepareFacts", { size: bytes(starter.size) })}</p>
+        <p className="mt-3 border-t border-line pt-3 text-[11.5px] text-faint">{t("chat.otherRuntimes")}</p>
+      </div>
+    )
   );
 }
 

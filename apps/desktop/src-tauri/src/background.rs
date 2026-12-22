@@ -557,9 +557,9 @@ fn printed(text: &str) -> String {
 
 pub fn too_many() -> String {
     tr!(
-        "{MAX_RUNNING} commands already run in the background for this thread: end one with stop_command first.",
-        "{MAX_RUNNING} commandes tournent déjà en arrière-plan pour ce fil : arrêtez-en une d'abord avec stop_command.",
-        "Ya hay {MAX_RUNNING} comandos en segundo plano en este hilo: detén uno primero con stop_command.",
+        "{MAX_RUNNING} commands already run in the background for this conversation: end one with stop_command first.",
+        "{MAX_RUNNING} commandes tournent déjà en arrière-plan pour cette conversation : arrêtez-en une d'abord avec stop_command.",
+        "Ya hay {MAX_RUNNING} comandos en segundo plano en esta conversación: detén uno primero con stop_command.",
     )
 }
 
