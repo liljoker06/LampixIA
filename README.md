@@ -356,6 +356,7 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Show a picture** to the models that can read one.
 - [x] **Change a picture** with a sentence.
 - [x] **Voice.** Dictate your messages, with Whisper on your machine.
+- [x] **Test a model** on your computer: how fast it writes, and whether it can work on files.
 - [ ] **Signed installers**, so systems stop warning on the first launch.
 
 ## Build from source

@@ -30,7 +30,7 @@ use crate::{
     state::{AppState, Loaded, Server, ServerInfo},
     storage,
     tasks::{ProgressFn, Task, TaskKind},
-    voice,
+    trial, voice,
 };
 
 /// Id of the built-in server in the model picker.
@@ -785,7 +785,7 @@ async fn load_again(state: &AppState, model_id: &str, name: &str, progress: &Pro
     let served = state.loaded().as_ref().map(|loaded| loaded.info.clone()).filter(|info| info.model_id == model_id);
     if let Some(info) = served
         && !info.sees
-        && !is_answering(state)
+        && !is_answering(state, DJINIO_ENDPOINT)
     {
         let of_name = of(name);
         progress(Progress::step(tr!("Loading {name} again…", "Rechargement {of_name}…", "Recargando {name}…")));
@@ -794,11 +794,13 @@ async fn load_again(state: &AppState, model_id: &str, name: &str, progress: &Pro
     Ok(())
 }
 
-/// Whether an answer needs the built-in server.
-fn is_answering(state: &AppState) -> bool {
+/// Whether an answer needs this server (the built-in one, whatever it makes).
+pub fn is_answering(state: &AppState, endpoint_id: &str) -> bool {
     let runs = state.runs();
     let store = state.store();
-    runs.keys().filter_map(|id| store.thread(id).ok()?.model.as_ref()).any(|model| is_ours(&model.endpoint_id))
+    runs.keys()
+        .filter_map(|id| store.thread(id).ok()?.model.as_ref())
+        .any(|model| model.endpoint_id == endpoint_id || (is_ours(endpoint_id) && is_ours(&model.endpoint_id)))
 }
 
 /// Whether this is the built-in server, whatever it makes.
@@ -985,8 +987,12 @@ pub async fn model_delete(state: State<'_, AppState>, target: Target, id: String
                 voice::stop(&state).await;
             }
             state.library.delete(&id)?;
+            trial::forget(&state.data_dir, |trial| trial.model_id.as_deref() == Some(id.as_str()));
         }
-        Target::Ollama => ollama::delete(&state.http, &ollama::default_url(), &id).await?,
+        Target::Ollama => {
+            ollama::delete(&state.http, &ollama::default_url(), &id).await?;
+            trial::forget(&state.data_dir, |trial| trial.model.endpoint_id == "ollama" && trial.model.model == id);
+        }
     }
     Ok(())
 }
@@ -1013,7 +1019,37 @@ pub async fn server_load(
     device: Device,
     context: u32,
 ) -> CmdResult<ServerInfo> {
+    trial::refuse_while_testing(&state)?;
     Ok(load(&state, model_id, device, context).await?)
+}
+
+/// Loads a model to test it; one already loaded with these settings stays as it is.
+pub async fn load_for_test(
+    state: &AppState,
+    model_id: &str,
+    device: Device,
+    context: u32,
+) -> anyhow::Result<ServerInfo> {
+    let alive = state.server.lock().await.as_mut().is_some_and(Server::is_alive);
+    let same = |info: &ServerInfo| info.model_id == model_id && info.device == device && info.context == context;
+    let served = state.loaded().as_ref().map(|loaded| loaded.info.clone()).filter(|info| alive && same(info));
+    match served {
+        Some(info) => Ok(info),
+        None => load(state, model_id.to_owned(), device, context).await,
+    }
+}
+
+/// The name of an installed model that writes, or why it can't be tested.
+pub fn library_name(state: &AppState, model_id: &str) -> anyhow::Result<String> {
+    let model = state.library.get(model_id)?.ok_or_else(|| not_found(model_id))?;
+    if model.kind != ModelKind::Text {
+        bail!(pick(
+            "Only the models that write can be tested.",
+            "Seuls les modèles qui écrivent peuvent être testés.",
+            "Solo se pueden probar los modelos que escriben.",
+        ));
+    }
+    Ok(short_name(&model.repo).to_owned())
 }
 
 async fn load(state: &AppState, model_id: String, device: Device, context: u32) -> anyhow::Result<ServerInfo> {
@@ -1450,7 +1486,7 @@ fn short_name(repo: &str) -> &str {
 }
 
 /// French elision, for the `fr` texts: "d'Ollama", "de LM Studio".
-fn of(name: &str) -> String {
+pub fn of(name: &str) -> String {
     if name.starts_with(['A', 'E', 'I', 'O', 'U', 'a', 'e', 'i', 'o', 'u']) {
         format!("d'{name}")
     } else {

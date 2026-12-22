@@ -32,6 +32,8 @@ import type {
   Task,
   Thread,
   ThreadEvent,
+  Trial,
+  TrialCandidate,
   UpdateEvent,
   UpdateInfo,
   UpdateSettings,
@@ -159,6 +161,11 @@ export const api = {
   serverLoad: (modelId: string, device: Device, context: number) =>
     invoke<ServerInfo>("server_load", { modelId, device, context }),
   serverUnload: () => invoke<void>("server_unload"),
+
+  // Testing models on this computer (src-tauri/src/trial/)
+  trialsList: () => invoke<Trial[]>("trials_list"),
+  /** The model stays loaded afterwards. */
+  trialStart: (candidate: TrialCandidate) => invoke<string>("trial_start", { candidate }),
 
   // Background tasks
   tasksList: () => invoke<Task[]>("tasks_list"),

@@ -33,6 +33,8 @@ pub enum TaskKind {
     KnowledgeUpdate,
     /// Moving the models to another folder or drive (`storage.rs`).
     ModelsMove,
+    /// Testing what a model can do on this computer (`trial/`).
+    ModelTrial,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

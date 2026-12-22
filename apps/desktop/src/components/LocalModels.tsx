@@ -7,7 +7,8 @@ import { bytes, contextLabel, params, percent, since } from "../lib/format";
 import { CONTEXTS, useHub } from "../lib/hub";
 import { useStorage } from "../lib/storage";
 import { useApp } from "../lib/store";
-import type { Device, LocalModel, OllamaModel, ServerInfo } from "../lib/types";
+import { libraryCandidate, useTesting, useTrialTask, useTrials } from "../lib/trials";
+import type { Device, LocalModel, OllamaModel, ServerInfo, TrialCandidate } from "../lib/types";
 import {
   Button,
   DEVICE_LABEL,
@@ -21,6 +22,7 @@ import {
   deviceOptions,
 } from "./controls";
 import { TaskProgress } from "./Tasks";
+import { TestButton, TrialDetails, VerdictButton } from "./Trial";
 import { useNow } from "./ui";
 
 /** Models on disk (Djinio library and Ollama) and the one loaded in the built-in server. */
@@ -209,6 +211,10 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
   const task = useEngines((s) => runningFor(s.tasks, modelSubject(model.repo, model.quant, "djinio")));
   const hubDevice = useHub((s) => s.device);
   const hubContext = useHub((s) => s.context);
+  const testing = useTesting();
+  const trial = useTrials((s) => s.trials.find((t) => t.modelId === model.id));
+  const underTest = !!useTrialTask(libraryCandidate(model));
+  const [details, setDetails] = useShownAfterTest(underTest);
   const [form, setForm] = useState(false);
 
   const maxContext = model.meta?.contextLength ?? null;
@@ -258,6 +264,7 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
               </Pill>
             )}
             {loaded && <Pill className="border-emerald-500/30 text-emerald-300">{t("local.loaded")}</Pill>}
+            {trial && !underTest && <VerdictButton trial={trial} open={details} onToggle={() => setDetails(!details)} />}
           </div>
           <div className="mt-0.5 truncate text-[11px] text-faint">
             {[
@@ -277,6 +284,14 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
             <p className="mt-0.5 text-[11px] text-amber-300/90">{t("local.lacks", { names: lacks.join(", ") })}</p>
           )}
         </div>
+        {model.kind === "text" && !underTest && !loading && (
+          <TestButton
+            candidate={() => libraryCandidate(model)}
+            name={shortRepo(model.repo)}
+            again={!!trial}
+            blocked={blocked ?? (loadingId ? t("common.loading") : null)}
+          />
+        )}
         {loading ? (
           <span className="flex items-center gap-1.5 text-[11.5px] text-muted">
             <Spinner size={12} /> {t("common.loading")}
@@ -292,11 +307,12 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
               : t("local.complete")}
           </Button>
         ) : (
-          !loaded && (
+          !loaded &&
+          !underTest && (
             <Button
               icon={<Play size={12} />}
-              disabled={!!blocked || !!loadingId}
-              title={blocked ?? t(pictures ? "local.loadPicturesHint" : "local.loadHint")}
+              disabled={!!blocked || !!loadingId || testing}
+              title={blocked ?? (testing ? t("trial.busy") : null) ?? t(pictures ? "local.loadPicturesHint" : "local.loadHint")}
               onClick={() => setForm((v) => !v)}
             >
               {t("local.load")}
@@ -307,7 +323,7 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
           variant="danger"
           className="w-7 px-0!"
           title={t("local.deleteFromDisk")}
-          disabled={loading}
+          disabled={loading || underTest}
           onClick={() => void removeFromLibrary(t, model)}
         >
           <Trash2 size={12} />
@@ -315,6 +331,7 @@ function DjinioModelRow({ model, now }: { model: LocalModel; now: number }) {
       </div>
 
       {task && <TaskProgress task={task} className="mt-2" />}
+      <TrialDetails candidate={libraryCandidate(model)} trial={trial} open={details} />
 
       {form && !loaded && !loading && lacks.length === 0 && (
         <div className="mt-2 rounded-lg border border-line bg-bg p-2.5">
@@ -386,6 +403,10 @@ function PieceRow({ piece }: { piece: LocalModel }) {
 function OllamaModelRow({ model, now }: { model: OllamaModel; now: number }) {
   const { t } = useT();
   const deleteModel = useEngines((s) => s.deleteModel);
+  const candidate: TrialCandidate = { kind: "served", model: { endpointId: "ollama", model: model.name } };
+  const trial = useTrials((s) => s.trials.find((t) => t.model.endpointId === "ollama" && t.model.model === model.name));
+  const underTest = !!useTrialTask(candidate);
+  const [details, setDetails] = useShownAfterTest(underTest);
 
   async function remove() {
     const yes = await ask(t("local.confirmDeleteOllama", { name: model.name, size: bytes(model.size) }), {
@@ -398,25 +419,38 @@ function OllamaModelRow({ model, now }: { model: OllamaModel; now: number }) {
   }
 
   return (
-    <div className="flex items-center gap-3 px-3 py-2.5">
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-[12.5px] text-text" title={model.name}>
-          {model.name}
+    <div className="px-3 py-2.5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-[12.5px] text-text" title={model.name}>
+              {model.name}
+            </span>
+            {trial && !underTest && <VerdictButton trial={trial} open={details} onToggle={() => setDetails(!details)} />}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-faint">
+            {[
+              bytes(model.size),
+              model.parameterSize,
+              model.quantization,
+              model.modifiedAt ? t("local.modifiedAgo", { ago: since(model.modifiedAt, now) }) : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </div>
         </div>
-        <div className="mt-0.5 truncate text-[11px] text-faint">
-          {[
-            bytes(model.size),
-            model.parameterSize,
-            model.quantization,
-            model.modifiedAt ? t("local.modifiedAgo", { ago: since(model.modifiedAt, now) }) : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </div>
+        {!underTest && <TestButton candidate={() => candidate} name={model.name} again={!!trial} />}
+        <Button
+          variant="danger"
+          className="w-7 px-0!"
+          title={t("local.deleteFromOllama")}
+          disabled={underTest}
+          onClick={() => void remove()}
+        >
+          <Trash2 size={12} />
+        </Button>
       </div>
-      <Button variant="danger" className="w-7 px-0!" title={t("local.deleteFromOllama")} onClick={() => void remove()}>
-        <Trash2 size={12} />
-      </Button>
+      <TrialDetails candidate={candidate} trial={trial} open={details} />
     </div>
   );
 }
@@ -431,6 +465,17 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
       <div className="divide-y divide-line">{children}</div>
     </div>
   );
+}
+
+/** Whether the details of a test are shown: they open by themselves when it ends. */
+function useShownAfterTest(underTest: boolean) {
+  const [shown, setShown] = useState(false);
+  const before = useRef(underTest);
+  useEffect(() => {
+    if (before.current && !underTest) setShown(true);
+    before.current = underTest;
+  }, [underTest]);
+  return [shown, setShown] as const;
 }
 
 /** With the file it looks at pictures with. */

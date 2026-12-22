@@ -27,6 +27,7 @@ import { Button } from "./controls";
 import { ModelPicker } from "./ModelPicker";
 import { ModeMenu } from "./ModeMenu";
 import { PictureMenu } from "./PictureMenu";
+import { FilesNote } from "./Trial";
 import { cx, useNow } from "./ui";
 import { Spoken, VoiceButton } from "./Voice";
 
@@ -160,6 +161,7 @@ export function Composer() {
           )}
           <DraftPictures />
           {pictures.length > 0 && <SightNote sight={sight} draws={draws} />}
+          {hasProject && !draws && <FilesNote />}
           {dictation && <Spoken dictation={dictation} />}
           <textarea
             ref={input}

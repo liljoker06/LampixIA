@@ -21,6 +21,7 @@ mod state;
 mod storage;
 mod tasks;
 mod tools;
+mod trial;
 mod updates;
 mod voice;
 mod web;
@@ -108,6 +109,8 @@ fn main() {
             models::hf_token_clear,
             models::tasks_list,
             models::task_cancel,
+            trial::trials_list,
+            trial::trial_start,
             pictures::picture_save,
             pictures::picture_bytes,
             language::set_language,

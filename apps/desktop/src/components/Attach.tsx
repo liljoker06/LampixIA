@@ -207,7 +207,7 @@ export function SightNote({ sight, draws }: { sight: Sight | null; draws: boolea
   }
 }
 
-function Note({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function Note({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div role="status" className="mb-2.5 flex items-center gap-2 text-[12px] leading-relaxed text-amber-300/90">
       <TriangleAlert size={13} className="shrink-0" />

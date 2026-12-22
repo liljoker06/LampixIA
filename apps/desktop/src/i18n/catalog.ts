@@ -20,6 +20,7 @@ import sidebar from "./messages/sidebar";
 import storage from "./messages/storage";
 import tasks from "./messages/tasks";
 import theme from "./messages/theme";
+import trial from "./messages/trial";
 import updates from "./messages/updates";
 import versions from "./messages/versions";
 import voice from "./messages/voice";
@@ -51,6 +52,7 @@ export const catalog = {
   storage,
   tasks,
   theme,
+  trial,
   updates,
   versions,
   voice,

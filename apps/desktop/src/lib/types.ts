@@ -508,7 +508,9 @@ export type TaskKind =
   /** Downloading the software versions table. */
   | "knowledge-update"
   /** Moving the models to another folder or drive. */
-  | "models-move";
+  | "models-move"
+  /** Testing what a model can do here. */
+  | "model-trial";
 export type TaskState = "running" | "done" | "error" | "cancelled";
 
 export interface Progress {
@@ -527,8 +529,44 @@ export interface Task {
   error: string | null;
   startedAt: number;
   finishedAt: number | null;
-  /** "runtime:{id}", or "model:{target}:{repo}:{quant}" for a model download. */
+  /** "runtime:{id}", "model:{target}:{repo}:{quant}" for a model download, or "trial:{endpoint}:{model}". */
   subject: string;
+}
+
+/** What to test: an installed model, loaded for that, or one that a server already offers. */
+export type TrialCandidate =
+  | { kind: "library"; modelId: string; device: Device; context: number }
+  | { kind: "served"; model: ModelRef };
+
+export type TrialVerdict = "works" | "helps" | "talks" | "tooSlow" | "fails";
+export type TrialExercise = "talk" | "read" | "edit" | "find" | "restraint";
+/** Why an exercise was missed. */
+export type TrialMiss =
+  | "wrong"
+  | "otherLanguage"
+  | "noTools"
+  | "noCall"
+  | "badCall"
+  | "needlessCall"
+  | "endless"
+  | "tooSlow"
+  | "contextTooShort"
+  | "serverError";
+
+/** The last test of a model on this computer. */
+export interface Trial {
+  model: ModelRef;
+  /** In the library; `null` for a model of another server. */
+  modelId: string | null;
+  testedAt: number;
+  device: Device | null;
+  context: number | null;
+  /** Tokens per second. */
+  pace: number | null;
+  /** From a question on a project to the first word. */
+  waitMs: number | null;
+  scores: { exercise: TrialExercise; miss: TrialMiss | null }[];
+  verdict: TrialVerdict;
 }
 
 /** The Hugging Face token kept in the OS keychain (never the token itself). */

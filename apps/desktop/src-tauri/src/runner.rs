@@ -164,7 +164,7 @@ fn too_long() -> String {
 /// How much text one page may add to the conversation: about a third of the model's
 /// context (a token is ~3.5 characters), within sensible bounds. Unknown context
 /// (a server that doesn't say): a size that fits the usual 8k-token default.
-fn page_chars(context_tokens: Option<u32>) -> usize {
+pub fn page_chars(context_tokens: Option<u32>) -> usize {
     context_tokens.map_or(8_000, |tokens| (tokens as usize * 7 / 6).clamp(2_000, 24_000))
 }
 
@@ -522,7 +522,7 @@ fn add_words(message: &mut ChatMessage, words: &str) {
 /// name the calls get ids numbered from zero in each round, and a repeated id
 /// would tie a result to the wrong call (in the history and in the UI). New ids
 /// are nine letters and digits, which every chat template accepts.
-fn with_unique_ids(calls: Vec<ToolCall>, used: &mut HashSet<String>, round: usize) -> Vec<ToolCall> {
+pub fn with_unique_ids(calls: Vec<ToolCall>, used: &mut HashSet<String>, round: usize) -> Vec<ToolCall> {
     let mut next = 0;
     calls
         .into_iter()
@@ -539,7 +539,7 @@ fn with_unique_ids(calls: Vec<ToolCall>, used: &mut HashSet<String>, round: usiz
 /// The calls as they go back to the model. Arguments that are not JSON become
 /// `{}`: some servers parse them again to render the history, and would fail
 /// on the whole conversation (the model still gets an error for that call).
-fn echoed(calls: &[ToolCall]) -> Vec<ToolCall> {
+pub fn echoed(calls: &[ToolCall]) -> Vec<ToolCall> {
     calls
         .iter()
         .map(|call| {

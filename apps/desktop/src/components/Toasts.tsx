@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, X } from "lucide-react";
 import { useT } from "../i18n";
 import { useApp } from "../lib/store";
+import { Button } from "./controls";
 import { cx } from "./ui";
 
 export function Toasts() {
@@ -27,7 +28,21 @@ export function Toasts() {
             ) : (
               <CircleCheck size={15} className="mt-px shrink-0 text-emerald-400" />
             )}
-            <p className="selectable min-w-0 flex-1 leading-relaxed break-words">{toast.text}</p>
+            <div className="min-w-0 flex-1">
+              <p className="selectable leading-relaxed break-words">{toast.text}</p>
+              {toast.action && (
+                <Button
+                  variant="primary"
+                  className="mt-2"
+                  onClick={() => {
+                    toast.action?.run();
+                    dismiss(toast.id);
+                  }}
+                >
+                  {toast.action.label}
+                </Button>
+              )}
+            </div>
             <button
               type="button"
               title={t("common.close")}

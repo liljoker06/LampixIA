@@ -5,7 +5,9 @@ import { useEngines } from "../lib/engines";
 import { capabilitiesOf, useKnowledge } from "../lib/knowledge";
 import { makesPictures } from "../lib/picture";
 import { sameModel, useApp } from "../lib/store";
+import { trialOf, uselessOnFiles, useTrials } from "../lib/trials";
 import type { ModelRef } from "../lib/types";
+import { VerdictLabel } from "./Trial";
 import { cx } from "./ui";
 
 /** The endpoint of the built-in server while it holds a model that writes. */
@@ -19,6 +21,7 @@ export function ModelPicker() {
   const discovering = useApp((s) => s.discovering);
   const capabilities = useKnowledge((s) => s.capabilities);
   const builtInSees = useEngines((s) => !!s.server?.sees);
+  const trials = useTrials((s) => s.trials);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const { t, tn } = useT();
@@ -39,10 +42,13 @@ export function ModelPicker() {
 
   const online = endpoints.filter((e) => e.online);
   const offline = endpoints.filter((e) => !e.online);
-  // Only what the catalog says: a model it doesn't list gets no hint either way.
+  // Its test on this computer says more than the catalog; a model in neither gets no hint.
   // An image model has no use for tools.
-  const noTools = (ref: ModelRef) =>
-    !makesPictures(ref) && capabilitiesOf(capabilities, ref.model)?.tools === false;
+  const noTools = (ref: ModelRef) => {
+    const trial = trialOf(trials, ref);
+    if (trial) return uselessOnFiles(trial.verdict);
+    return !makesPictures(ref) && capabilitiesOf(capabilities, ref.model)?.tools === false;
+  };
   // The built-in runtime knows for sure: the catalog doesn't say whether the file for it is there.
   const sees = (ref: ModelRef) =>
     ref.endpointId === BUILT_IN || makesPictures(ref)
@@ -81,6 +87,7 @@ export function ModelPicker() {
               {e.models.map((name) => {
                 const ref = { endpointId: e.endpoint.id, model: name };
                 const selected = sameModel(ref, model);
+                const verdict = trialOf(trials, ref)?.verdict;
                 return (
                   <button
                     key={name}
@@ -105,7 +112,8 @@ export function ModelPicker() {
                         {makesPictures(ref) ? <WandSparkles size={13} /> : <Eye size={13} />}
                       </span>
                     )}
-                    {noTools(ref) && (
+                    {verdict && <VerdictLabel verdict={verdict} />}
+                    {!verdict && noTools(ref) && (
                       <span
                         title={t("hub.noToolsHint")}
                         className="shrink-0 rounded-full border border-amber-500/25 px-1.5 text-[10.5px] text-amber-300/80"

@@ -33,6 +33,13 @@ export interface Toast {
   id: number;
   text: string;
   kind: "error" | "success";
+  /** What the user may do about it. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 /** Main area: the chat, the model hub, the runtimes manager or the settings. */
@@ -88,8 +95,8 @@ export interface AppState {
   togglePanel(): void;
   setSearch(search: string): void;
   notify(error: unknown): void;
-  /** A success toast (a task finished). */
-  inform(text: string): void;
+  /** A success toast (a task finished); one with an action stays longer. */
+  inform(text: string, action?: ToastAction): void;
   dismiss(id: number): void;
 }
 
@@ -679,10 +686,10 @@ export const useApp = create<AppState>((set, get) => ({
     setTimeout(() => get().dismiss(toast.id), 7000);
   },
 
-  inform(text) {
-    const toast: Toast = { id: ++toastId, text, kind: "success" };
+  inform(text, action) {
+    const toast: Toast = { id: ++toastId, text, kind: "success", action };
     set((s) => ({ toasts: [...s.toasts, toast] }));
-    setTimeout(() => get().dismiss(toast.id), 4000);
+    setTimeout(() => get().dismiss(toast.id), action ? 20_000 : 4000);
   },
 
   dismiss(id) {

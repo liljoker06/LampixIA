@@ -6,6 +6,7 @@ import { useHub } from "./hub";
 import { IMAGE_ENDPOINT } from "./picture";
 import { useStorage } from "./storage";
 import { useApp } from "./store";
+import { libraryCandidate, useTrials } from "./trials";
 import type {
   Device,
   LocalModel,
@@ -113,6 +114,10 @@ function handleTask(task: Task) {
   // A progress event may arrive after the final one: the final state wins.
   if (previous && isFinal(previous) && !isFinal(task)) return;
   useEngines.setState((s) => ({ tasks: upsertTask(s.tasks, task) }));
+  // The test loads its model first: what is loaded changes on the way.
+  if (task.kind === "model-trial" && task.progress?.message !== previous?.progress?.message) {
+    void useEngines.getState().refreshServer();
+  }
   if (isFinal(task) && !(previous && isFinal(previous))) finished(task);
 }
 
@@ -120,7 +125,8 @@ function handleTask(task: Task) {
 function finished(task: Task) {
   const app = useApp.getState();
   const { t } = i18n();
-  if (task.state === "done") app.inform(t("tasks.done", { title: task.title }));
+  // A downloaded model may be tested right away: the offer takes the place of the plain word.
+  if (task.state === "done" && task.kind !== "model-install") app.inform(t("tasks.done", { title: task.title }));
   if (task.state === "error") app.notify(t("tasks.error", { title: task.title, error: task.error ?? t("tasks.failed") }));
 
   // The versions table changes no runtime or model: Settings reads it again on the backend's event.
@@ -130,8 +136,12 @@ function finished(task: Task) {
   if (task.kind === "model-install" || task.kind === "models-move") void useStorage.getState().load();
   if (task.kind === "models-move") {
     void engines.refreshLocal();
+  } else if (task.kind === "model-trial") {
+    void useTrials.getState().load();
+    void engines.refreshServer(); // the tested model stays loaded
+    void app.discover();
   } else if (task.kind === "model-install") {
-    void engines.refreshLocal();
+    void engines.refreshLocal().then(() => task.state === "done" && offerTest(task));
     void engines.refreshServer(); // loaded again with what it reads pictures with
     void app.discover(); // a model pulled into Ollama shows up in the picker
     const brought = engines.runtimes.filter((r) => BROUGHT.includes(r.id) && !r.installed);
@@ -147,6 +157,25 @@ function finished(task: Task) {
     void engines.refreshLocal(); // Ollama models appear or vanish with Ollama itself
     void app.discover();
   }
+}
+
+/** Says that a model is there, and offers to test it when it is one that writes. */
+function offerTest(task: Task) {
+  const { inform } = useApp.getState();
+  const { t } = i18n();
+  const { local, runtimes } = useEngines.getState();
+  const model = local?.djinio.find((m) => modelSubject(m.repo, m.quant, "djinio") === task.subject);
+  const engine = runtimes.find((r) => r.id === "llama-cpp")?.installed !== false;
+  const tested = useTrials.getState().trials.some((trial) => trial.modelId === model?.id);
+  if (model?.kind !== "text" || !engine || tested) return inform(t("tasks.done", { title: task.title }));
+  const name = model.repo.split("/").pop() ?? model.repo;
+  inform(t("trial.offer", { name }), {
+    label: t("trial.test"),
+    run: () => {
+      useApp.getState().setView("runtimes");
+      void useTrials.getState().start(libraryCandidate(model), name);
+    },
+  });
 }
 
 /** The image model shown in the hub says which of its pieces are here: read it again when they change. */
@@ -224,6 +253,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
       useApp.getState().notify(error);
     }
     void get().refreshServer();
+    void useTrials.getState().load();
   },
 
   async refreshRuntimes() {
@@ -346,6 +376,7 @@ export const useEngines: UseBoundStore<StoreApi<EnginesState>> = create<EnginesS
     }
     await get().refreshLocal();
     if (target === "djinio" && get().server?.modelId === id) void get().refreshServer();
+    void useTrials.getState().load();
     if (target === "ollama") void useApp.getState().discover();
     if (target === "djinio") refreshNeeds();
   },
