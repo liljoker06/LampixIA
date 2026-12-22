@@ -1,15 +1,16 @@
 <div align="center">
 
-<img src="docs/media/logo.svg" width="260" alt="The Djinio logo: a magic lamp, with pixels rising from its spout" />
+<a href="https://www.djinio.com"><img src="docs/media/logo.svg" width="260" alt="The Djinio logo: a magic lamp, with pixels rising from its spout" /></a>
 
+### [www.djinio.com](https://www.djinio.com)
 
 **Open-weight models on your own machine, CPU or GPU, and aware of today's date.**
 
 <sub>From <i>djinn</i>, the genie of Aladdin's lamp: you ask, and it answers. This one lives on your computer.<br/>
 Created by <a href="https://github.com/liljoker06">liljoker06</a>.</sub>
 
-An open-source desktop workspace to find, run and talk to open-weight models,
-built in Rust with Tauri.
+A free, open-source app to find AI models, run them on your computer and talk to them.
+No account, nothing to configure. Built in Rust with Tauri.
 
 [![CI](https://github.com/liljoker06/djinio/actions/workflows/ci.yml/badge.svg)](https://github.com/liljoker06/djinio/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
@@ -21,7 +22,7 @@ built in Rust with Tauri.
 
 English · Français · Español
 
-[Download](#download) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture) · [Support](#support) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
+[Website](https://www.djinio.com) · [Documentation](https://www.djinio.com/docs/) · [Download](#download) · [Features](#features) · [Build from source](#build-from-source) · [Roadmap](#roadmap) · [Architecture](#architecture) · [Support](#support) · [Privacy](PRIVACY.md) · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 </div>
 
@@ -32,7 +33,8 @@ English · Français · Español
 </p>
 
 <p align="center"><sub>The app is real, and Whisper really writes the dictation, here from a recorded computer voice. The chat model's answers are scripted.<br/>
-Qwen Image 2.1 made the pictures on an RTX 5070 Ti, in 20 to 50 seconds each: the demo shows them faster. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
+Qwen Image 2.1 made the pictures on an RTX 5070 Ti, in 20 to 50 seconds each: the demo shows them faster.<br/>
+Recorded with version 0.1.8: the sidebar has changed since, as the pictures below show. <a href="docs/media/demo.mp4">Watch it as a video (MP4)</a>.</sub></p>
 
 > [!NOTE]
 > Djinio is in early development, and the coding tools are its newest part. Expect rough
@@ -65,6 +67,11 @@ On the first launch, a screen asks what may go online and which drive your model
 Then click **Get everything ready**: Djinio downloads its engine and a model that suits your
 computer. Or pick another one in **Models**.
 
+<img src="docs/media/start.webp" alt="The first conversation: a card offers to get everything ready in one click, with the model chosen for this computer and the size of the download" width="100%" />
+
+The [documentation](https://www.djinio.com/docs/) takes you further, step by step, in English,
+French and Spanish.
+
 You only install Djinio once: when a new version is out, the app offers it and updates
 itself in one click (you can turn the check off in **Settings**).
 
@@ -88,7 +95,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 - Every request carries the current date and time, your OS and the open project. The
   model is told to say plainly when something is past its training cutoff instead of
   guessing.
-- The model answers in the language you write in, and switches when you do.
+- The model answers in the language of the app. Write in another one, or ask for it, and it
+  follows you.
 - **Straight to the answer, or after some thought.** Reasoning models skip their long
   monologue by default. An **Effort** slider lets them think first, a little or a lot, for
   tricky problems.
@@ -101,6 +109,9 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   comes from. A scan is shown as pictures to the models that can see. The other way round, any
   answer can be saved as a PDF, and in a project the model can make one from your files. All of
   it happens on your machine.
+
+  <img src="docs/media/pdf.webp" alt="A lease joined as a PDF, with the question 'How much will I pay each month, and what is the deposit?': the model answers with the amounts it read in it" width="100%" />
+
 - **Speak instead of typing.** Press the microphone, or `Ctrl+Shift+D` (`⌘⇧D` on a Mac): your
   words are written in the message box as you say them, and corrected as the sentence goes on. A
   Whisper model listens on your machine, so your voice never leaves it. It knows about a hundred
@@ -203,7 +214,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### 🛍️ A model hub that checks your hardware
 
-<img src="docs/media/hub.webp" alt="The model hub: a live Hugging Face search for coder models, with a fit verdict on each card" width="100%" />
+<img src="docs/media/hub.webp" alt="The model hub: a live Hugging Face search, with each maker's logo, a heart to keep a model, and a fit verdict on the cards" width="100%" />
 
 - A live search of open-weight GGUF models on Hugging Face: trending, most downloaded,
   most recent or most liked. The results go on as you scroll, each with its maker's logo.
@@ -233,9 +244,20 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 <img src="docs/media/model.webp" alt="A model's page: quantizations, memory estimate and the verdict for each one" width="100%" />
 
+### 🧪 Test a model before you trust it
+
+<img src="docs/media/test.webp" alt="The result of a test: 'Can help', the speed of the model, and five exercises, four of them passed" width="100%" />
+
+- An estimate says whether a model fits. **Test**, next to each installed model in **Runtimes**,
+  says what it is worth on your computer: how fast it writes, and how it does on five short
+  exercises, such as answering in your language, finding a fact in a file, or changing a file and
+  nothing else.
+- The verdict is in plain words, with what went wrong. A short test gives a good idea, not a
+  guarantee.
+
 ### 🖼️ Pictures, made on your machine
 
-<img src="docs/media/pictures.webp" alt="A conversation with an image model: under the request 'add a cat sitting on the saddle', the picture of a red bicycle, now with a cat on its saddle" width="100%" />
+<p align="center"><img src="docs/media/pictures.webp" alt="A conversation with an image model: under the request 'add a cat sitting on the saddle', the picture of a red bicycle, now with a cat on its saddle" width="75%" /></p>
 
 <p align="center"><sub>The pictures are Qwen Image 2.1's. The times on this screen are the demo's: count 20 to 50 seconds each on an RTX 5070 Ti.</sub></p>
 
@@ -280,8 +302,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 ### 🎨 Your colours, your language
 
 - **Four themes**: Night (the default), Day, Genie and Desert.
-- The interface speaks **English**, **French** and **Spanish**. This only changes the app's
-  own texts, since the model always follows the language you write in.
+- The interface speaks **English**, **French** and **Spanish**. The model answers in
+  that language too, unless you write in another one.
 - **Settings you can search.** They are sorted by category, and one search box finds any of
   them, in the words you would use: "dark", "disk", "token"…
 
@@ -395,11 +417,12 @@ npm run tauri dev
 
 Then, in the app:
 
-1. In **Runtimes**, install the built-in llama.cpp (one click; the right build for your
-   machine is picked for you).
-2. In **Models**, pick a model marked **Fits on GPU** or **CPU only** and download a
-   quantization.
-3. Load it from the installed models list, start a conversation and choose it in the model picker.
+1. Answer the first screen: what may go online, and the drive for your models.
+2. Click **Get everything ready**. Djinio downloads the llama.cpp build for your machine and a
+   model that suits it, then tells you when you can write.
+
+To choose the model yourself, click **Choose another model** instead, and take one marked
+**Fits on GPU**, **GPU + CPU** or **CPU only**.
 
 ### Checks
 
