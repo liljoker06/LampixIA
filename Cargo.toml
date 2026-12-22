@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "apps/desktop/src-tauri"]
 
 [workspace.package]
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 # What reads and writes PDFs (hayro, krilla, parley) needs 1.92.
 rust-version = "1.92"

@@ -83,7 +83,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### 💬 A workspace that knows what day it is
 
-- Projects and threads, with streamed answers, the model's reasoning when it shows it,
+- Projects and conversations, with streamed answers, the model's reasoning when it shows it,
   and a stop button.
 - Every request carries the current date and time, your OS and the open project. The
   model is told to say plainly when something is past its training cutoff instead of
@@ -120,7 +120,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   and changes, or the preview of what the model wrote.
 - **Ready in one click.** The first screen offers a model that suits your computer, says how
   much it downloads, and tells you when you can write.
-- **A map of your agents.** Send a message in one thread, then another elsewhere: they work
+- **A map of your agents.** Send a message in one conversation, then another elsewhere: they work
   side by side. The **Agents** tab of the right panel shows them all under their project, and
   what each is doing right now, with its sub-agents under it. Click one to see its request, its
   latest steps and words, then answer what it asks, open it or stop it. The ones that need you
@@ -128,9 +128,9 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### 🛠️ Work on your code, with the say you want
 
-<img src="docs/media/agents.webp" alt="The menu of the five modes, with the effort slider and the sub-agents switch; on the right, the Agents tab: each project, its threads at work, and what the selected one is doing" width="100%" />
+<img src="docs/media/agents.webp" alt="The menu of the five modes, with the effort slider and the sub-agents switch; on the right, the Agents tab: each project, its conversations at work, and what the selected one is doing" width="100%" />
 
-<img src="docs/media/edit.webp" alt="A proposed change in a thread: the diff, with Accept and Reject" width="100%" />
+<img src="docs/media/edit.webp" alt="A proposed change in a conversation: the diff, with Accept and Reject" width="100%" />
 
 - In a project, with **Files** on, the model can list, search and read the project's files,
   and edit them. **By default, nothing is written before you accept it**: each change shows
@@ -157,21 +157,21 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   background while the model works, and after its answer. When one ends, the model hears of it
   and picks up from there by itself. The right panel lists them with their address, their
   output and a button to stop them; click **Don't wait** to send a slow command there yourself.
-  They end with their thread, or when you close Djinio.
+  They end with their conversation, or when you close Djinio.
 
 <img src="docs/media/sub-agents.webp" alt="Three sub-agents at work under an answer: one finished, one writing, and one that asks to run the tests, with the buttons to accept or refuse right there; the map on the right shows the same family" width="100%" />
 
 - **Sub-agents** share out a big task: each one works on its part in its own conversation, then
-  reports to the thread that started it. What they ask shows in that thread: accept or reject it
+  reports to the conversation that started it. What they ask shows in that conversation: accept or reject it
   there. Follow them from the answer or on the map, open one, or stop them all with their
-  thread. They take turns when the model's context is small. Turn them off in the mode menu.
+  conversation. They take turns when the model's context is small. Turn them off in the mode menu.
 - The model's file tools stay inside the project folder, and never open `.git`. They only open
   secret files (`.env`, keys, credentials) with **Full access**; in the other modes, they can
   create one that doesn't exist yet. A command is another matter: it can do whatever you could do
   in a terminal. Djinio reads its words to tell the risky ones, and can't see what a script does
   or what a search prints.
   Keep **Auto** and **Full access** for projects you have a copy of (git).
-- **A git worktree per thread**, if you want one: the thread works on its own branch, in its
+- **A git worktree per conversation**, if you want one: the conversation works on its own branch, in its
   own folder, and your checkout stays as it is. Review the diff, commit, then merge or drop
   the whole thing from the side panel.
 - Works with models that support tool calling. Small models make mistakes: read the diffs.
@@ -195,7 +195,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 ### 🧩 Artifacts: run the code the model writes
 
 - Every code block has a **Copy** button, and a long one stays folded until you open it.
-  HTML and SVG blocks also get **Preview**: the page runs in a panel next to the thread,
+  HTML and SVG blocks also get **Preview**: the page runs in a panel next to the conversation,
   with a version for each answer that rewrites it.
 - The preview is sandboxed. It cannot reach the app, your files or your conversations;
   it can load libraries from HTTPS CDNs and call HTTPS APIs, like a page in a browser.
@@ -235,7 +235,7 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 ### 🖼️ Pictures, made on your machine
 
-<img src="docs/media/pictures.webp" alt="A thread with an image model: under the request 'add a cat sitting on the saddle', the picture of a red bicycle, now with a cat on its saddle" width="100%" />
+<img src="docs/media/pictures.webp" alt="A conversation with an image model: under the request 'add a cat sitting on the saddle', the picture of a red bicycle, now with a cat on its saddle" width="100%" />
 
 <p align="center"><sub>The pictures are Qwen Image 2.1's. The times on this screen are the demo's: count 20 to 50 seconds each on an RTX 5070 Ti.</sub></p>
 
@@ -287,8 +287,8 @@ Djinio brings these together in one app, and keeps your conversations on your ma
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/media/theme-day.webp" alt="The Day theme: a thread with an accepted change" /></td>
-    <td width="50%"><img src="docs/media/theme-genie.webp" alt="The Genie theme: a thread that explains a few lines of code" /></td>
+    <td width="50%"><img src="docs/media/theme-day.webp" alt="The Day theme: a conversation with an accepted change" /></td>
+    <td width="50%"><img src="docs/media/theme-genie.webp" alt="The Genie theme: a conversation that explains a few lines of code" /></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/media/theme-desert.webp" alt="The Desert theme: a conversation about a winter sale" /></td>
@@ -355,7 +355,7 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
       steps and sources in the answer.
 - [x] **Artifacts.** Sandboxed preview of the HTML and SVG the model writes.
 - [x] **M4: Dagster pipeline.** Daily table of software versions and recommended models.
-- [x] **M5: work on your code.** File tools with your approval, a git worktree per thread.
+- [x] **M5: work on your code.** File tools with your approval, a git worktree per conversation.
 - [x] **Modes** (Manual, Accept edits, Plan, Auto, Full access), an effort slider, and a map of
       the agents at work.
 - [x] **Long conversations.** Automatic or manual summaries when the context fills up.
@@ -399,7 +399,7 @@ Then, in the app:
    machine is picked for you).
 2. In **Models**, pick a model marked **Fits on GPU** or **CPU only** and download a
    quantization.
-3. Load it from the installed models list, start a thread and choose it in the model picker.
+3. Load it from the installed models list, start a conversation and choose it in the model picker.
 
 ### Checks
 
@@ -425,14 +425,14 @@ The app keeps its state in one JSON file in the OS app data folder. On Windows, 
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
 The pictures you make, and the pictures and PDFs you join to a message, are in `images/`, one
-folder per thread; they go away with their thread.
+folder per conversation; they go away with their conversation.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
   UI["React UI<br/>(apps/desktop/src)"] <-->|Tauri commands and events| App["Rust backend<br/>(src-tauri)"]
-  App --> Core["djinio-core<br/>threads, store, context"]
+  App --> Core["djinio-core<br/>conversations, store, context"]
   App --> Hub["djinio-hub<br/>search, GGUF, fit"]
   App --> Llama["djinio-llama<br/>built-in llama.cpp,<br/>stable-diffusion.cpp,<br/>whisper.cpp"]
   App --> Runtime["djinio-runtime<br/>Ollama, LM Studio, vLLM"]
@@ -451,7 +451,7 @@ flowchart LR
 | Path | Role |
 |---|---|
 | `apps/desktop/` | Tauri v2 app: React and TypeScript UI, Rust backend in `src-tauri/` |
-| `crates/djinio-core/` | Projects, threads, messages, persistence, the prompt context |
+| `crates/djinio-core/` | Projects, conversations, messages, persistence, the prompt context |
 | `crates/djinio-inference/` | Client for OpenAI-compatible servers: discovery, streaming, tool calls |
 | `crates/djinio-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/djinio-git/` | Repository state and worktrees, through the git CLI |

@@ -1,34 +1,24 @@
 Djinio runs open-weight AI models on your own computer, on the GPU or simply the CPU,
 and keeps them aware of today's date. Free and open source (GPL-3.0).
 
-## New in 0.1.8
+## New in 0.1.9
 
-- **Auto is really automatic.** It now runs ordinary commands (tests, builds, the project's own
-  dependencies) without asking, and no longer asks about every settings file. It still asks
-  before it deletes, sends something out, installs something new or leaves the project.
-- **Full access, a new mode.** The model asks for nothing and can open `.env` and other secret
-  files. Djinio only stops it before a command that could erase files outside the project, or
-  the whole project. It explains this and asks you once.
-- **Change the mode while it works.** The answer in progress and its sub-agents follow at once,
-  and what was waiting goes on.
-- **Answer sub-agents from the main thread.** What they ask shows right there, with its buttons.
-  **Run everything in this answer** covers them too.
-- **Servers and long commands go on in the background.** The model starts your dev server, uses
-  it and keeps working. When a long build ends, it hears of it and continues by itself. The
-  right panel shows what is running, its address and its output, with a button to stop it.
-- **Show it a picture.** Paste, drop or choose pictures with your message, and ask about them.
-  Many models can read them: new ones come with the file they need for that, and Djinio offers to
-  download it for those you already have.
-- **Change a picture with a sentence.** Join yours, or take one the model just made, and say what
-  to change, in English if you can: these models understand it better. It works with FLUX.2 klein,
-  FLUX.3 Image klein and Qwen Image 2.1. If you already have Qwen Image 2.1, Djinio offers to
-  download the one file it lacks for that.
-- **Dictate your messages.** Press the microphone, or `Ctrl+Shift+D`, and speak: your words are
-  written in the message box as you go. A Whisper model listens on your computer, and your voice
-  never leaves it. Choose the model that suits your machine, from 58 MB. On a Mac, it needs
-  [Homebrew](https://brew.sh).
-- **No model left behind (Windows).** If Djinio crashes or is killed, the engine that runs the
-  model now stops with it, and gives the graphics memory back.
+- **Give it a PDF, or ask for one.** Join a lease, an invoice or a manual to your message and ask
+  about it. Scanned pages work too, with a model that reads pictures. Any answer can be saved as
+  a PDF, and in a project the model can write one from your files. All of it happens on your
+  computer.
+- **Ready in one click.** The first time, **Get everything ready** picks a free model for your
+  computer and downloads it with what it needs to run. Then you chat, even offline.
+- **Test a model on your computer.** In a minute or two, Djinio measures how fast it writes and
+  whether it can really work on files, then tells you in plain words what to expect.
+- **A folder for each project.** Your conversations are arranged by project on the left. Archive
+  those you are done with, or remove a project: your files stay where they are. On the right,
+  finished agents leave the list in one click.
+- **A better place to find models.** Each one shows the logo of who made it, more of them load as
+  you scroll, and a click on the heart keeps one in **My favorites** without downloading it.
+- **Small models get more done.** They answer in your language more often, find your files more
+  easily, and Djinio sends back a PDF they left with holes in it.
+- **Clearer messages.** Notifications say what happened and offer the button to act on it.
 
 Coming from LampixIA (0.1.4 or older)? The app is now called **Djinio**. The update replaces the
 old one and keeps your conversations, models and settings.
@@ -58,8 +48,8 @@ opens an app from an unknown publisher:
   (`chmod +x Djinio-linux-x86_64.AppImage`), then run it.
 
 Then a screen asks what may go online (update checks, web search) and which drive your
-models go to: nothing connects before you answer. After that, install the built-in
-llama.cpp from **Runtimes** (one click), pick a model in **Models**, and start a thread.
+models go to: nothing connects before you answer. After that, click **Get everything
+ready**, or choose a model yourself in **Models**, and start a conversation.
 The interface speaks English, French and Spanish (**Settings**).
 
 ## Updates
