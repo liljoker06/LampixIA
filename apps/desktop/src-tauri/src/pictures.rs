@@ -349,7 +349,7 @@ pub fn tokens(attachment: &Attachment) -> u32 {
 // ------------------------------------------------------------------ files
 
 /// Letters, digits and dashes: what ids are made of, and no path.
-fn is_plain(name: &str) -> bool {
+pub fn is_plain(name: &str) -> bool {
     !name.is_empty() && name.len() <= 80 && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
@@ -361,7 +361,7 @@ fn missing() -> anyhow::Error {
     ))
 }
 
-fn folder(data_dir: &Path, thread_id: &str) -> anyhow::Result<PathBuf> {
+pub fn folder(data_dir: &Path, thread_id: &str) -> anyhow::Result<PathBuf> {
     anyhow::ensure!(is_plain(thread_id), missing());
     Ok(data_dir.join("images").join(thread_id))
 }
@@ -376,7 +376,7 @@ fn content_type(name: &str) -> &'static str {
     if name.ends_with(".jpg") { "image/jpeg" } else { "image/png" }
 }
 
-fn keep(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+pub fn keep(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     let write = || {
         fs::create_dir_all(path.parent().unwrap_or(path))?;
         fs::write(path, bytes)

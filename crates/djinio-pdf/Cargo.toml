@@ -1,0 +1,13 @@
+[package]
+name = "djinio-pdf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+hayro = "0.10"
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+parley = "0.14.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }

@@ -17,7 +17,7 @@ use tauri::{AppHandle, Manager, State};
 use tokio::sync::Notify;
 
 use crate::{
-    commands,
+    commands, documents,
     error::CmdResult,
     events::{self, ThreadEvent},
     modes::Asked,
@@ -106,7 +106,8 @@ pub fn size(messages: &[ChatMessage], tools: &[ToolSpec]) -> Size {
 /// What these messages take in the conversation.
 fn weight(messages: &[Message]) -> Size {
     let pictures = messages.iter().flat_map(|m| &m.attachments).map(pictures::tokens).sum();
-    Size { bytes: transcript(messages).len(), pictures }
+    let documents: usize = messages.iter().map(documents::weight).sum();
+    Size { bytes: transcript(messages).len() + documents, pictures }
 }
 
 /// The most tokens a request may take, so that a quarter of the window is left to answer.
@@ -184,7 +185,7 @@ fn transcript(messages: &[Message]) -> String {
     let mut text = String::new();
     for message in messages {
         let words = message.words();
-        if words.is_empty() && message.steps.is_empty() && message.attachments.is_empty() {
+        if words.is_empty() && message.steps.is_empty() && message.attachments.is_empty() && message.documents.is_empty() {
             continue; // a failed or stopped answer
         }
         text.push_str(match message.role {
@@ -205,6 +206,9 @@ fn transcript(messages: &[Message]) -> String {
                 StepStatus::Running | StepStatus::Waiting => "stopped before the end",
             };
             text.push_str(&format!("[used {} on {}: {outcome}]\n", step.tool, step.input));
+        }
+        for document in &message.documents {
+            text.push_str(&format!("[joined the document \"{}\", {} pages]\n", document.name, document.pages));
         }
         match message.attachments.len() {
             0 => {}
@@ -536,12 +540,14 @@ pub async fn context_usage(
     let known = state.known_context(&endpoint.id, &model.model);
     let setup = commands::setup(&app, &state, &thread_id, &endpoint, &model.model, Asked { web, files, agents, mode })?;
     let thread = state.store().thread(&thread_id)?.clone();
-    let mut request = runner::chat_history(setup.system, &thread, |picture| Some(pictures::weight(picture)));
+    let told = documents::tell(&state.data_dir, &thread, window);
+    let tools = setup.with_documents(&told);
+    let mut request = runner::chat_history(setup.system, &thread, &told, |picture| Some(pictures::weight(picture)));
     if runner::has_pictures(&request) && models::sees(&state, &endpoint, &model.model).await == Some(false) {
         runner::take_pictures_away(&mut request);
     }
     Ok(ContextUsage {
-        used: known.tokens(size(&request, &setup.tools.specs())),
+        used: known.tokens(size(&request, &tools.specs())),
         window,
         limit: window.map(limit),
         can_compact: plan(&thread, false, window.unwrap_or(SMALL_WINDOW) / 4, known).is_some(),

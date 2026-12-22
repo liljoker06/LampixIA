@@ -28,7 +28,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use similar::TextDiff;
 
-use super::{Toolbox, invalid_arguments, parse};
+use super::{Toolbox, documents, invalid_arguments, parse};
 
 pub const LIST_FILES: &str = "list_files";
 pub const SEARCH_FILES: &str = "search_files";
@@ -46,6 +46,10 @@ const MAX_WALKED: usize = 20_000;
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 /// Larger files are not changed, and no change may write more.
 const MAX_WRITE_BYTES: usize = 1024 * 1024;
+/// Names given to a model that lost its way.
+const MAX_WAY_BACK: usize = 30;
+/// Largest PDF read: most of it is pictures and fonts.
+const MAX_PDF_BYTES: u64 = 50 * 1024 * 1024;
 /// A longer line is cut when read: one line of minified code would take the whole budget.
 const MAX_LINE_CHARS: usize = 2_000;
 /// A longer matching line is cut in search results.
@@ -94,7 +98,8 @@ pub fn specs() -> Vec<ToolSpec> {
             name: READ_FILE.into(),
             description: "Read a text file of the project. Lines come numbered (\"   12→text\"); the \
                           numbers are not part of the file. A long file comes in parts: use offset and \
-                          limit to read on."
+                          limit to read on. PDF documents are read too: their text comes page by page, and offset \
+                          and limit then count pages."
                 .into(),
             parameters: serde_json::json!({
                 "type": "object",
@@ -126,7 +131,8 @@ pub fn specs() -> Vec<ToolSpec> {
             name: WRITE_FILE.into(),
             description: "Create a file, or replace all the content of an existing one (prefer edit_file \
                           to change part of a file). Missing folders are created. The user sees each \
-                          change."
+                          change. To make a PDF document, give a path that ends in .pdf and write its content \
+                          in Markdown (titles, lists, tables, bold): it is laid out on pages for you."
                 .into(),
             parameters: serde_json::json!({
                 "type": "object",
@@ -197,7 +203,7 @@ struct WriteArgs {
 }
 
 /// A line number as models send it: `10`, `10.0` or `"10"` (anything else: none).
-fn lenient_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
+pub(super) fn lenient_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u64>, D::Error> {
     Ok(match Option::<Value>::deserialize(deserializer)? {
         Some(Value::Number(n)) => n.as_u64().or_else(|| n.as_f64().filter(|f| *f >= 1.0).map(|f| f as u64)),
         Some(Value::String(s)) => s.trim().parse().ok(),
@@ -237,12 +243,16 @@ pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) ->
     let open_secrets = toolbox.open_secrets;
     let (text, facts) = blocking(move || {
         let root = Root::open(&root, open_secrets)?;
-        match name.as_str() {
+        let result = match name.as_str() {
             LIST_FILES => list(&root, &parse(&arguments)?, budget),
             SEARCH_FILES => search(&root, &parse(&arguments)?, budget),
             READ_FILE => read(&root, &parse(&arguments)?, budget),
             _ => Err(invalid_arguments(&arguments)),
-        }
+        };
+        result.map_err(|error| match root.way_back(&arguments) {
+            Some(names) => format!("{error} {names}"),
+            None => error,
+        })
     })
     .await?;
     step.files = Some(facts);
@@ -274,6 +284,8 @@ pub enum Risk {
     Removes(usize),
     /// The file runs by itself (a script, a hook, CI) or holds hidden settings.
     Runs,
+    /// It takes the place of a document whose content the diff can't show.
+    Replaces,
 }
 
 /// Lines a change may take away, in balance, without being worth a look.
@@ -298,6 +310,11 @@ impl Risk {
                 "Auto asks first: this removes {lines} lines.",
                 "Auto demande d'abord : {lines} lignes sont supprimées.",
                 "Auto pregunta antes: se eliminan {lines} líneas.",
+            ),
+            Self::Replaces => tr!(
+                "Auto asks first: this replaces a PDF that is already there.",
+                "Auto demande d'abord : un PDF déjà présent est remplacé.",
+                "Auto pregunta antes: se reemplaza un PDF que ya existe.",
             ),
             Self::Runs => tr!(
                 "Auto asks first: this file can run commands by itself, or holds hidden settings.",
@@ -356,7 +373,7 @@ pub fn apply(change: &Change) -> Result<String, String> {
 
 /// File work runs off the async threads: a large folder or a slow disk must not hold up
 /// the other answers.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+pub(super) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(work).await.map_err(|error| error.to_string())?
 }
 
@@ -469,6 +486,10 @@ impl Root {
             }
         }
 
+        if self.starts_with_own_name(&parts) {
+            parts.remove(0);
+        }
+
         // Then on disk: the deepest part that exists, links resolved, must still be inside.
         let requested = parts.iter().fold(self.dir.clone(), |path, name| path.join(name));
         let (existing, missing) = existing_part(&requested).map_err(|error| io_error(input, &error))?;
@@ -492,6 +513,53 @@ impl Root {
         }
         let full = missing.iter().fold(real, |path, name| path.join(name));
         Ok(Resolved { full, shown: parts.join("/"), real: real_parts.join("/"), exists: missing.is_empty() })
+    }
+
+    /// Whether the path starts with the project folder's own name, as small models often write it
+    /// (`recipes/omelette.md` from inside `recipes`). Only when nothing in the project bears that
+    /// name and the rest does exist: a new `app/__init__.py` in `app` is a folder to create.
+    fn starts_with_own_name(&self, parts: &[String]) -> bool {
+        let Some((first, rest)) = parts.split_first() else { return false };
+        let own = [&self.given, &self.dir].into_iter().filter_map(|dir| dir.file_name()).any(|name| {
+            let name = name.to_string_lossy();
+            if cfg!(windows) { name.eq_ignore_ascii_case(first) } else { name == first.as_str() }
+        });
+        own && fs::symlink_metadata(self.dir.join(first)).is_err()
+            && fs::symlink_metadata(rest.iter().fold(self.dir.clone(), |path, name| path.join(name))).is_ok()
+    }
+
+    /// What stands at the root, for a model that looks for something where there is nothing:
+    /// small ones try one wrong folder after another.
+    fn way_back(&self, arguments: &str) -> Option<String> {
+        let args: Value = serde_json::from_str(arguments).ok()?;
+        let path = ["path", "file_path", "folder", "dir"].iter().find_map(|name| args.get(*name)?.as_str())?;
+        if self.resolve(path, Access::Folder).is_ok_and(|place| place.exists) {
+            return None;
+        }
+        let mut names: Vec<String> = walk(&self.dir)
+            .flatten()
+            .take(MAX_WALKED)
+            .filter(|entry| entry.depth() == 1)
+            .filter_map(|entry| {
+                let name = entry.file_name().to_str()?;
+                let folder = entry.file_type().is_some_and(|kind| kind.is_dir());
+                (!self.protects(name)).then(|| if folder { format!("{name}/") } else { name.to_owned() })
+            })
+            .collect();
+        if names.is_empty() {
+            return None;
+        }
+        names.sort_by(|a, b| path_order(a, b));
+        if names.len() > MAX_WAY_BACK {
+            names.truncate(MAX_WAY_BACK);
+            names.push("…".into());
+        }
+        let names = names.join(", ");
+        Some(tr!(
+            "At the root of the project: {names}",
+            "À la racine du projet : {names}",
+            "En la raíz del proyecto: {names}",
+        ))
     }
 
     fn check_rules(&self, names: &[String], access: Access, exists: bool, input: &str) -> Result<(), String> {
@@ -895,6 +963,9 @@ fn search(root: &Root, args: &SearchArgs, budget: usize) -> Result<(String, File
 
 fn read(root: &Root, args: &ReadArgs, budget: usize) -> Result<(String, FileFacts), String> {
     let file = root.resolve(&args.path, Access::Read)?;
+    if is_pdf(&file) {
+        return read_pdf(&file, args, budget);
+    }
     let bytes = read_text_file(&file, MAX_READ_BYTES)?;
     let text = text_of(&bytes).ok_or_else(|| not_text(&file.shown))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -932,6 +1003,32 @@ fn read(root: &Root, args: &ReadArgs, budget: usize) -> Result<(String, FileFact
         ..FileFacts::default()
     };
     Ok((out.trim_end().to_owned(), facts))
+}
+
+/// Where a PDF of the project is, to open it for the user.
+pub fn pdf_at(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let file = Root::open(root, false)?.resolve(path, Access::Read)?;
+    if !is_pdf(&file) || !file.full.is_file() {
+        return Err(not_found(&file.shown));
+    }
+    Ok(file.full)
+}
+
+/// By its name: what `write_file` makes there too.
+fn is_pdf(file: &Resolved) -> bool {
+    file.shown.to_lowercase().ends_with(".pdf")
+}
+
+fn read_pdf(file: &Resolved, args: &ReadArgs, budget: usize) -> Result<(String, FileFacts), String> {
+    let bytes = read_text_file(file, MAX_PDF_BYTES)?;
+    let pages = djinio_pdf::read(bytes).map_err(|error| crate::documents::unreadable(error).to_string())?;
+    if pages.iter().all(|page| page.scanned) {
+        return Err(no_text(&file.shown));
+    }
+    let pages: Vec<String> = pages.into_iter().map(|page| page.text).collect();
+    let first = args.offset.unwrap_or(1).max(1) as usize;
+    let count = args.limit.map_or(usize::MAX, |limit| limit.max(1) as usize);
+    documents::read(&file.shown, &pages, first, count, budget, "read_file with offset")
 }
 
 /// The bytes of a file that exists and is not too large to read or change.
@@ -1031,6 +1128,9 @@ fn occurrences(text: &str, needle: &str) -> (usize, Option<usize>) {
 fn propose_edit(root: &Path, args: &EditArgs, open_secrets: bool) -> Result<(Change, String), String> {
     let dir = Root::open(root, open_secrets)?;
     let file = dir.resolve(&args.path, Access::Write)?;
+    if is_pdf(&file) && file.exists {
+        return Err(whole_pdf(&file.shown));
+    }
     let bytes = read_text_file(&file, MAX_WRITE_BYTES as u64).map_err(|error| {
         if file.exists { error } else { format!("{error} {}", use_write_file()) }
     })?;
@@ -1074,6 +1174,9 @@ fn propose_write(root: &Path, args: &WriteArgs, open_secrets: bool) -> Result<(C
     if args.content.len() > MAX_WRITE_BYTES {
         return Err(content_too_big());
     }
+    if is_pdf(&file) {
+        return propose_pdf(&dir, args, file);
+    }
     let before = if file.exists { Some(read_text_file(&file, MAX_WRITE_BYTES as u64)?) } else { None };
     let old = match &before {
         Some(bytes) => Some(text_of(bytes).ok_or_else(|| not_text(&file.shown))?),
@@ -1109,12 +1212,31 @@ fn propose_write(root: &Path, args: &WriteArgs, open_secrets: bool) -> Result<(C
     Ok((change(&dir, &args.path, file, before.as_deref(), after, done, risk), diff))
 }
 
+/// A PDF laid out from Markdown: the user reads the text it is made from.
+fn propose_pdf(dir: &Root, args: &WriteArgs, file: Resolved) -> Result<(Change, String), String> {
+    if args.content.trim().is_empty() {
+        return Err(empty_pdf());
+    }
+    let before = if file.exists { Some(read_text_file(&file, MAX_PDF_BYTES)?) } else { None };
+    let name = file.shown.rsplit('/').next().unwrap_or(&file.shown);
+    let title = name.rsplit_once('.').map_or(name, |(title, _)| title);
+    let after = djinio_pdf::write(&args.content, title).map_err(|_| pdf_failed())?;
+    let mut diff = unified(&file.shown, None, &args.content);
+    let mut risk = Risk::of(&file, 0, 0);
+    if before.is_some() {
+        diff = with_note(&diff.replacen("/dev/null", &format!("a/{}", file.shown), 1), &pdf_replaced());
+        risk = risk.or(Some(Risk::Replaces));
+    }
+    let done = format!("Made {}, a PDF laid out from this Markdown.", file.shown);
+    Ok((change(dir, &args.path, file, before.as_deref(), after, done, risk), diff))
+}
+
 fn change(
     root: &Root,
     path: &str,
     file: Resolved,
     before: Option<&[u8]>,
-    after: String,
+    after: impl Into<Vec<u8>>,
     done: String,
     risk: Option<Risk>,
 ) -> Change {
@@ -1125,7 +1247,7 @@ fn change(
         full: file.full,
         shown: file.shown,
         before: before.map(Fingerprint::of),
-        after: after.into_bytes(),
+        after: after.into(),
         done,
         risk,
     }
@@ -1352,6 +1474,46 @@ fn empty_old_text() -> String {
     )
 }
 
+fn no_text(path: &str) -> String {
+    tr!(
+        "{path} is a scan: its pages are pictures, without text to read. The user can join it to a message, for a model that sees pictures.",
+        "{path} est un document scanné : ses pages sont des images, sans texte à lire. L'utilisateur peut le joindre à un message, pour un modèle qui voit les images.",
+        "{path} es un documento escaneado: sus páginas son imágenes, sin texto que leer. El usuario puede adjuntarlo a un mensaje, para un modelo que vea imágenes.",
+    )
+}
+
+fn whole_pdf(path: &str) -> String {
+    tr!(
+        "Part of a PDF can't be changed: make {path} again with write_file, with its whole content in Markdown.",
+        "On ne peut pas modifier une partie d'un PDF : refaites {path} avec write_file, avec tout son contenu en Markdown.",
+        "No se puede cambiar una parte de un PDF: vuelve a crear {path} con write_file, con todo su contenido en Markdown.",
+    )
+}
+
+fn empty_pdf() -> String {
+    tr!(
+        "A PDF needs a content: write it in Markdown.",
+        "Un PDF a besoin d'un contenu : écrivez-le en Markdown.",
+        "Un PDF necesita contenido: escríbelo en Markdown.",
+    )
+}
+
+fn pdf_failed() -> String {
+    tr!(
+        "This text could not be laid out as a PDF.",
+        "Ce texte n'a pas pu être mis en page en PDF.",
+        "Este texto no se pudo maquetar como PDF.",
+    )
+}
+
+fn pdf_replaced() -> String {
+    tr!(
+        "The PDF already there is replaced by this text.",
+        "Le PDF déjà présent est remplacé par ce texte.",
+        "El PDF que ya existe se reemplaza por este texto.",
+    )
+}
+
 fn no_change(path: &str) -> String {
     tr!(
         "This would not change {path}: it already has this content.",
@@ -1566,6 +1728,25 @@ mod tests {
         assert_eq!(root.resolve(".", Access::Folder).unwrap().shown, "");
         let new = root.resolve("src/new/deep.rs", Access::Write).unwrap();
         assert!(!new.exists && new.full.starts_with(&root.dir));
+    }
+
+    #[test]
+    fn the_projects_own_name_may_come_first() {
+        let dir = TempDir::new();
+        dir.file("recipes/omelette.md", "eggs").file("recipes/.env", "TOKEN=1");
+        let project = dir.0.join("recipes");
+        let root = Root::open(&project, false).unwrap();
+        assert_eq!(root.resolve("recipes/omelette.md", Access::Read).unwrap().shown, "omelette.md");
+        assert_eq!(root.resolve("recipes", Access::Folder).unwrap().shown, "");
+        // The rules apply to what is left, and climbing out stays refused.
+        assert!(root.resolve("recipes/.env", Access::Read).unwrap_err().contains("protected"));
+        assert!(root.resolve("recipes/../../x", Access::Read).is_err());
+        // Something new keeps the path as written: a package often bears its project's name.
+        assert_eq!(root.resolve("recipes/new.md", Access::Write).unwrap().shown, "recipes/new.md");
+        // And so does everything once such a folder exists.
+        dir.file("recipes/recipes/crepes.md", "flour");
+        assert_eq!(root.resolve("recipes/crepes.md", Access::Read).unwrap().shown, "recipes/crepes.md");
+        assert!(!root.resolve("recipes/omelette.md", Access::Read).unwrap().exists);
     }
 
     #[test]
@@ -2128,5 +2309,42 @@ mod tests {
         assert_eq!(input(&call(LIST_FILES, r#"{"path":"src/","pattern":"*.rs"}"#)).as_deref(), Some("src/*.rs"));
         assert_eq!(input(&call(LIST_FILES, r#"{"path":"src"}"#)).as_deref(), Some("src"));
         assert_eq!(input(&call(READ_FILE, "{oops")), None);
+    }
+
+    #[test]
+    fn a_pdf_is_written_from_markdown_and_read_by_page() {
+        let dir = TempDir::new();
+        let (change, diff) = write(&dir, "docs/lease.pdf", "# Lease\n\nRent: **740**\n").unwrap();
+        assert!(diff.starts_with("--- /dev/null") && diff.contains("+Rent: **740**"), "{diff}");
+        assert_eq!(change.risk, None);
+        apply_now(&change).unwrap();
+        assert!(djinio_pdf::is_pdf(&fs::read(dir.0.join("docs/lease.pdf")).unwrap()));
+
+        let (text, facts) = read_of(&dir.root(), "docs/lease.pdf", None, None, 10_000).unwrap();
+        assert!(text.starts_with("--- Page 1 ---\nLease") && text.contains("Rent: 740"), "{text}");
+        assert_eq!((facts.count, facts.more), (1, false));
+        assert!(read_of(&dir.root(), "docs/lease.pdf", Some(2), None, 10_000).is_err());
+
+        // What it takes the place of can't be shown: a look first, and a note on the card.
+        let (change, diff) = write(&dir, "docs/lease.pdf", "# Lease\n\nRent: 760\n").unwrap();
+        assert_eq!(change.risk, Some(Risk::Replaces));
+        assert!(diff.starts_with("--- a/docs/lease.pdf\n") && diff.contains("\n\\ "), "{diff}");
+        assert!(edit(&dir, "docs/lease.pdf", "760", "780").unwrap_err().contains("write_file"));
+        assert!(write(&dir, "empty.pdf", " \n").is_err());
+        dir.file("fake.pdf", "not one");
+        assert!(read_of(&dir.root(), "fake.pdf", None, None, 100).is_err());
+    }
+
+    #[test]
+    fn a_wrong_path_says_what_is_there() {
+        let dir = TempDir::new();
+        dir.file("omelette.md", "3 eggs").file("photos/one.txt", "x").file(".env", "KEY=1");
+        let root = dir.root();
+        for path in ["recipes", "recipes/omelette.md", "C:/Users/someone", "../other"] {
+            let names = root.way_back(&format!("{{\"path\":\"{path}\"}}")).unwrap();
+            assert!(names.ends_with("omelette.md, photos/") || names.ends_with("photos/, omelette.md"), "{names}");
+        }
+        assert_eq!(root.way_back(r#"{"path":"photos"}"#), None);
+        assert_eq!(root.way_back(r#"{"pattern":"*.rs"}"#), None);
     }
 }

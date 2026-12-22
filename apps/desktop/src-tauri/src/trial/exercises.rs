@@ -203,7 +203,7 @@ struct Session {
 }
 
 const FILES: Toolsets =
-    Toolsets { web: false, files: true, read_only: false, commands: false, agents: false, versions: false };
+    Toolsets { web: false, files: true, read_only: false, commands: false, agents: false, versions: false, documents: false };
 
 impl Session {
     fn new(project: &SmallProject) -> Self {
@@ -293,6 +293,7 @@ impl Lab<'_> {
             source: SearchSource::BuiltIn,
             page_chars: runner::page_chars(self.window),
             files_root: Some(session.root.clone()),
+            documents: Vec::new(),
             open_secrets: false,
             knowledge: self.knowledge,
         };

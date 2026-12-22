@@ -33,6 +33,7 @@ use crate::{
     approvals::{Act, Consent, Decision, Stakes},
     background::{self, Owner},
     compact,
+    documents::{self, Told},
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
     models,
@@ -74,6 +75,8 @@ pub struct Run {
     pub offline_system: String,
     /// The folder the file tools work in, when they are on.
     pub files_root: Option<PathBuf>,
+    /// The PDFs joined to the conversation, for `read_document`.
+    pub documents: Vec<documents::Kept>,
     /// What the model may do there, and when it asks first, as the answer started: the user
     /// may change it meanwhile (see [`Consent::mode`]).
     pub mode: Mode,
@@ -225,6 +228,7 @@ async fn converse(app: &AppHandle, run: &Run, answer: &mut Answer) -> Result<(),
         source: web::load(&state.data_dir).search_source(),
         page_chars: page_chars(window),
         files_root: run.files_root.clone(),
+        documents: run.documents.clone(),
         open_secrets: false,
         knowledge: &knowledge.data,
     };
@@ -484,7 +488,8 @@ async fn make_room(app: &AppHandle, run: &Run, window: Option<u32>) -> Result<Op
     let thread = state.store().thread(&run.thread_id).map_err(|error| error.to_string())?.clone();
     let system = run.history.first().map(|m| m.content.clone()).unwrap_or_default();
     let look = |picture: &Attachment| pictures::shown(&state.data_dir, &run.thread_id, picture);
-    Ok(Some(chat_history(system, &thread, look)))
+    let told = documents::tell(&state.data_dir, &thread, window);
+    Ok(Some(chat_history(system, &thread, &told, look)))
 }
 
 pub fn has_pictures(messages: &[ChatMessage]) -> bool {
@@ -678,6 +683,7 @@ fn finish(app: &AppHandle, run: Run, answer: Answer, outcome: Outcome, elapsed: 
 pub fn chat_history(
     system: String,
     thread: &Thread,
+    told: &Told,
     look: impl Fn(&Attachment) -> Option<ChatPicture>,
 ) -> Vec<ChatMessage> {
     let (compaction, messages) = thread.live();
@@ -686,10 +692,10 @@ pub fn chat_history(
         history.push(ChatMessage::user(compact::as_message(&compaction.summary)));
     }
     for message in messages {
-        let mut words = message.words();
+        let mut words = told.words(message);
         let pictures: Vec<_> = message.attachments.iter().filter_map(&look).collect();
         if pictures.len() < message.attachments.len() {
-            words = format!("[A picture the user joined here is no longer there.]\n\n{words}").into();
+            words = format!("[A picture the user joined here is no longer there.]\n\n{words}");
         }
         if words.is_empty() && pictures.is_empty() {
             continue;
@@ -718,7 +724,7 @@ mod tests {
     use super::*;
 
     fn chat_history(system: String, thread: &Thread) -> Vec<ChatMessage> {
-        super::chat_history(system, thread, |picture| {
+        super::chat_history(system, thread, &Told::default(), |picture| {
             (picture.file != "gone.png").then(|| ChatPicture { url: picture.file.as_str().into(), tokens: 64 })
         })
     }

@@ -5,6 +5,7 @@ import { siteOf } from "../lib/format";
 import { idleKey } from "../lib/lineage";
 import { threadTitle, useApp } from "../lib/store";
 import type { Message, ThreadSummary, ToolStep } from "../lib/types";
+import { documentLabel } from "./DocumentSteps";
 import { Elapsed, StatusIcon, cx } from "./ui";
 
 type T = Translator["t"];
@@ -104,6 +105,8 @@ export function stepLabel(step: ToolStep, t: T): string {
     }
     case "read_file":
       return pick(() => t("files.reading", { path }), () => t("files.read", { path }), () => t("files.readFailed", { path }));
+    case "read_document":
+      return failed ? t("pdf.failed") : documentLabel(step, t);
     case "edit_file":
     case "write_file": {
       if (step.status === "waiting") return t("agents.decides", { path });

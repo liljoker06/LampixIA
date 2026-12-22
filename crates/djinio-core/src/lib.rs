@@ -8,7 +8,7 @@ mod task;
 
 pub use context::{Mode, PromptContext, local_now, system_prompt};
 pub use model::{
-    AgentRef, AllowedCommand, Attachment, CommandRun, Compaction, EndedCommand, FileFacts, Message, ModelRef, Picture, PictureOptions,
+    AgentRef, AllowedCommand, Attachment, CommandRun, Compaction, Document, EndedCommand, FileFacts, Message, ModelRef, Picture, PictureOptions,
     Project, Role, Source, StepStatus, Thread, ThreadParent, ThreadStatus, ThreadSummary, ToolStep, UNTITLED, Worktree,
 };
 pub use store::{Data, Missing, Store, StoreError};

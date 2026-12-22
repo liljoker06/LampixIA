@@ -20,6 +20,7 @@ djinio-hub = { version = "0.1.0", path = "../../../crates/djinio-hub" }
 djinio-inference = { version = "0.1.0", path = "../../../crates/djinio-inference" }
 djinio-knowledge = { version = "0.1.0", path = "../../../crates/djinio-knowledge" }
 djinio-llama = { version = "0.1.0", path = "../../../crates/djinio-llama" }
+djinio-pdf = { version = "0.1.0", path = "../../../crates/djinio-pdf" }
 djinio-runtime = { version = "0.1.0", path = "../../../crates/djinio-runtime" }
 djinio-shell = { version = "0.1.0", path = "../../../crates/djinio-shell" }
 djinio-voice = { version = "0.1.0", path = "../../../crates/djinio-voice" }

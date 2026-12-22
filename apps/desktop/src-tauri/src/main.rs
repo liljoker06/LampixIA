@@ -7,6 +7,7 @@ mod artifacts;
 mod background;
 mod commands;
 mod compact;
+mod documents;
 mod error;
 mod events;
 mod knowledge;
@@ -115,6 +116,10 @@ fn main() {
             models::task_cancel,
             trial::trials_list,
             trial::trial_start,
+            documents::document_look,
+            documents::document_open,
+            documents::pdf_open,
+            documents::pdf_save,
             pictures::picture_save,
             pictures::picture_bytes,
             language::set_language,

@@ -22,6 +22,7 @@ pub mod agents;
 pub mod background;
 pub mod command;
 mod danger;
+pub mod documents;
 pub mod files;
 pub mod versions;
 pub mod web;
@@ -53,6 +54,8 @@ pub struct Toolsets {
     pub agents: bool,
     /// `software_versions`, offline: on whenever the table is installed and allowed in Settings.
     pub versions: bool,
+    /// `read_document`: on when a document joined to the conversation is not all in it.
+    pub documents: bool,
 }
 
 impl Toolsets {
@@ -73,6 +76,9 @@ impl Toolsets {
         if self.commands {
             specs.extend(command::specs());
             specs.extend(background::specs());
+        }
+        if self.documents {
+            specs.extend(documents::specs());
         }
         if self.versions {
             specs.extend(versions::specs());
@@ -96,6 +102,8 @@ pub struct Toolbox<'a> {
     pub files_root: Option<PathBuf>,
     /// The files that may hold secrets can be read and changed too: Full access.
     pub open_secrets: bool,
+    /// The PDFs joined to the conversation, the latest first.
+    pub documents: Vec<crate::documents::Kept>,
     /// The software versions table, read by `software_versions`.
     pub knowledge: &'a Knowledge,
 }
@@ -108,6 +116,8 @@ pub fn start(call: &ToolCall) -> ToolStep {
         files::input(call)
     } else if versions::handles(&call.name) {
         versions::input(call)
+    } else if documents::handles(&call.name) {
+        documents::input(call)
     } else if command::handles(&call.name) {
         command::input(call)
     } else {
@@ -131,6 +141,8 @@ pub async fn run(toolbox: &Toolbox<'_>, call: &ToolCall, step: &mut ToolStep) ->
         files::run(toolbox, call, step).await
     } else if sets.versions && versions::handles(&call.name) {
         versions::run(toolbox, call, step).await
+    } else if sets.documents && documents::handles(&call.name) {
+        documents::run(toolbox, call, step).await
     } else if sets.files
         && sets.read_only
         && (files::is_change(&call.name) || command::handles(&call.name) || background::is_one(&call.name))
@@ -342,6 +354,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: None,
+            documents: Vec::new(),
             open_secrets: false,
             knowledge: &knowledge,
         };
@@ -389,6 +402,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: Some(dir.clone()),
+            documents: Vec::new(),
             open_secrets: false,
             knowledge: &knowledge,
         };
@@ -418,6 +432,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: Some(dir.clone()),
+            documents: Vec::new(),
             open_secrets: false,
             knowledge: &knowledge,
         };

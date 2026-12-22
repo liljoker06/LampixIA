@@ -14,7 +14,9 @@ import type {
   HubKind,
   HubModel,
   HubNext,
+  JoinedDocument,
   JoinedPicture,
+  LookedDocument,
   LocalModels,
   Microphone,
   Mode,
@@ -78,7 +80,8 @@ export const api = {
    *  `effort`: how hard a reasoning model thinks first (off: it answers straight away);
    *  `autoCompact`: whether the conversation may be compacted when it fills the model's context;
    *  `picture`: what to ask of an image model, `null` for one that writes;
-   *  `attachments`: the pictures the user joined. */
+   *  `attachments`: the pictures the user joined;
+   *  `documents`: the PDFs. */
   sendMessage: (
     threadId: string,
     content: string,
@@ -92,6 +95,7 @@ export const api = {
       autoCompact: boolean;
       picture: PictureOptions | null;
       attachments: JoinedPicture[];
+      documents: JoinedDocument[];
     },
   ) => invoke<SendResult>("send_message", { threadId, content, model, ...options }),
   /** Summarises the beginning of the conversation for the model; answers when it is over (or stopped). */
@@ -135,6 +139,16 @@ export const api = {
     invoke<void>("picture_save", { threadId, file, path }),
   /** The file itself, for the clipboard. */
   pictureBytes: (threadId: string, file: string) => invoke<ArrayBuffer>("picture_bytes", { threadId, file }),
+
+  // PDFs, joined to a message or made
+  /** Reads a PDF about to be joined; `room`: how many pictures the message can still take. */
+  documentLook: (data: string, room: number) => invoke<LookedDocument>("document_look", { data, room }),
+  /** Opens a document of a thread in the user's PDF reader. */
+  documentOpen: (threadId: string, id: string) => invoke<void>("document_open", { threadId, id }),
+  /** Opens a PDF of the thread's project. */
+  pdfOpen: (threadId: string, path: string) => invoke<void>("pdf_open", { threadId, path }),
+  /** Lays a text in Markdown out as a PDF, and writes it at `path`. */
+  pdfSave: (markdown: string, title: string, path: string) => invoke<void>("pdf_save", { markdown, title, path }),
 
   // Hardware and model hub
   /** The logo of a model's maker, as a `data:` URL; `null` when it has none. */

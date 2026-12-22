@@ -14,7 +14,7 @@ built in Rust with Tauri.
 [![CI](https://github.com/liljoker06/djinio/actions/workflows/ci.yml/badge.svg)](https://github.com/liljoker06/djinio/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555)
-![Rust 1.88+](https://img.shields.io/badge/Rust-1.88%2B-b7410e?logo=rust)
+![Rust 1.92+](https://img.shields.io/badge/Rust-1.92%2B-b7410e?logo=rust)
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24c8db?logo=tauri)
 [![Latest release](https://img.shields.io/github/v/release/liljoker06/djinio?label=download)](https://github.com/liljoker06/djinio/releases/latest)
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/liljoker)
@@ -96,6 +96,11 @@ Djinio brings these together in one app, and keeps your conversations on your ma
   screenshot, a photo, a chart. Models that can see read them on your machine. The extra file
   they need for that comes with them, or in one click for a model you already have. When a
   model can't read pictures, Djinio says so before you send.
+- **Give it a PDF, get one back.** Join up to 5 PDFs to a message: any model can read their text.
+  When one is too long for the model, it looks in it for what it needs, and says which page it
+  comes from. A scan is shown as pictures to the models that can see. The other way round, any
+  answer can be saved as a PDF, and in a project the model can make one from your files. All of
+  it happens on your machine.
 - **Speak instead of typing.** Press the microphone, or `Ctrl+Shift+D` (`⌘⇧D` on a Mac): your
   words are written in the message box as you say them, and corrected as the sentence goes on. A
   Whisper model listens on your machine, so your voice never leaves it. It knows about a hundred
@@ -362,6 +367,7 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 - [x] **Show a picture** to the models that can read one.
 - [x] **Change a picture** with a sentence.
 - [x] **Voice.** Dictate your messages, with Whisper on your machine.
+- [x] **PDFs**: read them, and make them.
 - [x] **Test a model** on your computer: how fast it writes, and whether it can work on files.
 - [x] **Projects as folders** in the sidebar, archives, and a guided first conversation.
 - [x] **A richer model hub**: makers' logos, favorites, and results that go on as you scroll.
@@ -371,7 +377,7 @@ still come straight from Hugging Face, so the project hosts nothing heavy.
 
 You need:
 
-- Rust 1.88 or later;
+- Rust 1.92 or later;
 - Node.js 20.19 or later;
 - the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS. On
   Windows 11, WebView2 is already there. On Linux, add ALSA for the microphone:
@@ -418,8 +424,8 @@ is a secret of the `release` environment, which only `v*` tags can use.
 The app keeps its state in one JSON file in the OS app data folder. On Windows, that is
 `%APPDATA%\com.djinio.desktop\state.json`. Runtimes sit next to it in `runtimes/`, and
 so do the models, in `models/`, unless you chose another drive in **Settings → Storage**.
-The pictures you make, and those you join to a message, are in `images/`, one folder per
-thread; they go away with their thread.
+The pictures you make, and the pictures and PDFs you join to a message, are in `images/`, one
+folder per thread; they go away with their thread.
 
 ## Architecture
 
@@ -450,6 +456,7 @@ flowchart LR
 | `crates/djinio-web/` | Web search (built-in metasearch or SearXNG) and page reading, with a guard on private addresses |
 | `crates/djinio-git/` | Repository state and worktrees, through the git CLI |
 | `crates/djinio-shell/` | Runs a command line and ends everything it started with it |
+| `crates/djinio-pdf/` | PDFs: the text and the look of their pages, and new ones laid out from Markdown |
 | `crates/djinio-voice/` | The microphone, and what to write down when |
 | `crates/djinio-hardware/` | CPU, RAM, GPU (NVIDIA, AMD, Intel, Apple) and free disk space |
 | `crates/djinio-hub/` | Hugging Face search, GGUF metadata, the "does it fit?" estimate |

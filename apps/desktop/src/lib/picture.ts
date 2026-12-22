@@ -108,13 +108,17 @@ export const pictureUrl = (threadId: string, file: string) => convertFileSrc(`${
 /** The pictures made are PNG files, some of those the user joins are JPEG ones. */
 export const extensionOf = (file: string) => (file.endsWith(".jpg") ? "jpg" : "png");
 
-/** A file name from the description: "a red boat at dawn 2.png". */
-function fileName(prompt: string, number: number, extension: string): string {
+/** A file name from some words: "a red boat at dawn"; `null` when none is left. */
+export function nameFrom(text: string): string | null {
   // Without what Windows refuses in a name, line breaks included.
-  const words = prompt.replace(/[\p{Cc}<>:"/\\|?*]+/gu, " ").replace(/\s+/g, " ").trim();
+  const words = text.replace(/[\p{Cc}<>:"/\\|?*]+/gu, " ").replace(/\s+/g, " ").trim();
   const letters = [...words];
   const short = letters.length <= 60 ? words : letters.slice(0, 60).join("").replace(/\s+\S*$/, "");
-  const name = short.replace(/[. ]+$/, "") || i18n().t("picture.fileName");
+  return short.replace(/[. ]+$/, "") || null;
+}
+
+function fileName(prompt: string, number: number, extension: string): string {
+  const name = nameFrom(prompt) ?? i18n().t("picture.fileName");
   return `${name}${number > 1 ? ` ${number}` : ""}.${extension}`;
 }
 

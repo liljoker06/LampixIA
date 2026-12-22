@@ -535,6 +535,7 @@ mod tests {
             source: SearchSource::BuiltIn,
             page_chars: 1_000,
             files_root: Some(dir.clone()),
+            documents: Vec::new(),
             open_secrets: false,
             knowledge: &knowledge,
         };

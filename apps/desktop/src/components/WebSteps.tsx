@@ -20,6 +20,7 @@ import { useApp } from "../lib/store";
 import type { Source, ToolStep } from "../lib/types";
 import { AgentStep, agentSummary, isAgentTool } from "./AgentSteps";
 import { CommandStep, FollowStep, commandSummary, isCommandTool, isFollowTool } from "./CommandSteps";
+import { DocumentStep, documentSummary, isDocumentTool } from "./DocumentSteps";
 import { FileStep, fileSummary, isFileTool } from "./FileSteps";
 import { Failure, Line, type Shown, Spinning } from "./steps";
 import { cx } from "./ui";
@@ -38,6 +39,7 @@ const KINDS: [(tool: string) => boolean, LucideIcon][] = [
   [(tool) => isCommandTool(tool) || isFollowTool(tool), SquareTerminal],
   [isAgentTool, Network],
   [isVersionsTool, History],
+  [isDocumentTool, FileText],
 ];
 
 /** What the steps were about, at a glance. The globe says that the web was used: only then. */
@@ -71,6 +73,7 @@ export const WebSteps = memo(function WebSteps({ steps, running }: { steps: Tool
     ...fileSummary(steps, tn),
     ...commandSummary(steps, tn),
     ...agentSummary(steps, tn),
+    ...documentSummary(steps, tn),
     ...versionsSummary(steps, tn),
     others > 0 && tn("web.otherSteps", others),
   ]
@@ -113,6 +116,7 @@ function Step({ step, shown }: { step: ToolStep; shown: Shown }) {
   if (isCommandTool(step.tool)) return <CommandStep step={step} shown={shown} />;
   if (isFollowTool(step.tool)) return <FollowStep step={step} shown={shown} />;
   if (isAgentTool(step.tool)) return <AgentStep step={step} shown={shown} />;
+  if (isDocumentTool(step.tool)) return <DocumentStep step={step} shown={shown} />;
   if (isVersionsTool(step.tool)) return <VersionStep step={step} shown={shown} />;
   if (step.tool === "web_search") return <SearchStep step={step} shown={shown} />;
   if (step.tool === "fetch_url") return <PageStep step={step} shown={shown} />;

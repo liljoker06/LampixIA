@@ -13,6 +13,7 @@ import local from "./messages/local";
 import mode from "./messages/mode";
 import model from "./messages/model";
 import panel from "./messages/panel";
+import pdf from "./messages/pdf";
 import picture from "./messages/picture";
 import runtimes from "./messages/runtimes";
 import settings from "./messages/settings";
@@ -45,6 +46,7 @@ export const catalog = {
   mode,
   model,
   panel,
+  pdf,
   picture,
   runtimes,
   settings,

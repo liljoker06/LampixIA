@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, anyhow};
 use djinio_core::{
-    AllowedCommand, Attachment, EndedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Role, Thread,
+    AllowedCommand, Attachment, Document, EndedCommand, Message, Mode, ModelRef, PictureOptions, Project, PromptContext, Role, Thread,
     ThreadStatus, ThreadSummary, local_now, system_prompt,
 };
 use djinio_git::RepoInfo;
@@ -22,6 +22,7 @@ use tokio::sync::{Notify, oneshot};
 use crate::{
     agents::Report,
     background::{self, Overview},
+    documents,
     error::CmdResult,
     events::{self, ThreadEvent},
     knowledge::KnowledgeState,
@@ -145,6 +146,15 @@ pub struct Setup {
     over: Vec<String>,
     /// The user asked for tools, but this model's server already refused them in this session.
     refused: bool,
+    /// This model can use tools, as far as we know.
+    takes_tools: bool,
+}
+
+impl Setup {
+    /// The tools, with the one that reads on in the documents the model doesn't have in full.
+    pub fn with_documents(&self, told: &documents::Told) -> Toolsets {
+        Toolsets { documents: told.partial && self.takes_tools, ..self.tools }
+    }
 }
 
 /// `asked`: what the user turned on. Rebuilt for every message: the date stays
@@ -177,8 +187,10 @@ pub fn setup(
         // Without any tool, a sub-agent could do nothing more than the model itself.
         agents: asked.agents && !sub_agent && (asked.web || files),
         versions: versions.is_some(),
+        documents: false,
     };
-    let tools = if state.can_use_tools(&endpoint.id, model) { wanted } else { Toolsets::default() };
+    let takes_tools = state.can_use_tools(&endpoint.id, model);
+    let tools = if takes_tools { wanted } else { Toolsets::default() };
 
     let Overview { lines, over } =
         if tools.commands { state.background.overview(&root) } else { Overview::default() };
@@ -204,6 +216,7 @@ pub fn setup(
         over,
         // The versions table isn't asked for: without tools, the model just doesn't get it.
         refused: wanted.chosen() && !tools.chosen(),
+        takes_tools,
     })
 }
 
@@ -234,22 +247,37 @@ pub fn send_message(
     picture: Option<PictureOptions>,
     // The pictures the user joined.
     attachments: Option<Vec<pictures::Joined>>,
+    // The PDFs they joined.
+    documents: Option<Vec<documents::Joined>>,
 ) -> CmdResult<SendResult> {
     let content = content.trim().to_owned();
     let joined = attachments.unwrap_or_default();
-    if content.is_empty() && joined.is_empty() {
+    let papers = documents.unwrap_or_default();
+    if content.is_empty() && joined.is_empty() && papers.is_empty() {
         return Err(anyhow!(pick("The message is empty.", "Le message est vide.", "El mensaje está vacío.")).into());
     }
     refuse_sub_agent(&state, &thread_id)?;
+    let draws = model.endpoint_id == models::IMAGES_ENDPOINT;
+    if draws && !papers.is_empty() {
+        return Err(anyhow!(pick(
+            "This model makes pictures: it can't read a document. Choose one that writes.",
+            "Ce modèle crée des images : il ne peut pas lire un document. Choisissez-en un qui écrit.",
+            "Este modelo crea imágenes: no puede leer un documento. Elige uno que escriba.",
+        ))
+        .into());
+    }
     let attachments = pictures::join(&state.data_dir, &thread_id, joined)?;
     let (thread, kept) = (thread_id.clone(), attachments.clone());
-    if model.endpoint_id == models::IMAGES_ENDPOINT {
+    if draws {
         let launched = pictures::launch(&app, thread_id, content, attachments, picture);
         if launched.is_err() {
             pictures::leave(&state.data_dir, &thread, &kept);
         }
         return Ok(launched?);
     }
+    let documents = documents::join(&state.data_dir, &thread_id, papers)
+        .inspect_err(|_| pictures::leave(&state.data_dir, &thread, &kept))?;
+    let papers = documents.clone();
     let asked = Asked {
         web: web.unwrap_or(false),
         files: files.unwrap_or(false),
@@ -262,6 +290,7 @@ pub fn send_message(
             thread_id,
             content,
             attachments,
+            documents,
             model,
             asked,
             effort: effort.unwrap_or_default(),
@@ -272,6 +301,7 @@ pub fn send_message(
     );
     if launched.is_err() {
         pictures::leave(&state.data_dir, &thread, &kept);
+        documents::leave(&state.data_dir, &thread, &papers);
     }
     Ok(launched?)
 }
@@ -308,8 +338,9 @@ pub fn background_report(
     }
     let Some((content, ended)) = state.background.report(&thread_id) else { return Ok(None) };
     let asked = Asked { web, files: true, agents, mode };
-    let attachments = Vec::new();
-    let report = Launch { thread_id, content, attachments, model, asked, effort, auto_compact, ended, report: None };
+    let (attachments, documents) = (Vec::new(), Vec::new());
+    let report =
+        Launch { thread_id, content, attachments, documents, model, asked, effort, auto_compact, ended, report: None };
     Ok(Some(launch(&app, report)?))
 }
 
@@ -331,6 +362,7 @@ pub struct Launch {
     pub thread_id: String,
     pub content: String,
     pub attachments: Vec<Attachment>,
+    pub documents: Vec<Document>,
     pub model: ModelRef,
     pub asked: Asked,
     pub effort: Effort,
@@ -344,7 +376,7 @@ pub struct Launch {
 /// Adds the message to its thread and starts the answer in the background.
 pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
     let state = app.state::<AppState>();
-    let Launch { thread_id, content, attachments, model, asked, effort, auto_compact, ended, report } = launch;
+    let Launch { thread_id, content, attachments, documents, model, asked, effort, auto_compact, ended, report } = launch;
     let endpoint = find_endpoint(&state, &model.endpoint_id)?;
     // Until the answer is registered as running, no worktree action may start in this thread.
     let _claim = worktrees::claim_for_answer(&thread_id)?;
@@ -359,8 +391,9 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         let mut store = state.store();
         let root = store.root(&thread_id)?.id.clone();
         let thread = store.thread_mut(&thread_id)?;
-        thread.title_from(if content.is_empty() { pick("Picture", "Image", "Imagen") } else { &content });
-        let user_message = Message { attachments, ..Message::ended(content, ended) };
+        let named = documents.first().map_or(pick("Picture", "Image", "Imagen"), |document| &document.name);
+        thread.title_from(if content.is_empty() { named } else { &content });
+        let user_message = Message { attachments, documents, ..Message::ended(content, ended) };
         thread.messages.push(user_message.clone());
         let asked_in = thread.clone();
         let mut assistant_message = Message::assistant(model.clone());
@@ -386,14 +419,18 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
 
     // The lock is free by now: this reads the pictures.
     let look = |picture: &Attachment| pictures::shown(&state.data_dir, &thread_id, picture);
-    let history = runner::chat_history(setup.system, &asked_in, look);
+    let window = state.context_of(&endpoint.id).or(state.known_context(&endpoint.id, &model.model).window);
+    let told = documents::tell(&state.data_dir, &asked_in, window);
+    let tools = setup.with_documents(&told);
+    let history = runner::chat_history(setup.system, &asked_in, &told, look);
     let run = runner::Run {
         thread_id,
         message_id: assistant_message.id.clone(),
         endpoint,
         model: model.model,
         history,
-        tools: setup.tools,
+        tools,
+        documents: documents::of(&state.data_dir, &asked_in),
         offline_system: setup.offline_system,
         files_root: setup.files_root,
         mode: asked.mode,
@@ -402,13 +439,15 @@ pub fn launch(app: &AppHandle, launch: Launch) -> anyhow::Result<SendResult> {
         auto_compact,
         report,
     };
-    runner::spawn(app.clone(), run, cancel, setup.refused.then(runner::no_tools_notice));
+    let notices = [setup.refused.then(runner::no_tools_notice), told.notice()];
+    let notice = notices.into_iter().flatten().collect::<Vec<_>>().join(" ");
+    runner::spawn(app.clone(), run, cancel, (!notice.is_empty()).then_some(notice));
     events::emit(app, ThreadEvent::Updated { thread: summary.clone() });
     Ok(SendResult { user_message, assistant_message, thread: summary })
 }
 
 /// The folder the file tools work in for this thread: its project's folder, while it exists.
-fn files_root(state: &AppState, thread_id: &str) -> anyhow::Result<Option<PathBuf>> {
+pub fn files_root(state: &AppState, thread_id: &str) -> anyhow::Result<Option<PathBuf>> {
     let path = {
         let store = state.store();
         let thread = store.root(thread_id)?;

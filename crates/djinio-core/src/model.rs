@@ -102,6 +102,25 @@ pub struct Message {
     /// The pictures the user joined to their message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    /// The PDFs they joined.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub documents: Vec<Document>,
+}
+
+/// A PDF joined to a message, kept in the app's data folder with its thread, and its text too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Document {
+    pub id: String,
+    /// The name of the user's file.
+    pub name: String,
+    pub pages: u32,
+    /// Its pages are pictures: it has no text to read.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub scanned: bool,
+    /// The length of its text, in bytes.
+    #[serde(default)]
+    pub letters: u64,
 }
 
 /// A picture joined to a message, kept in the app's data folder with its thread.
@@ -291,6 +310,7 @@ impl Message {
             drawing: None,
             ended: Vec::new(),
             attachments: Vec::new(),
+            documents: Vec::new(),
         }
     }
 

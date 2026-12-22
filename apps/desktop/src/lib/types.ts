@@ -54,6 +54,30 @@ export interface Message {
   ended?: EndedCommand[];
   /** The pictures the user joined to their message. */
   attachments?: Attachment[];
+  /** The PDFs the user joined to their message. */
+  documents?: Document[];
+}
+
+/** A PDF of a thread, kept in the app's data folder. */
+export interface Document {
+  id: string;
+  name: string;
+  pages: number;
+  /** Its pages are pictures: it has no text. */
+  scanned?: boolean;
+}
+
+/** A PDF to send with a message, in base64. */
+export interface JoinedDocument {
+  name: string;
+  data: string;
+}
+
+/** What is known of a PDF before it is sent; `pictures`: the first pages of a scan, as PNGs in base64. */
+export interface LookedDocument {
+  pages: number;
+  scanned: boolean;
+  pictures: JoinedPicture[];
 }
 
 /** A picture of a thread, kept under this name in the app's data folder. */
@@ -621,7 +645,8 @@ export type ToolName =
   | "read_output"
   | "stop_command"
   | "run_agents"
-  | "software_versions";
+  | "software_versions"
+  | "read_document";
 /** `waiting`: a change or a command waits for the user to accept or reject it; `rejected`: they did. */
 export type StepStatus = "running" | "waiting" | "done" | "failed" | "rejected";
 
@@ -689,9 +714,9 @@ export type FileToolName = "list_files" | "search_files" | "read_file" | "edit_f
 
 /** What a file tool saw, for its step (the model gets the text itself). */
 export interface FileFacts {
-  /** Entries listed, matches found, or the lines of the file read. */
+  /** Entries listed, matches found, or the lines of the file read (the pages, for a PDF). */
   count: number;
-  /** The first and last lines read. */
+  /** The first and last lines read (or pages). */
   lines?: [number, number];
   /** The files with matches, for a search (the first ones). */
   paths?: string[];

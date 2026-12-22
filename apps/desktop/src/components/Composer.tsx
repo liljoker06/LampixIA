@@ -8,12 +8,13 @@ import {
   ImagePlus,
   LoaderCircle,
   Network,
+  Paperclip,
   Square,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { compactCommand } from "../lib/compact";
-import { asSent, useDraft } from "../lib/draft";
+import { asSent, documentsAsSent, useDraft } from "../lib/draft";
 import { useFiles } from "../lib/files";
 import { duration } from "../lib/format";
 import { needingUser, parentOf } from "../lib/lineage";
@@ -21,7 +22,7 @@ import { makesPictures } from "../lib/picture";
 import { nextMode, threadTitle, useApp } from "../lib/store";
 import { useVoice } from "../lib/voice";
 import { useWeb } from "../lib/web";
-import { AttachButton, DraftPictures, SightNote, blocksPictures, usePictureDrop, useSight } from "./Attach";
+import { AttachButton, DraftPictures, Note, SightNote, blocksPictures, usePictureDrop, useSight } from "./Attach";
 import { ContextGauge } from "./Compaction";
 import { Button } from "./controls";
 import { ModelPicker } from "./ModelPicker";
@@ -49,6 +50,7 @@ export function Composer() {
   const text = useDraft((s) => s.text);
   const setText = useDraft((s) => s.setText);
   const pictures = useDraft((s) => s.pictures);
+  const documents = useDraft((s) => s.documents);
   const reading = useDraft((s) => s.reading > 0);
   const broughtBack = useDraft((s) => s.broughtBack);
   const dictation = useVoice((s) => s.dictation);
@@ -64,8 +66,10 @@ export function Composer() {
   const draws = makesPictures(model);
   const command = compactCommand(text);
   const sight = useSight(pictures.length > 0);
-  const blocked = pictures.length > 0 && blocksPictures(sight);
-  const something = !!text.trim() || pictures.length > 0;
+  // An image model reads no document.
+  const unread = draws && documents.length > 0;
+  const blocked = unread || (pictures.length > 0 && blocksPictures(sight));
+  const something = !!text.trim() || pictures.length + documents.length > 0;
   // An image model has to be told what to change.
   const enough = draws ? !!text.trim() : something;
   const canSend = (enough || !!dictation) && !!model && !running && !sending && (!!command || (!reading && !blocked));
@@ -116,11 +120,11 @@ export function Composer() {
       return;
     }
     const { put } = useDraft.getState();
-    put("", []);
+    put("", [], []);
     setSending(true);
-    const sent = await send(text, asSent(pictures));
+    const sent = await send(text, asSent(pictures), undefined, documentsAsSent(documents));
     setSending(false);
-    if (!sent) put(text, pictures);
+    if (!sent) put(text, pictures, documents);
   }
 
   // The text being written is kept: it is still there back in the user's own threads.
@@ -155,12 +159,16 @@ export function Composer() {
         >
           {dropping && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-2xl bg-panel/95 text-[13px] text-accent">
-              <ImagePlus size={16} />
-              {t("attach.drop")}
+              {draws ? <ImagePlus size={16} /> : <Paperclip size={16} />}
+              {t(draws ? "attach.dropToChange" : "attach.drop")}
             </div>
           )}
           <DraftPictures />
-          {pictures.length > 0 && <SightNote sight={sight} draws={draws} />}
+          {unread ? (
+            <Note>{t("attach.unread")}</Note>
+          ) : (
+            pictures.length > 0 && <SightNote sight={sight} draws={draws} />
+          )}
           {hasProject && !draws && <FilesNote />}
           {dictation && <Spoken dictation={dictation} />}
           <textarea

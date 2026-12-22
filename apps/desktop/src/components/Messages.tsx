@@ -1,12 +1,14 @@
-import { Brain, Check, ChevronDown, ChevronRight, Copy, LoaderCircle, RefreshCw } from "lucide-react";
+import { Brain, Check, ChevronDown, ChevronRight, Copy, FileDown, LoaderCircle, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { asSent, fromThread } from "../lib/draft";
 import { duration } from "../lib/format";
+import { isPdf, savePdf } from "../lib/pdf";
 import { makesPictures } from "../lib/picture";
 import { useApp } from "../lib/store";
 import type { Message, Thread } from "../lib/types";
 import { waitingAt } from "./AgentDecision";
+import { JoinedDocuments } from "./Attach";
 import { EndedMark } from "./Background";
 import { CompactionMark } from "./Compaction";
 import { Button } from "./controls";
@@ -114,6 +116,7 @@ function UserMessage({ threadId, message }: { threadId: string; message: Message
   return (
     <div className="ml-auto flex max-w-[80%] flex-col items-end gap-2">
       {!!message.attachments?.length && <JoinedPictures threadId={threadId} message={message} />}
+      {!!message.documents?.length && <JoinedDocuments threadId={threadId} documents={message.documents} />}
       {text && (
         <div className="max-w-full rounded-2xl bg-elev px-4 py-2.5 leading-relaxed">
           <div className={cx("selectable break-words whitespace-pre-wrap", long && !open && "line-clamp-[8]")}>
@@ -214,8 +217,47 @@ function AssistantMessage({
       {!running && atTheEnd && message.drawing && request?.content && (
         <OnceMore threadId={threadId} request={request} asked={message.drawing} />
       )}
+      {!running && message.content && !message.error && wantsPdf(request, message) && <SavePdf text={message.content} />}
       {!running && <MessageMeta message={message} />}
     </div>
+  );
+}
+
+/** The user asked for a PDF, and the model didn't make one in the project. */
+const wantsPdf = (request: Message | undefined, answer: Message) =>
+  /\bpdf\b/i.test(request?.content ?? "") &&
+  !request?.documents?.length &&
+  !answer.steps?.some((step) => step.tool === "write_file" && step.status === "done" && isPdf(step.input));
+
+/** Saves an answer as a PDF, and says so for a moment. */
+function usePdf(text: string) {
+  const [state, setState] = useState<"idle" | "busy" | "saved">("idle");
+  async function run() {
+    setState("busy");
+    try {
+      const saved = await savePdf(text);
+      setState(saved ? "saved" : "idle");
+      if (saved) setTimeout(() => setState("idle"), 2500);
+    } catch (error) {
+      setState("idle");
+      useApp.getState().notify(error);
+    }
+  }
+  return { state, run };
+}
+
+function SavePdf({ text }: { text: string }) {
+  const { t } = useT();
+  const { state, run } = usePdf(text);
+  return (
+    <Button
+      className="self-start"
+      icon={state === "saved" ? <Check size={12} /> : <FileDown size={12} />}
+      busy={state === "busy"}
+      onClick={() => void run()}
+    >
+      {t(state === "saved" ? "pdf.saved" : "pdf.save")}
+    </Button>
   );
 }
 
@@ -263,6 +305,7 @@ function OnceMore({
 function MessageMeta({ message }: { message: Message }) {
   const [copied, setCopied] = useState(false);
   const { t } = useT();
+  const pdf = usePdf(message.content);
   const stopped = message.durationMs !== undefined && !message.error && !message.content && !message.pictures?.length;
 
   async function copy() {
@@ -284,6 +327,18 @@ function MessageMeta({ message }: { message: Message }) {
           className="rounded p-0.5 hover:text-text"
         >
           {copied ? <Check size={12} /> : <Copy size={12} />}
+        </button>
+      )}
+      {message.content && !message.error && (
+        <button
+          type="button"
+          title={t("pdf.save")}
+          aria-label={t("pdf.save")}
+          disabled={pdf.state === "busy"}
+          onClick={() => void pdf.run()}
+          className="rounded p-0.5 hover:text-text"
+        >
+          {pdf.state === "saved" ? <Check size={12} /> : <FileDown size={12} />}
         </button>
       )}
     </div>

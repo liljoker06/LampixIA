@@ -45,6 +45,9 @@ cannot make the app reach your other devices.
   too. Djinio keeps a copy it makes smaller, without what the original file says of the place, the
   date or the camera. It goes to the model you chose, on your computer, with each message of that
   thread; the original stays as it is.
+- The PDFs you join to a message are kept there too, with the text Djinio read in them, and go away
+  with their thread. They are read on your computer, and nothing in them is run. Their text, or the
+  pictures of their pages for a scan, goes to the model you chose.
 - **Your voice**, when you dictate. The microphone is only open while its button is lit, and closes
   by itself after two minutes of silence. A Whisper model writes your words on your computer; the
   sound stays in memory for that time and is never saved.

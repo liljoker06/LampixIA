@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { type PluralKey, type Translator, useT } from "../i18n";
+import { api } from "../lib/api";
+import { isPdf } from "../lib/pdf";
+import { useApp } from "../lib/store";
 import type { FileToolName, ToolStep } from "../lib/types";
 import { Button } from "./controls";
 import { CARD_BUTTONS, Failure, Line, Reason, type Shown, Spinning, useDecision } from "./steps";
@@ -84,10 +87,11 @@ function ReadStep({ step, shown }: { step: ToolStep; shown: Shown }) {
 
   const facts = step.files;
   // Part of the file: which lines; all of it: how long it is.
+  const pdf = isPdf(path);
   const detail =
     facts?.more && facts.lines
-      ? t("files.lineRange", { first: facts.lines[0], last: facts.lines[1] })
-      : tn("files.lines", facts?.count ?? 0);
+      ? t(pdf ? "pdf.pageRange" : "files.lineRange", { first: facts.lines[0], last: facts.lines[1] })
+      : tn(pdf ? "attach.pages" : "files.lines", facts?.count ?? 0);
   return (
     <Line icon={<FileText size={12} className="shrink-0 text-faint" />} title={path} detail={detail}>
       {t("files.read", { path })}
@@ -191,12 +195,30 @@ function ChangeStep({ step, shown }: { step: ToolStep; shown: Shown }) {
         <ChevronRight size={12} className={cx("shrink-0 text-faint transition-transform", open && "rotate-90")} />
       </button>
       {failed && <Reason step={step} />}
+      {shown === "done" && isPdf(path) && <OpenPdf path={path} />}
       {open && (
         <div className="mt-1 mb-1.5 pl-[18px]">
           <DiffView diff={diff} />
         </div>
       )}
     </li>
+  );
+}
+
+/** The PDF just made in the project, in the user's reader. */
+function OpenPdf({ path }: { path: string }) {
+  const { t } = useT();
+  const threadId = useApp((s) => s.selectedId);
+  const notify = useApp((s) => s.notify);
+  if (!threadId) return null;
+  return (
+    <Button
+      className="mt-1.5 mb-1"
+      icon={<FileText size={12} />}
+      onClick={() => void api.pdfOpen(threadId, path).catch(notify)}
+    >
+      {t("pdf.open")}
+    </Button>
   );
 }
 
